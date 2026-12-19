@@ -13,9 +13,10 @@ export function isBarkFeatureEnabled(): boolean {
  */
 export function isBarkNetworkMode(
   networkMode: NetworkMode,
+  isE2eBarkRegtestEnabled = isE2eBarkRegtestControlEnabled(),
 ): networkMode is BarkRailNetwork {
   if (networkMode === 'signet' || networkMode === 'mainnet') return true
-  return networkMode === 'regtest' && isE2eBarkRegtestControlEnabled()
+  return networkMode === 'regtest' && isE2eBarkRegtestEnabled
 }
 
 /** A Bark session runs only while the feature is on and the network is a Bark network. */

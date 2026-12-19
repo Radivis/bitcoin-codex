@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AddressType } from '@/stores/walletStore'
-import type { NetworkMode } from '@/stores/walletStore'
+import { describe, expect, it } from 'vitest'
+import { AddressType, type NetworkMode } from '@/stores/walletStore'
 import {
   desiredRailScopeKey,
   desiredRailScopes,
@@ -36,6 +35,7 @@ function unlockedContext(
     addressType?: AddressType
     accountId?: number
     features?: Partial<RailFeatureFlags>
+    isE2eBarkRegtestEnabled?: boolean
   } = {},
 ): Extract<WalletSessionContext, { kind: 'unlocked' }> {
   return {
@@ -45,6 +45,7 @@ function unlockedContext(
     addressType: overrides.addressType ?? AddressType.Taproot,
     accountId: overrides.accountId ?? 0,
     features: { ...ALL_FEATURES_ON, ...overrides.features },
+    isE2eBarkRegtestEnabled: overrides.isE2eBarkRegtestEnabled ?? false,
   }
 }
 
@@ -60,10 +61,6 @@ function desiredOn(
 }
 
 describe('desiredRailScopes', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs()
-  })
-
   it('no-wallet desires no rails', () => {
     expect(desiredRailScopes({ kind: 'no-wallet' })).toEqual([])
   })
@@ -168,10 +165,13 @@ describe('desiredRailScopes', () => {
     expect(railsOf(desiredOn('lab'))).not.toContain('bark')
   })
 
-  it('bark is desired on regtest only while the Playwright flag is on', () => {
+  it('bark is desired on regtest only when the context Playwright flag is on', () => {
     expect(railsOf(desiredOn('regtest'))).not.toContain('bark')
-    vi.stubEnv('VITE_E2E_BARK_REGTEST', 'true')
-    expect(desiredOn('regtest')).toContainEqual({
+    expect(
+      desiredRailScopes(
+        unlockedContext({ networkMode: 'regtest', isE2eBarkRegtestEnabled: true }),
+      ),
+    ).toContainEqual({
       rail: 'bark',
       scope: { walletId: 1, networkMode: 'regtest' },
     })
@@ -261,5 +261,51 @@ describe('desiredRailScopeKey', () => {
         scope: { walletId: 1, networkMode: 'testnet' },
       }),
     ).not.toBe(lightningKey)
+  })
+
+  it('desiredRailScopeKey changes when Arkade wallet or network changes', () => {
+    const arkadeKey = desiredRailScopeKey({
+      rail: 'arkade',
+      scope: { walletId: 1, networkMode: 'signet' },
+    })
+    expect(
+      desiredRailScopeKey({
+        rail: 'arkade',
+        scope: { walletId: 2, networkMode: 'signet' },
+      }),
+    ).not.toBe(arkadeKey)
+    expect(
+      desiredRailScopeKey({
+        rail: 'arkade',
+        scope: { walletId: 1, networkMode: 'mutinynet' },
+      }),
+    ).not.toBe(arkadeKey)
+    expect(arkadeKey.startsWith('arkade:')).toBe(true)
+  })
+
+  it('desiredRailScopeKey changes when Bark wallet or network changes', () => {
+    const barkKey = desiredRailScopeKey({
+      rail: 'bark',
+      scope: { walletId: 1, networkMode: 'signet' },
+    })
+    expect(
+      desiredRailScopeKey({
+        rail: 'bark',
+        scope: { walletId: 2, networkMode: 'signet' },
+      }),
+    ).not.toBe(barkKey)
+    expect(
+      desiredRailScopeKey({
+        rail: 'bark',
+        scope: { walletId: 1, networkMode: 'mainnet' },
+      }),
+    ).not.toBe(barkKey)
+    expect(barkKey.startsWith('bark:')).toBe(true)
+    expect(barkKey).not.toBe(
+      desiredRailScopeKey({
+        rail: 'arkade',
+        scope: { walletId: 1, networkMode: 'signet' },
+      }),
+    )
   })
 })

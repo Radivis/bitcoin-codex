@@ -5,6 +5,14 @@ import {
 import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
 import { isLightningSupported } from '@/lib/lightning/lightning-utils'
 import {
+  arkadeDesiredRailScopeKey,
+  type ArkadeDesiredRailScope,
+} from '@/lib/wallet/lifecycle/arkade-rail-types'
+import {
+  barkRailScopeKey,
+  type BarkRailScope,
+} from '@/lib/wallet/lifecycle/bark-rail-types'
+import {
   lightningRailScopeKey,
   type LightningRailScope,
 } from '@/lib/wallet/lifecycle/lightning-rail-types'
@@ -24,8 +32,8 @@ export type RailId = 'onchain' | 'lightning' | 'arkade' | 'bark'
 export type DesiredRailScope =
   | { rail: 'onchain'; scope: OnchainRailDescriptorScope }
   | { rail: 'lightning'; scope: LightningRailScope }
-  | { rail: 'arkade'; scope: { walletId: number; networkMode: ArkadeSupportedNetworkMode } }
-  | { rail: 'bark'; scope: { walletId: number; networkMode: BarkRailNetwork } }
+  | { rail: 'arkade'; scope: ArkadeDesiredRailScope }
+  | { rail: 'bark'; scope: BarkRailScope }
 
 type UnlockedWalletSessionContext = Extract<WalletSessionContext, { kind: 'unlocked' }>
 
@@ -63,8 +71,9 @@ function arkadeIsDesired(
 function barkIsDesired(
   networkMode: NetworkMode,
   features: RailFeatureFlags,
+  isE2eBarkRegtestEnabled: boolean,
 ): networkMode is BarkRailNetwork {
-  return features.isBarkEnabled && isBarkNetworkMode(networkMode)
+  return features.isBarkEnabled && isBarkNetworkMode(networkMode, isE2eBarkRegtestEnabled)
 }
 
 export function desiredRailScopes(context: WalletSessionContext): DesiredRailScope[] {
@@ -86,7 +95,13 @@ export function desiredRailScopes(context: WalletSessionContext): DesiredRailSco
       scope: { walletId: context.walletId, networkMode: context.networkMode },
     })
   }
-  if (barkIsDesired(context.networkMode, context.features)) {
+  if (
+    barkIsDesired(
+      context.networkMode,
+      context.features,
+      context.isE2eBarkRegtestEnabled,
+    )
+  ) {
     desiredScopes.push({
       rail: 'bark',
       scope: { walletId: context.walletId, networkMode: context.networkMode },
@@ -107,8 +122,8 @@ export function desiredRailScopeKey(desired: DesiredRailScope): string {
     case 'lightning':
       return `lightning:${lightningRailScopeKey(desired.scope)}`
     case 'arkade':
-      return `arkade:${desired.scope.walletId}:${desired.scope.networkMode}`
+      return `arkade:${arkadeDesiredRailScopeKey(desired.scope)}`
     case 'bark':
-      return `bark:${desired.scope.walletId}:${desired.scope.networkMode}`
+      return `bark:${barkRailScopeKey(desired.scope)}`
   }
 }

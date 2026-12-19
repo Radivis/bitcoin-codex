@@ -1,3 +1,4 @@
+import { isE2eBarkRegtestControlEnabled } from '@/lib/bark/e2e/bark-regtest-env'
 import { getLockLifecycleSnapshot } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { useFeatureStore } from '@/stores/featureStore'
 import {
@@ -26,6 +27,7 @@ export type WalletSessionContext =
       addressType: AddressType
       accountId: number
       features: RailFeatureFlags
+      isE2eBarkRegtestEnabled: boolean
     }
 
 function readRailFeatureFlags(): RailFeatureFlags {
@@ -45,9 +47,6 @@ export function readWalletSessionContext(): WalletSessionContext {
   }
 
   const lockPhase = getLockLifecycleSnapshot().phase
-  if (lockPhase === 'no-lock') {
-    return { kind: 'no-wallet' }
-  }
   if (lockPhase !== 'unlocked') {
     return { kind: 'locked', walletId: activeWalletId }
   }
@@ -59,5 +58,6 @@ export function readWalletSessionContext(): WalletSessionContext {
     addressType: getCommittedAddressType(),
     accountId: getCommittedAccountId(),
     features: readRailFeatureFlags(),
+    isE2eBarkRegtestEnabled: isE2eBarkRegtestControlEnabled(),
   }
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AddressType, useWalletStore } from '@/stores/walletStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import type { LockLifecycleSnapshot } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
+import { desiredRailScopes } from '@/lib/wallet/session/desired-rail-scopes'
 import { readWalletSessionContext } from '@/lib/wallet/session/wallet-session-context'
 
 const lockSnapshot: LockLifecycleSnapshot = {
@@ -42,6 +43,7 @@ describe('readWalletSessionContext', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
   })
 
@@ -52,6 +54,11 @@ describe('readWalletSessionContext', () => {
   })
 
   it('readWalletSessionContext returns locked when the lock phase is locked', () => {
+    expect(readWalletSessionContext()).toEqual({ kind: 'locked', walletId: 1 })
+  })
+
+  it('readWalletSessionContext maps no-lock with an active wallet to locked', () => {
+    lockSnapshot.phase = 'no-lock'
     expect(readWalletSessionContext()).toEqual({ kind: 'locked', walletId: 1 })
   })
 
@@ -95,27 +102,52 @@ describe('readWalletSessionContext', () => {
         isBarkEnabled: true,
         isMainnetAccessEnabled: false,
       },
+      isE2eBarkRegtestEnabled: false,
     })
   })
 
-  it('unfinished store hydration does not change an unlocked session context', () => {
+  it('readWalletSessionContext copies the Playwright Bark regtest flag', () => {
     lockSnapshot.phase = 'unlocked'
     useWalletStore.setState({ walletStatus: 'unlocked' })
+    vi.stubEnv('VITE_E2E_BARK_REGTEST', 'true')
+
+    expect(readWalletSessionContext()).toEqual(
+      expect.objectContaining({
+        kind: 'unlocked',
+        isE2eBarkRegtestEnabled: true,
+      }),
+    )
+  })
+
+  it('unfinished hydration with default-off feature flags keeps optional rails off', () => {
+    lockSnapshot.phase = 'unlocked'
+    useWalletStore.setState({ walletStatus: 'unlocked' })
+    useFeatureStore.setState({
+      isLightningEnabled: false,
+      isArkadeEnabled: false,
+      isBarkEnabled: false,
+      isMainnetAccessEnabled: false,
+    })
     vi.spyOn(useWalletStore.persist, 'hasHydrated').mockReturnValue(false)
     vi.spyOn(useFeatureStore.persist, 'hasHydrated').mockReturnValue(false)
 
-    expect(readWalletSessionContext()).toEqual({
+    const sessionContext = readWalletSessionContext()
+    expect(sessionContext).toEqual({
       kind: 'unlocked',
       walletId: 1,
       networkMode: 'signet',
       addressType: AddressType.Taproot,
       accountId: 0,
       features: {
-        isLightningEnabled: true,
-        isArkadeEnabled: true,
-        isBarkEnabled: true,
+        isLightningEnabled: false,
+        isArkadeEnabled: false,
+        isBarkEnabled: false,
         isMainnetAccessEnabled: false,
       },
+      isE2eBarkRegtestEnabled: false,
     })
+    expect(desiredRailScopes(sessionContext).map((desired) => desired.rail)).toEqual([
+      'onchain',
+    ])
   })
 })
