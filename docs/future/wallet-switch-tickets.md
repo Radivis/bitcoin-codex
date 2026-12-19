@@ -80,9 +80,9 @@ Out of scope: implementing those contracts.
 
 Implement reconciler step 1 only: `readWalletSessionContext`, `desiredRailScopes`, `isRailDesired`. Pure modules and table tests. No behaviour change.
 
-Include Bark. Decide and write down whether Lightning honours `isMainnetAccessEnabled`. Today Arkade does and Lightning does not.
+Include Bark. Lightning and Bark do not honour `isMainnetAccessEnabled`. Arkade still does on mainnet.
 
-Done when the table tests in the reconciler note pass, including lab, regtest, late store hydration, and each feature flag.
+Done when the table tests pass, including lab, regtest, unfinished hydration with default-off feature flags, and each feature flag. Session context ignores `hasHydrated()`.
 
 ---
 

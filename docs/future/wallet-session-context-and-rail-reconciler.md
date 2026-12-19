@@ -50,7 +50,15 @@ New module `frontend/src/lib/wallet/session/wallet-session-context.ts`:
 export type WalletSessionContext =
   | { kind: 'no-wallet' }
   | { kind: 'locked'; walletId: number }
-  | { kind: 'unlocked'; walletId: number; networkMode: NetworkMode; features: RailFeatureFlags }
+  | {
+      kind: 'unlocked'
+      walletId: number
+      networkMode: NetworkMode
+      addressType: AddressType
+      accountId: number
+      features: RailFeatureFlags
+      isE2eBarkRegtestEnabled: boolean
+    }
 
 export type RailFeatureFlags = {
   isLightningEnabled: boolean
@@ -62,9 +70,9 @@ export type RailFeatureFlags = {
 export function readWalletSessionContext(): WalletSessionContext
 ```
 
-`readWalletSessionContext` reads `useWalletStore`, `useFeatureStore`, and the lock lifecycle snapshot. It returns `locked` until both persisted stores report `hasHydrated()`. Late hydration then becomes an ordinary context change instead of a race.
+`readWalletSessionContext` reads `useWalletStore`, `useFeatureStore`, the lock lifecycle snapshot, and the Playwright Bark regtest flag. It ignores `hasHydrated()`. Unhydrated feature flags stay at their default-off values. Late hydration then becomes an ordinary context change, and the reconciler must subscribe to the feature store so optional rails can start after that change.
 
-Use the lock lifecycle phase, not `walletStatus`, as the source of `unlocked`. `unlocking` and `locking` map to `locked` so no rail starts mid-transition.
+Use the lock lifecycle phase, not `walletStatus`, as the source of `unlocked`. `unlocking`, `locking`, and `no-lock` with an active wallet map to `locked` so no rail starts mid-transition and the wallet id is kept.
 
 New module `frontend/src/lib/wallet/session/desired-rail-scopes.ts`:
 
@@ -89,15 +97,15 @@ Move the rules here, with tests per row:
 | Rail | Desired when unlocked and |
 |------|---------------------------|
 | On-chain | always (lab included) |
-| Lightning | `isLightningEnabled`, `isLightningSupported(networkMode)`, mainnet needs `isMainnetAccessEnabled` |
+| Lightning | `isLightningEnabled`, `isLightningSupported(networkMode)`. Lightning does not consult `isMainnetAccessEnabled` |
 | Arkade | today's `isArkadeActiveForNetworkMode` |
-| Bark | today's `isBarkActiveForNetworkMode` (keeps the e2e regtest exception) |
+| Bark | today's `isBarkActiveForNetworkMode` (keeps the e2e regtest exception from `isE2eBarkRegtestEnabled` on the context) |
 
 `isArkadeActiveForNetworkMode`, `isBarkActiveForNetworkMode`, and the Lightning predicate in `lightning-connection-utils.ts` become thin wrappers over `isRailDesired(readWalletSessionContext(), rail)` in this step, then are deleted in step 3 once their callers read the context directly.
 
 Lightning with zero stored connections is still desired. The load decides `not-configured`, as today. The reconciler does not read secrets.
 
-Decide during this step whether Lightning should honour `isMainnetAccessEnabled`. Today it does not. Either way, write it down in `wallet-lifecycle.yaml`.
+Lightning and Bark do not honour `isMainnetAccessEnabled`. Mainnet access stays a network-selection concern for those rails. Arkade still requires `isMainnetAccessEnabled` on mainnet. This is written down in `wallet-lifecycle.yaml`.
 
 Deliverable: two pure modules, unit tests, no behaviour change.
 
@@ -232,7 +240,7 @@ Tests: a Vitest case per mutation kind where the stored list contains a connecti
 
 ## Tests
 
-- Step 1: table tests for `desiredRailScopes` covering lock phases, hydration not finished, each feature flag, each network including lab and regtest, mainnet access off.
+- Step 1: table tests for `desiredRailScopes` covering lock phases, unfinished hydration with default-off feature flags, each feature flag, each network including lab and regtest, mainnet access off.
 - Step 2: reconciler tests with fake drivers: start on desire, stop on undesire, restart on key change, no start while `locked`, per-rail serialization, latest state wins, start error recorded as running.
 - Step 3: existing lifecycle tests for unlock, network switch, and wallet switch keep passing after the triggers move. Add one test per moved trigger asserting the old direct call is gone (the rail starts via the reconciler only).
 - Step 4: hook tests for `useRailQueryGate`: disabled while loading, enabled when loaded for the scope, new key after a network switch.

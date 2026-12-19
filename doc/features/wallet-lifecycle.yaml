@@ -24,6 +24,9 @@ feature:
     - Create/import setup awaits wallet load, then navigates while the setupInitial full scan continues in the background
     - save-error must block or explicitly warn on lock until persist quiesces
     - walletStatus syncing removed; per-rail sync aggregation via isAnyRailSyncing / useAnyRailSyncing (L5)
+    - Desired rails are a pure function of wallet session context. Unlocked on-chain is always desired, including Labnet. Lightning is desired when isLightningEnabled and the network supports Lightning. Arkade is desired when isArkadeEnabled, the network has an Arkade operator, and mainnet also has isMainnetAccessEnabled. Bark is desired when isBarkEnabled and the network is a Bark network, including the Playwright regtest exception carried on the unlocked context
+    - Lightning and Bark do not consult isMainnetAccessEnabled. Mainnet access stays a network-selection concern for those rails. Arkade still requires isMainnetAccessEnabled on mainnet
+    - Wallet session context ignores persisted-store hydration. Locked and unlocked come from the lock lifecycle phase, not walletStatus. Unlocking, locking, and no-lock with an active wallet map to locked
   phase_types:
     LoadLifecyclePhase:
       - not-configured
@@ -346,6 +349,24 @@ feature:
           - frontend/src/components/DatabaseReadyGate.tsx
           - frontend/src/stores/sessionStore.ts
           - frontend/src/stores/__tests__/auto-lock-security.test.ts
+    session_context:
+      - id: LIFE-CTX-01
+        description: Desired rails are a pure function of wallet session context. no-wallet and locked desire no rails. Unlocked on-chain is always desired, including Labnet
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/desired-rail-scopes.test.ts
+          - frontend/src/lib/wallet/session/__tests__/wallet-session-context.test.ts
+      - id: LIFE-CTX-02
+        description: Lightning is desired when unlocked, isLightningEnabled, and the network supports Lightning. Lightning does not consult isMainnetAccessEnabled
+        implemented_by: frontend/src/lib/wallet/session/__tests__/desired-rail-scopes.test.ts
+      - id: LIFE-CTX-03
+        description: Arkade is desired when unlocked and today's Arkade network gates hold, including isMainnetAccessEnabled on mainnet
+        implemented_by: frontend/src/lib/wallet/session/__tests__/desired-rail-scopes.test.ts
+      - id: LIFE-CTX-04
+        description: Bark is desired when unlocked and today's Bark network gates hold, including the Playwright regtest exception copied onto the unlocked context. Bark does not consult isMainnetAccessEnabled
+        implemented_by: frontend/src/lib/wallet/session/__tests__/desired-rail-scopes.test.ts
+      - id: LIFE-CTX-05
+        description: Wallet session context ignores persisted-store hydration. Unlocking, locking, and no-lock with an active wallet map to locked. Unlocked uses the lock lifecycle phase, not walletStatus. Unhydrated feature flags stay at their default-off values until the stores hydrate
+        implemented_by: frontend/src/lib/wallet/session/__tests__/wallet-session-context.test.ts
     wallet_switch:
       - id: LIFE-WSW-01
         description: >
