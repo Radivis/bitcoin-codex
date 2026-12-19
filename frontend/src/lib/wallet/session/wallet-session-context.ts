@@ -47,6 +47,11 @@ export function readWalletSessionContext(): WalletSessionContext {
   }
 
   const lockPhase = getLockLifecycleSnapshot().phase
+  // `no-lock` is supposed to mean there is no wallet. Persist hydration can set
+  // `activeWalletId` before AppInitializer syncs lock to `locked`. Mapping that
+  // gap to `locked` keeps the wallet id and starts no rails. The upcoming
+  // reconciler must not treat this snapshot as a settled lock state: it still
+  // needs the later lock-phase change, or it can miss the wallet.
   if (lockPhase !== 'unlocked') {
     return { kind: 'locked', walletId: activeWalletId }
   }
