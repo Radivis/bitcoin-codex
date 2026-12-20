@@ -63,6 +63,10 @@ export function getLightningLoadLifecycleSnapshot(): LightningLoadLifecycleSnaps
   return { ...snapshot }
 }
 
+export function getLastLightningLoadParams(): LightningLoadParams | null {
+  return lastLoadParams == null ? null : { ...lastLoadParams }
+}
+
 export function subscribeLightningLoadLifecycle(
   listener: (next: LightningLoadLifecycleSnapshot) => void,
 ): () => void {
@@ -82,6 +86,12 @@ export function isLightningLoadFailedForNetwork(networkMode: LightningLoadParams
   return current.loadPhase === 'load-error' && current.networkMode === networkMode
 }
 
+export function forceResetLightningLoadLifecycleForTeardown(): void {
+  inFlightLoadTracker.clearCurrent()
+  lastLoadParams = null
+  setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
+}
+
 export function syncLightningLoadLifecycleWithLockPhase(lockPhase: LockLifecyclePhase): void {
   if (
     shouldSkipRailLifecycleResetForLockPhase(
@@ -91,6 +101,7 @@ export function syncLightningLoadLifecycleWithLockPhase(lockPhase: LockLifecycle
   ) {
     return
   }
+  lastLoadParams = null
   setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
 }
 
@@ -129,6 +140,11 @@ export async function orchestrateLightningLoad(params: LightningLoadParams): Pro
     })
     try {
       const connections = await loadLightningConnectionsForWallet({ walletId })
+      if (!isLightningLoadConfigured(params)) {
+        lastLoadParams = null
+        setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
+        return
+      }
       useLightningStore.getState().replaceConnectionsForWallet(walletId, connections)
 
       if (connections.length === 0) {

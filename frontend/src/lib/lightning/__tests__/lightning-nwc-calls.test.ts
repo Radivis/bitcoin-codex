@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useFeatureStore } from '@/stores/featureStore'
 
 const lightningWorker = vi.hoisted(() => ({
   getBalance: vi.fn(),
@@ -39,6 +40,10 @@ async function flushMicrotasks(): Promise<void> {
     await Promise.resolve()
   }
 }
+
+beforeEach(() => {
+  useFeatureStore.setState({ isLightningEnabled: true })
+})
 
 afterEach(() => {
   resetLightningRpcInFlightForTests()
