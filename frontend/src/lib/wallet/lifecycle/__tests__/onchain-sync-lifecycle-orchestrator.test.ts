@@ -10,7 +10,10 @@ const invalidateOnchainDashboardQueries = vi.fn()
 const terminateWorker = vi.fn()
 const resetSecretsChannel = vi.fn()
 
-const loadSnapshot = { loadPhase: 'loaded' as const, networkMode: 'testnet' as const }
+const loadSnapshot = {
+  loadPhase: 'loaded' as const,
+  networkMode: 'testnet' as NetworkMode,
+}
 let loadHydration: {
   fullScanDone: boolean
   usedEmptyChainFallback: boolean
@@ -122,6 +125,15 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
 
   it('skips sync and save when the active wallet is different', async () => {
     walletStoreState.activeWalletId = 2
+
+    await orchestrateOnchainSyncThenSave(syncParams)
+
+    expect(syncActiveWalletAndUpdateState).not.toHaveBeenCalled()
+    expect(orchestrateOnchainSave).not.toHaveBeenCalled()
+  })
+
+  it('on-chain sync does not start after descriptor switch on the same wallet', async () => {
+    walletStoreState.addressType = AddressType.SegWit
 
     await orchestrateOnchainSyncThenSave(syncParams)
 
@@ -492,6 +504,8 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
   })
 
   it('lab network rejects sync', async () => {
+    walletStoreState.networkMode = 'lab'
+    loadSnapshot.networkMode = 'lab'
     await expect(
       orchestrateOnchainSyncThenSave({
         ...syncParams,

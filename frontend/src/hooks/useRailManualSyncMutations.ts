@@ -112,7 +112,11 @@ export function useLightningManualSyncMutation() {
         syncKind: 'manual',
         awaitCompletion: true,
         throwOnError: true,
-        syncWork: collectLightningDashboardSyncPatches,
+        syncWork: () =>
+          collectLightningDashboardSyncPatches({
+            walletId: activeWalletId,
+            networkMode,
+          }),
       })
     },
     onError: logLightningManualSyncError,

@@ -158,6 +158,9 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
       getState: () => ({
         activeWalletId: 1,
         walletStatus: 'unlocked' as const,
+        networkMode: 'testnet' as const,
+        addressType: AddressType.Taproot,
+        accountId: 0,
         clearArkadeDashboardState: vi.fn(),
         setActiveArkadeAccountId: vi.fn(),
         setLastOperatorSyncTime: vi.fn(),

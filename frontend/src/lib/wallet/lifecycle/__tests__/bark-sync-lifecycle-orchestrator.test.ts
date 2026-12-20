@@ -61,6 +61,7 @@ import {
   prepareBarkSyncForSessionOpen,
   resetBarkSyncLifecycleStateForTests,
   syncBarkSyncLifecycleWithLockPhase,
+  commitBarkArkoorSend,
 } from '@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator'
 
 describe('bark-sync-lifecycle-orchestrator', () => {
@@ -480,5 +481,34 @@ describe('bark-sync-lifecycle-orchestrator', () => {
     expect(getBarkSyncLifecycleSnapshot({ walletId: 1, networkMode: 'signet' }).spendableSats).toBe(
       42,
     )
+  })
+
+  it('Bark post-send balance writes the send operation scope after the active Bark scope changed', async () => {
+    const { useDashboardStore } = await import('@/stores/dashboardStore')
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
+    await orchestrateBarkSync({ walletId: 1, networkMode: 'signet' })
+
+    await commitBarkArkoorSend(async () => {
+      useDashboardStore.getState().setActiveDashboardScopes({
+        onchain: null,
+        lightning: null,
+        arkade: null,
+        bark: { walletId: 2, networkMode: 'signet' },
+      })
+      return {
+        spendableSats: 10_000,
+        lastSuccessfulSyncAt: '2024-03-01T12:05:00.000Z',
+      }
+    })
+
+    expect(getBarkSyncLifecycleSnapshot({ walletId: 1, networkMode: 'signet' }).spendableSats).toBe(
+      10_000,
+    )
+    expect(getBarkSyncLifecycleSnapshot({ walletId: 2, networkMode: 'signet' }).spendableSats).toBeNull()
   })
 })

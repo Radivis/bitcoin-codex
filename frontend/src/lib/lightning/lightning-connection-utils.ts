@@ -139,13 +139,23 @@ export function resolveActiveLightningConnection(params: {
 /** Dashboard-scoped NWC connections for the active wallet and current network. */
 export function getMatchingLightningConnectionsForDashboard(): ConnectedLightningWallet[] {
   const { activeWalletId, networkMode } = useWalletStore.getState()
+  return getMatchingLightningConnectionsForScope({
+    walletId: activeWalletId,
+    networkMode,
+  })
+}
+
+export function getMatchingLightningConnectionsForScope(scope: {
+  walletId: number | null
+  networkMode: NetworkMode
+}): ConnectedLightningWallet[] {
   const { isLightningEnabled } = useFeatureStore.getState()
   const { connectedWallets } = useLightningStore.getState()
 
   return getLightningConnectionsForActiveWallet({
     connectedLightningWallets: connectedWallets,
-    activeWalletId,
-    networkMode,
+    activeWalletId: scope.walletId,
+    networkMode: scope.networkMode,
     isLightningEnabled,
   })
 }

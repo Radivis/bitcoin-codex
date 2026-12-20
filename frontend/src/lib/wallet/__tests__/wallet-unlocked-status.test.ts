@@ -29,6 +29,9 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
       getState: () => ({
         walletStatus: 'unlocked' as const,
         activeWalletId: 1,
+        networkMode: 'testnet' as const,
+        addressType: AddressType.Taproot,
+        accountId: 0,
       }),
     },
   }

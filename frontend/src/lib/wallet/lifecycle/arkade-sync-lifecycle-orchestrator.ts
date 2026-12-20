@@ -299,6 +299,7 @@ function scheduleBackgroundWorkAfterUserFacingSync(
 
 async function handleBackgroundFullVtxoReconcileFinished(
   outcome: BackgroundFullVtxoReconcileOutcome,
+  scope: ArkadeRailScope,
 ): Promise<void> {
   if (outcome.blockedByAutonomousMode) {
     return
@@ -326,10 +327,6 @@ async function handleBackgroundFullVtxoReconcileFinished(
   if (!outcome.operatorTrustPending) {
     clearBackgroundReconcileWarning()
   }
-  const scope = getArkadeSyncLifecycleSnapshot().railScope
-  if (scope == null) {
-    return
-  }
   try {
     await refreshArkadeStoreFromLoadedWasm(scope)
     if (outcome.operatorTrustPending) {
@@ -347,10 +344,10 @@ async function handleBackgroundFullVtxoReconcileFinished(
   }
 }
 
-function ensureBackgroundFullReconcileFollowUp(): void {
+function ensureBackgroundFullReconcileFollowUp(scope: ArkadeRailScope): void {
   getArkadeWorker().setOnBackgroundFullReconcileFinished(
     proxy((outcome: BackgroundFullVtxoReconcileOutcome) =>
-      handleBackgroundFullVtxoReconcileFinished(outcome),
+      handleBackgroundFullVtxoReconcileFinished(outcome, scope),
     ),
   )
 }
@@ -367,7 +364,7 @@ async function runArkadeOperatorSyncBody(
   syncKind: ArkadeSyncKind,
   teardownSignal: AbortSignal,
 ): Promise<ArkadeOperatorSyncResult> {
-  ensureBackgroundFullReconcileFollowUp()
+  ensureBackgroundFullReconcileFollowUp(scope)
   const worker = getArkadeWorker()
   let syncResult: ArkadeOperatorSyncResult
   try {

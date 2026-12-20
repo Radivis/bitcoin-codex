@@ -133,7 +133,7 @@ function onchainSyncMatchesLoadedDescriptor(
 ): boolean {
   const state = useWalletStore.getState()
   return (
-    state.activeWalletId === params.walletId &&
+    onchainSyncTargetsActiveWallet(params.walletId) &&
     state.networkMode === params.networkMode &&
     state.addressType === params.addressType &&
     state.accountId === params.accountId
@@ -318,7 +318,7 @@ export async function orchestrateOnchainSyncThenSave(
 
   return inFlightSyncTracker.begin(key, async () => {
     const teardownSignal = onchainSyncTeardownSignal()
-    if (!onchainSyncTargetsActiveWallet(params.walletId)) {
+    if (!onchainSyncMatchesLoadedDescriptor(params)) {
       return
     }
     const attemptId = nextOnchainSyncAttemptId()

@@ -7,6 +7,7 @@ import type { BarkNextRefreshObservation } from '@/lib/bark/bark-next-refresh-hi
 import type { BarkRefreshStatus } from '@/lib/bark/bark-refresh-status'
 import type { BarkSyncResult } from '@/workers/bark-api'
 import type { NetworkMode } from '@/stores/walletStore'
+import type { BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
 import { getBarkLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import type { LockLifecyclePhase } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
@@ -342,15 +343,18 @@ export function orchestrateBarkPostLoadSync(params: {
 }
 
 /** Replaces the shown spendable amount after a send that already synced. */
-export function recordBarkSpendableAfterSend(result: {
-  spendableSats: number
-  lastSuccessfulSyncAt: string
-}): void {
-  const current = getBarkSyncLifecycleSnapshot()
+export function recordBarkSpendableAfterSend(
+  result: {
+    spendableSats: number
+    lastSuccessfulSyncAt: string
+  },
+  operationScope: BarkRailScope,
+): void {
+  const current = getBarkSyncLifecycleSnapshot(operationScope)
   setSnapshot({
     syncPhase: 'not-syncing',
-    networkMode: current.networkMode,
-    railScope: current.railScope,
+    networkMode: operationScope.networkMode,
+    railScope: operationScope,
     errorMessage: null,
     spendableSats: result.spendableSats,
     lockedSats: current.lockedSats,
@@ -369,8 +373,11 @@ export async function commitBarkArkoorSend<T extends {
   spendableSats: number
   lastSuccessfulSyncAt: string
 }>(send: () => Promise<T>): Promise<T> {
+  const operationScope = getBarkSyncLifecycleSnapshot().railScope
   const result = await send()
-  recordBarkSpendableAfterSend(result)
+  if (operationScope != null) {
+    recordBarkSpendableAfterSend(result, operationScope)
+  }
   return result
 }
 

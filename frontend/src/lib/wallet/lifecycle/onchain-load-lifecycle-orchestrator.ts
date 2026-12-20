@@ -117,11 +117,26 @@ export function outgoingChangesetPersistScope(
   return initialScope
 }
 
-function onchainLoadTargetsActiveWallet(walletId: number): boolean {
-  return useWalletStore.getState().activeWalletId === walletId
+function onchainLoadTargetsActiveDescriptor(
+  params: Pick<OnchainLoadParams, 'walletId' | 'networkMode' | 'addressType' | 'accountId'>,
+): boolean {
+  if (useWalletStore.getState().activeWalletId !== params.walletId) {
+    return false
+  }
+  if (lastLoadParams == null) {
+    return false
+  }
+  // Destination loads run while the store still holds the previous committed
+  // network and address type. The latest requested load is the active target.
+  return onchainRailDescriptorScopesEqual(
+    descriptorScopeFromLoad(lastLoadParams),
+    descriptorScopeFromLoad(params),
+  )
 }
 
-function descriptorScopeFromLoad(params: OnchainLoadParams): OnchainRailDescriptorScope {
+function descriptorScopeFromLoad(
+  params: Pick<OnchainLoadParams, 'walletId' | 'networkMode' | 'addressType' | 'accountId'>,
+): OnchainRailDescriptorScope {
   return {
     walletId: params.walletId,
     networkMode: params.networkMode,
@@ -182,11 +197,18 @@ function settleAbortedOnchainLoad(params: OnchainLoadParams): void {
   resetOnchainLoadSnapshot()
 }
 
-function abandonOnchainLoadIfActiveWalletChanged(walletId: number): boolean {
-  if (onchainLoadTargetsActiveWallet(walletId)) {
+function abandonOnchainLoadIfActiveDescriptorChanged(params: OnchainLoadParams): boolean {
+  if (onchainLoadTargetsActiveDescriptor(params)) {
     return false
   }
-  if (snapshot.loadPhase === 'loading' && lastLoadParams?.walletId === walletId) {
+  if (
+    snapshot.loadPhase === 'loading' &&
+    lastLoadParams != null &&
+    onchainRailDescriptorScopesEqual(
+      descriptorScopeFromLoad(lastLoadParams),
+      descriptorScopeFromLoad(params),
+    )
+  ) {
     resetOnchainLoadSnapshot()
   }
   return true
@@ -227,7 +249,7 @@ async function runWasmLoad(
   const clearLastSyncTime = params.clearLastSyncTime ?? false
 
   await waitForCryptoWorkerHealthy()
-  if (!onchainLoadTargetsActiveWallet(walletId)) {
+  if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }
   const network = toBitcoinNetwork(networkMode)
@@ -237,7 +259,7 @@ async function runWasmLoad(
     targetAddressType: addressType,
     targetAccountId: accountId,
   })
-  if (!onchainLoadTargetsActiveWallet(walletId)) {
+  if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }
 
@@ -261,7 +283,7 @@ async function runWasmLoad(
     ...signingContext,
   })
   onDestinationLoadedIntoWasm()
-  if (!onchainLoadTargetsActiveWallet(walletId)) {
+  if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }
   lastOnchainLoadHydration = {
@@ -270,7 +292,7 @@ async function runWasmLoad(
   }
 
   const address = await getCurrentAddress()
-  if (!onchainLoadTargetsActiveWallet(walletId)) {
+  if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }
   if (params.signal?.aborted) {
@@ -292,7 +314,7 @@ async function runWasmLoad(
 
   if (networkMode !== 'lab') {
     await refreshWalletStoreFromLoadedBdk({ walletId, networkMode, addressType, accountId })
-    if (!onchainLoadTargetsActiveWallet(walletId)) {
+    if (!onchainLoadTargetsActiveDescriptor(params)) {
       return
     }
     invalidateOnchainDashboardQueries()
@@ -352,7 +374,7 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
   const current = getOnchainLoadLifecycleSnapshot()
   if (
     current.loadPhase === 'loaded' &&
-    current.networkMode === params.networkMode &&
+    onchainRailDescriptorScopesEqual(current.railScope, descriptorScopeFromLoad(params)) &&
     inFlightLoadTracker.getCurrent() == null
   ) {
     return
@@ -410,7 +432,7 @@ export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise
       await runWasmLoad(params, () => {
         destinationLoadedIntoWasm = true
       })
-      if (abandonOnchainLoadIfActiveWalletChanged(params.walletId)) {
+      if (abandonOnchainLoadIfActiveDescriptorChanged(params)) {
         resetOnchainLoadSnapshot()
         return
       }
@@ -427,7 +449,7 @@ export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise
         settleAbortedOnchainLoad(params)
         return
       }
-      if (abandonOnchainLoadIfActiveWalletChanged(params.walletId)) {
+      if (abandonOnchainLoadIfActiveDescriptorChanged(params)) {
         throw error
       }
       setSnapshot({

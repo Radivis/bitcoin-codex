@@ -29,6 +29,9 @@ const writeOnchainDashboard = vi.fn()
 const commitLoadedDescriptorWallet = vi.fn()
 const walletState = {
   activeWalletId: 1 as number | null,
+  networkMode: 'testnet' as const,
+  addressType: AddressType.Taproot,
+  accountId: 0,
 }
 
 vi.mock('@/workers/crypto-factory', () => ({
@@ -74,6 +77,9 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
     useWalletStore: {
       getState: () => ({
         activeWalletId: walletState.activeWalletId,
+        networkMode: walletState.networkMode,
+        addressType: walletState.addressType,
+        accountId: walletState.accountId,
         setWalletStatus,
         writeOnchainDashboard,
         commitLoadedDescriptorWallet,
@@ -146,6 +152,9 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     refreshWalletStoreFromLoadedBdk.mockResolvedValue(undefined)
     startAutoLockTimer.mockReturnValue(undefined)
     walletState.activeWalletId = 1
+    walletState.networkMode = 'testnet'
+    walletState.addressType = AddressType.Taproot
+    walletState.accountId = 0
   })
 
   it('initial snapshot is all not-configured', () => {
@@ -460,6 +469,57 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(commitLoadedDescriptorWallet).toHaveBeenCalledTimes(1)
   })
 
+  it('on-chain load does not commit after descriptor switch on the same wallet', async () => {
+    let releaseTaprootLoad: () => void = () => {}
+    let markTaprootLoadStarted: () => void = () => {}
+    const taprootLoadStarted = new Promise<void>((resolve) => {
+      markTaprootLoadStarted = resolve
+    })
+    let loadAttempt = 0
+    withPersistedChainMismatchRetry.mockImplementation(async (operation, params) => {
+      loadAttempt += 1
+      if (loadAttempt === 1) {
+        markTaprootLoadStarted()
+        await new Promise<void>((resolve) => {
+          releaseTaprootLoad = resolve
+        })
+      }
+      await operation(params)
+      return { result: true, usedEmptyChainFallback: false }
+    })
+
+    const taprootLoad = orchestrateOnchainLoad(loadParams)
+    await taprootLoadStarted
+
+    const segwitLoad = orchestrateOnchainLoad({
+      ...loadParams,
+      addressType: AddressType.SegWit,
+    })
+    releaseTaprootLoad()
+    await taprootLoad
+    await segwitLoad
+
+    expect(commitLoadedDescriptorWallet).toHaveBeenCalledTimes(1)
+    expect(commitLoadedDescriptorWallet).toHaveBeenCalledWith({
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 0,
+    })
+    expect(refreshWalletStoreFromLoadedBdk).toHaveBeenCalledTimes(1)
+    expect(refreshWalletStoreFromLoadedBdk).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 0,
+    })
+    expect(getOnchainLoadLifecycleSnapshot().railScope).toEqual({
+      walletId: 1,
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 0,
+    })
+  })
+
   it('does not publish address or descriptor when the active wallet changed during load', async () => {
     resolveDescriptorWallet.mockImplementation(async () => {
       walletState.activeWalletId = 2
@@ -622,6 +682,29 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     })
     expect(waitForCryptoWorkerHealthy).not.toHaveBeenCalled()
     expect(resolveDescriptorWallet).not.toHaveBeenCalled()
+  })
+
+  it('markOnchainRailLoadedAfterExternalHydration updates when address type changes', () => {
+    markOnchainRailLoadedAfterExternalHydration(loadParams)
+    vi.clearAllMocks()
+
+    markOnchainRailLoadedAfterExternalHydration({
+      ...loadParams,
+      addressType: AddressType.SegWit,
+    })
+
+    expect(getOnchainLoadLifecycleSnapshot().railScope).toEqual({
+      walletId: loadParams.walletId,
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 0,
+    })
+    expect(configureOnchainSyncForLoadedRail).toHaveBeenCalledWith({
+      walletId: loadParams.walletId,
+      networkMode: loadParams.networkMode,
+      addressType: AddressType.SegWit,
+      accountId: loadParams.accountId,
+    })
   })
 
   it('markOnchainRailLoadedAfterExternalHydration is idempotent when already loaded', () => {

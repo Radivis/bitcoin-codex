@@ -61,6 +61,16 @@ import { runWithLightningConnectionSync } from '@/lib/wallet/lifecycle/lightning
 import { isWalletSecretsSessionActive } from '@/lib/wallet/wallet-secrets-session'
 import type { NwcSnapshotPatch } from '@/lib/lightning/lightning-wallet-snapshot-persistence'
 
+function capturedLightningPersistScope(
+  activeWalletId: number | null,
+  networkMode: NetworkMode,
+) {
+  if (activeWalletId == null) {
+    return null
+  }
+  return lightningSnapshotPersistScope({ walletId: activeWalletId, networkMode })
+}
+
 async function persistLightningSnapshotPatchesIfNeeded(params: {
   walletId: number
   networkMode: NetworkMode
@@ -142,11 +152,10 @@ export function useLightningHistoryQuery() {
   return useQuery({
     queryKey: lightningDashboardHistoryQueryKey(fingerprint),
     queryFn: async () => {
-      const persistScope =
-        activeWalletId == null
-          ? null
-          : lightningSnapshotPersistScope({ walletId: activeWalletId, networkMode })
-      const fetchResult = await fetchLightningPaymentsForActiveWallet()
+      const persistScope = capturedLightningPersistScope(activeWalletId, networkMode)
+      const fetchResult = await fetchLightningPaymentsForActiveWallet(
+        persistScope ?? undefined,
+      )
       if (persistScope != null) {
         await persistLightningSnapshotPatchesIfNeeded({
           walletId: persistScope.walletId,
@@ -179,11 +188,10 @@ export function useLightningBalancesForDashboardQuery() {
   return useQuery({
     queryKey: lightningDashboardBalancesQueryKey(fingerprint),
     queryFn: async () => {
-      const persistScope =
-        activeWalletId == null
-          ? null
-          : lightningSnapshotPersistScope({ walletId: activeWalletId, networkMode })
-      const fetchResult = await fetchLightningBalancesForDashboard()
+      const persistScope = capturedLightningPersistScope(activeWalletId, networkMode)
+      const fetchResult = await fetchLightningBalancesForDashboard(
+        persistScope ?? undefined,
+      )
       if (persistScope != null) {
         await persistLightningSnapshotPatchesIfNeeded({
           walletId: persistScope.walletId,
