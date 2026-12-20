@@ -1,0 +1,277 @@
+import { getArkadeLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
+import { barkRailScopeKey } from '@/lib/wallet/lifecycle/bark-rail-types'
+import { getBarkLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
+import { getLightningLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
+import { lightningRailScopeKey } from '@/lib/wallet/lifecycle/lightning-rail-types'
+import { subscribeLockLifecycle } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import { getOnchainLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import type { LoadLifecyclePhase } from '@/lib/wallet/lifecycle/rail-lifecycle-types'
+import {
+  desiredRailScopeKey,
+  desiredRailScopes,
+  type DesiredRailScope,
+  type RailId,
+} from '@/lib/wallet/session/desired-rail-scopes'
+import {
+  readWalletSessionContext,
+  type WalletSessionContext,
+} from '@/lib/wallet/session/wallet-session-context'
+import { useFeatureStore } from '@/stores/featureStore'
+import {
+  useWalletStore,
+  type AddressType,
+  type NetworkMode,
+} from '@/stores/walletStore'
+
+export type RailDriver = {
+  start: (desired: DesiredRailScope) => Promise<void>
+  stop: () => Promise<void>
+}
+
+const RAIL_IDS: readonly RailId[] = ['onchain', 'lightning', 'arkade', 'bark']
+
+type UnlockedIdentity = {
+  walletId: number
+  networkMode: NetworkMode
+  addressType: AddressType
+  accountId: number
+}
+
+function createIdleRailSlot(): RailSlot {
+  return {
+    runningKey: null,
+    lastAppliedIdentity: null,
+    applyInFlight: false,
+    applyQueued: false,
+  }
+}
+
+type RailSlot = {
+  runningKey: string | null
+  lastAppliedIdentity: UnlockedIdentity | null
+  applyInFlight: boolean
+  applyQueued: boolean
+}
+
+function loadPhaseIsRunning(loadPhase: LoadLifecyclePhase): boolean {
+  return loadPhase === 'loading' || loadPhase === 'loaded' || loadPhase === 'load-error'
+}
+
+function unlockedIdentityFromContext(
+  context: WalletSessionContext,
+): UnlockedIdentity | null {
+  if (context.kind !== 'unlocked') return null
+  return {
+    walletId: context.walletId,
+    networkMode: context.networkMode,
+    addressType: context.addressType,
+    accountId: context.accountId,
+  }
+}
+
+function unlockedIdentitiesEqual(
+  left: UnlockedIdentity | null,
+  right: UnlockedIdentity | null,
+): boolean {
+  if (left == null || right == null) return left === right
+  return (
+    left.walletId === right.walletId &&
+    left.networkMode === right.networkMode &&
+    left.addressType === right.addressType &&
+    left.accountId === right.accountId
+  )
+}
+
+function desiredScopeForRail(
+  desiredScopes: DesiredRailScope[],
+  rail: RailId,
+): DesiredRailScope | null {
+  return desiredScopes.find((desired) => desired.rail === rail) ?? null
+}
+
+function snapshotKeyIfRunningForDesired(
+  rail: RailId,
+  desired: DesiredRailScope,
+): string | null {
+  if (rail === 'onchain' && desired.rail === 'onchain') {
+    const snapshot = getOnchainLoadLifecycleSnapshot()
+    if (!loadPhaseIsRunning(snapshot.loadPhase) || snapshot.railScope == null) {
+      return null
+    }
+    const snapshotKey = onchainRailDescriptorScopeKey(snapshot.railScope)
+    const desiredKey = onchainRailDescriptorScopeKey(desired.scope)
+    if (snapshotKey !== desiredKey) {
+      return null
+    }
+    return desiredRailScopeKey(desired)
+  }
+
+  if (rail === 'lightning' && desired.rail === 'lightning') {
+    const snapshot = getLightningLoadLifecycleSnapshot()
+    if (!loadPhaseIsRunning(snapshot.loadPhase) || snapshot.railScope == null) {
+      return null
+    }
+    if (lightningRailScopeKey(snapshot.railScope) !== lightningRailScopeKey(desired.scope)) {
+      return null
+    }
+    return desiredRailScopeKey(desired)
+  }
+
+  if (rail === 'arkade' && desired.rail === 'arkade') {
+    const snapshot = getArkadeLoadLifecycleSnapshot()
+    if (!loadPhaseIsRunning(snapshot.loadPhase)) return null
+    const snapshotWalletId = snapshot.railScope?.walletId
+    const snapshotNetworkMode = snapshot.railScope?.networkMode ?? snapshot.networkMode
+    if (snapshotNetworkMode !== desired.scope.networkMode) return null
+    if (snapshotWalletId != null && snapshotWalletId !== desired.scope.walletId) {
+      return null
+    }
+    return desiredRailScopeKey(desired)
+  }
+
+  if (rail === 'bark' && desired.rail === 'bark') {
+    const snapshot = getBarkLoadLifecycleSnapshot()
+    if (!loadPhaseIsRunning(snapshot.loadPhase) || snapshot.railScope == null) {
+      return null
+    }
+    if (barkRailScopeKey(snapshot.railScope) !== barkRailScopeKey(desired.scope)) {
+      return null
+    }
+    return desiredRailScopeKey(desired)
+  }
+
+  return null
+}
+
+function snapshotShowsRailRunning(rail: RailId): boolean {
+  if (rail === 'onchain') {
+    return loadPhaseIsRunning(getOnchainLoadLifecycleSnapshot().loadPhase)
+  }
+  if (rail === 'lightning') {
+    return loadPhaseIsRunning(getLightningLoadLifecycleSnapshot().loadPhase)
+  }
+  if (rail === 'arkade') {
+    return loadPhaseIsRunning(getArkadeLoadLifecycleSnapshot().loadPhase)
+  }
+  return loadPhaseIsRunning(getBarkLoadLifecycleSnapshot().loadPhase)
+}
+
+export function startRailReconciler(
+  drivers: Record<RailId, RailDriver>,
+): () => void {
+  const slots: Record<RailId, RailSlot> = {
+    onchain: createIdleRailSlot(),
+    lightning: createIdleRailSlot(),
+    arkade: createIdleRailSlot(),
+    bark: createIdleRailSlot(),
+  }
+  let stopped = false
+
+  function adoptRunningKeyFromSnapshot(
+    rail: RailId,
+    desired: DesiredRailScope | null,
+  ): void {
+    const slot = slots[rail]
+    if (desired != null) {
+      const snapshotKey = snapshotKeyIfRunningForDesired(rail, desired)
+      if (snapshotKey != null) {
+        slot.runningKey = snapshotKey
+      }
+      return
+    }
+    if (slot.runningKey == null && snapshotShowsRailRunning(rail)) {
+      slot.runningKey = `running:${rail}`
+    }
+  }
+
+  async function applyLatestRailState(rail: RailId): Promise<void> {
+    const context = readWalletSessionContext()
+    const nextIdentity = unlockedIdentityFromContext(context)
+    const slot = slots[rail]
+
+    if (nextIdentity == null) {
+      slot.runningKey = null
+      slot.lastAppliedIdentity = null
+      return
+    }
+
+    const desiredScopes = desiredRailScopes(context)
+    const desired = desiredScopeForRail(desiredScopes, rail)
+    const identityUnchanged = unlockedIdentitiesEqual(
+      slot.lastAppliedIdentity,
+      nextIdentity,
+    )
+    const identityJustUnlocked = slot.lastAppliedIdentity == null
+
+    if (!identityJustUnlocked && !identityUnchanged) {
+      adoptRunningKeyFromSnapshot(rail, desired)
+      slot.lastAppliedIdentity = nextIdentity
+      return
+    }
+
+    adoptRunningKeyFromSnapshot(rail, desired)
+    slot.lastAppliedIdentity = nextIdentity
+
+    if (desired != null) {
+      const desiredKey = desiredRailScopeKey(desired)
+      if (slot.runningKey === desiredKey) return
+      if (slot.runningKey != null && slot.runningKey !== desiredKey) {
+        // WSW-05 leaves network, wallet, and descriptor key changes to existing triggers.
+        return
+      }
+      try {
+        await drivers[rail].start(desired)
+      } catch {
+        // Load errors stay with the rail lifecycle. Record the rail as running.
+      }
+      slot.runningKey = desiredKey
+      return
+    }
+
+    if (slot.runningKey == null) return
+    await drivers[rail].stop()
+    slot.runningKey = null
+  }
+
+  function scheduleRail(rail: RailId): void {
+    const slot = slots[rail]
+    slot.applyQueued = true
+    if (slot.applyInFlight) return
+    slot.applyInFlight = true
+    void (async () => {
+      try {
+        while (slot.applyQueued && !stopped) {
+          slot.applyQueued = false
+          await applyLatestRailState(rail)
+        }
+      } finally {
+        slot.applyInFlight = false
+        if (slot.applyQueued && !stopped) {
+          scheduleRail(rail)
+        }
+      }
+    })()
+  }
+
+  function reconcileAllRails(): void {
+    if (stopped) return
+    for (const rail of RAIL_IDS) {
+      scheduleRail(rail)
+    }
+  }
+
+  reconcileAllRails()
+  const unsubscribeWallet = useWalletStore.subscribe(reconcileAllRails)
+  const unsubscribeFeatures = useFeatureStore.subscribe(reconcileAllRails)
+  const unsubscribeLock = subscribeLockLifecycle(() => {
+    reconcileAllRails()
+  })
+
+  return () => {
+    stopped = true
+    unsubscribeWallet()
+    unsubscribeFeatures()
+    unsubscribeLock()
+  }
+}
