@@ -27,6 +27,11 @@ feature:
     - Desired rails are a pure function of wallet session context. Unlocked on-chain is always desired, including Labnet. Lightning is desired when isLightningEnabled and the network supports Lightning. Arkade is desired when isArkadeEnabled, the network has an Arkade operator, and mainnet also has isMainnetAccessEnabled. Bark is desired when isBarkEnabled and the network is a Bark network, including the Playwright regtest exception carried on the unlocked context
     - Lightning and Bark do not consult isMainnetAccessEnabled. Mainnet access stays a network-selection concern for those rails. Arkade still requires isMainnetAccessEnabled on mainnet
     - Wallet session context ignores persisted-store hydration. Locked and unlocked come from the lock lifecycle phase, not walletStatus. Unlocking, locking, and no-lock with an active wallet map to locked
+    - Active dashboard scopes live on dashboardStore and are runtime-only. On-chain is walletId, networkMode, addressType, and accountId. Lightning is walletId and networkMode. Arkade is walletId, networkMode, and arkadeAccountId. Bark is walletId and networkMode. publishIfActive helpers read those scopes; they do not keep a second copy
+    - Dashboard scope equality uses the existing rail key helpers. Same wallet with a different network, address type, account, or Arkade account is a different scope
+    - publishIfActive paints only when the operation scope equals the active dashboard scope for that rail. A mismatch returns false and does not throw
+    - ArkadeRailScope is the one Arkade session scope. Session matching and persisted Arkade keys use that type
+    - Dashboard-scope step 1 does not change publish-site behaviour. Existing wallet-id checks stay until later tickets migrate publishers
   phase_types:
     LoadLifecyclePhase:
       - not-configured
@@ -367,6 +372,31 @@ feature:
       - id: LIFE-CTX-05
         description: Wallet session context ignores persisted-store hydration. Unlocking, locking, and no-lock with an active wallet map to locked. Unlocked uses the lock lifecycle phase, not walletStatus. Unhydrated feature flags stay at their default-off values until the stores hydrate
         implemented_by: frontend/src/lib/wallet/session/__tests__/wallet-session-context.test.ts
+    dashboard_scope:
+      - id: LIFE-SCOPE-01
+        description: Active dashboard scopes live on dashboardStore and are runtime-only. On-chain includes walletId, networkMode, addressType, and accountId. Lightning includes walletId and networkMode. Arkade includes walletId, networkMode, and arkadeAccountId. Bark includes walletId and networkMode. Each rail starts as none. Network-switch loading and active scopes are independent fields
+        implemented_by:
+          - frontend/src/stores/__tests__/dashboardStore.test.ts
+          - frontend/src/lib/wallet/session/__tests__/active-dashboard-scopes.test.ts
+      - id: LIFE-SCOPE-02
+        description: Dashboard scope equality uses the existing rail key helpers. Same wallet with a different network, address type, account, or Arkade account is a different scope. Null on either side is not equal
+        implemented_by:
+          - frontend/src/lib/wallet/lifecycle/__tests__/rail-scope-equality.test.ts
+          - frontend/src/lib/wallet/lifecycle/__tests__/onchain-rail-snapshot.test.ts
+      - id: LIFE-SCOPE-03
+        description: publishIfActive paints only when the operation scope equals the active dashboard scope for that rail. A mismatch returns false, does not call publish, and does not throw
+        implemented_by: frontend/src/lib/wallet/session/__tests__/active-dashboard-scopes.test.ts
+      - id: LIFE-SCOPE-04
+        description: ArkadeRailScope is the one Arkade session scope. Session matching and persisted Arkade keys use that type. The persisted key string stays walletId, networkMode, and arkadeAccountId
+        implemented_by:
+          - frontend/src/lib/arkade/__tests__/arkade-session-scope.test.ts
+          - frontend/src/lib/wallet/lifecycle/__tests__/unilateral-exit-frontend-sdk-persistence.test.ts
+      - id: LIFE-SCOPE-05
+        description: Dashboard-scope step 1 does not change publish-site behaviour. Existing wallet-id checks stay until later tickets migrate publishers
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/onchain-bdk-store-sync.test.ts
+          - frontend/src/lib/arkade/__tests__/arkade-persistence-store-sync.test.ts
+          - frontend/src/lib/wallet/__tests__/wallet-utils-sync-active-wallet.test.ts
     wallet_switch:
       - id: LIFE-WSW-01
         description: >

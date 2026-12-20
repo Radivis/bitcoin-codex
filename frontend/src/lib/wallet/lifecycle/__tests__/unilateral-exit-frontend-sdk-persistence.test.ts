@@ -6,7 +6,7 @@ import {
   emptyPersistedUnilateralExitJob,
   useUnilateralExitLifecyclePersistenceStore,
 } from '@/lib/wallet/lifecycle/unilateral-exit-lifecycle-persistence'
-import { arkadeWalletScopeKey } from '@/lib/arkade/arkade-session-scope'
+import { arkadeRailScopeKey } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import {
   UNILATERAL_EXIT_LIFECYCLE_SETTINGS_KEY,
   hydrateUnilateralExitFrontendPersistenceFromSdk,
@@ -82,8 +82,8 @@ describe('unilateral-exit frontend sdk persistence overlay', () => {
   })
 
   it('removeScopeKeyFromZustandSettingsJson keeps leftover connection keys', () => {
-    const scopeKey = arkadeWalletScopeKey(walletScope)
-    const otherKey = arkadeWalletScopeKey(otherScope)
+    const scopeKey = arkadeRailScopeKey(walletScope)
+    const otherKey = arkadeRailScopeKey(otherScope)
     const raw = JSON.stringify({
       state: {
         jobsByKey: {
@@ -106,7 +106,7 @@ describe('unilateral-exit frontend sdk persistence overlay', () => {
   })
 
   it('removeScopeKeyFromZustandSettingsJson returns empty when the last key is removed', () => {
-    const scopeKey = arkadeWalletScopeKey(walletScope)
+    const scopeKey = arkadeRailScopeKey(walletScope)
     const raw = JSON.stringify({
       state: { jobsByKey: { [scopeKey]: { selectedLeafOutpoints: [leaf] } } },
       version: 5,
@@ -156,8 +156,8 @@ describe('unilateral-exit frontend sdk persistence overlay', () => {
   })
 
   it('hydrate overlays settings when WASM is null and deletes only this scope key', async () => {
-    const scopeKey = arkadeWalletScopeKey(walletScope)
-    const otherKey = arkadeWalletScopeKey(otherScope)
+    const scopeKey = arkadeRailScopeKey(walletScope)
+    const otherKey = arkadeRailScopeKey(otherScope)
     settingsStore.set(
       UNILATERAL_EXIT_LIFECYCLE_SETTINGS_KEY,
       JSON.stringify({
@@ -197,7 +197,7 @@ describe('unilateral-exit frontend sdk persistence overlay', () => {
   })
 
   it('hydrate does not resurrect a settings job when WASM already has an empty job', async () => {
-    const scopeKey = arkadeWalletScopeKey(walletScope)
+    const scopeKey = arkadeRailScopeKey(walletScope)
     settingsStore.set(
       UNILATERAL_EXIT_LIFECYCLE_SETTINGS_KEY,
       JSON.stringify({

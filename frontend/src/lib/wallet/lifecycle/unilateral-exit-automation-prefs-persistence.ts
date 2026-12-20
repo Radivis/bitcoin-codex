@@ -6,7 +6,7 @@ import {
   unilateralExitAutomationPrefsKey,
   type UnilateralExitAutomationPrefs,
 } from '@/lib/wallet/lifecycle/unilateral-exit-automation-types'
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { scheduleUnilateralExitPrefsSdkWrite } from '@/lib/wallet/lifecycle/unilateral-exit-frontend-sdk-persistence'
 
 interface UnilateralExitAutomationPrefsState {
@@ -16,11 +16,11 @@ interface UnilateralExitAutomationPrefsState {
     networkMode: NetworkMode,
     arkadeAccountId: string,
   ) => UnilateralExitAutomationPrefs
-  hydratePrefs: (scope: ArkadeWalletScope, prefs: UnilateralExitAutomationPrefs) => void
-  setEnabled: (scope: ArkadeWalletScope, enabled: boolean, defaultMaxFee?: number) => void
-  setFeePresetLabel: (scope: ArkadeWalletScope, feePresetLabel: SendFeePresetLabel) => void
-  setMaxFeeRateSatPerVb: (scope: ArkadeWalletScope, maxFeeRateSatPerVb: number) => void
-  clearScope: (scope: ArkadeWalletScope) => void
+  hydratePrefs: (scope: ArkadeRailScope, prefs: UnilateralExitAutomationPrefs) => void
+  setEnabled: (scope: ArkadeRailScope, enabled: boolean, defaultMaxFee?: number) => void
+  setFeePresetLabel: (scope: ArkadeRailScope, feePresetLabel: SendFeePresetLabel) => void
+  setMaxFeeRateSatPerVb: (scope: ArkadeRailScope, maxFeeRateSatPerVb: number) => void
+  clearScope: (scope: ArkadeRailScope) => void
 }
 
 function updatePrefs(

@@ -1,5 +1,5 @@
 import type { UnilateralExitAutomationPausedReason } from '@/lib/wallet/lifecycle/unilateral-exit-automation-types'
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import {
   UNILATERAL_EXIT_AUTOMATION_WAIT_POLL_MS_REGTEST,
   UNILATERAL_EXIT_PARENT_DATA_WAIT_MS,
@@ -15,7 +15,7 @@ export type UnilateralExitSettleResult =
   | 'terminated'
 
 export type UnilateralExitMachineContext = {
-  walletScope: ArkadeWalletScope | null
+  walletScope: ArkadeRailScope | null
   jobOutpoints: ArkadeVtxoOutpoint[]
   progress: ArkadeUnilateralExitProgress | null
   automationEnabled: boolean
@@ -75,10 +75,10 @@ export type UnilateralExitPolicyEvaluation = {
 }
 
 export type UnilateralExitMachineUserEvent =
-  | { type: 'WALLET_CONFIGURED'; walletScope: ArkadeWalletScope }
+  | { type: 'WALLET_CONFIGURED'; walletScope: ArkadeRailScope }
   | {
       type: 'HYDRATE_OR_START'
-      walletScope: ArkadeWalletScope
+      walletScope: ArkadeRailScope
       outpoints: ArkadeVtxoOutpoint[]
       automationEnabled?: boolean
       /** When true and automation is enabled, allow auto-proceed after progress fetch. */
@@ -88,13 +88,13 @@ export type UnilateralExitMachineUserEvent =
     }
   | {
       type: 'START_MANUAL'
-      walletScope: ArkadeWalletScope
+      walletScope: ArkadeRailScope
       outpoints: ArkadeVtxoOutpoint[]
       feeRateSatPerVb: number
     }
   | {
       type: 'START_AUTOMATIC'
-      walletScope: ArkadeWalletScope
+      walletScope: ArkadeRailScope
       outpoints: ArkadeVtxoOutpoint[]
     }
   | { type: 'PROCEED_MANUAL'; feeRateSatPerVb: number }

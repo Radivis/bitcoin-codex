@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   ARKADE_SESSION_NOT_OPEN_ERROR,
   ARKADE_SESSION_SCOPE_MISMATCH_ERROR,
-  arkadeWalletScopesEqual,
   arkadeOpenSessionMatchesSaveTarget,
   assertArkadeOpenSessionMatchesScope,
   stampedPersistScopeStillMatchesOpenSession,
@@ -13,28 +12,6 @@ const openSession = {
   networkMode: 'regtest',
   arkadeAccountId: 'conn-1',
 }
-
-describe('arkadeWalletScopesEqual', () => {
-  it('returns false when either side is null', () => {
-    expect(arkadeWalletScopesEqual(null, openSession)).toBe(false)
-    expect(arkadeWalletScopesEqual(openSession, null)).toBe(false)
-    expect(arkadeWalletScopesEqual(null, null)).toBe(false)
-  })
-
-  it('returns true for matching scopes', () => {
-    expect(arkadeWalletScopesEqual(openSession, { ...openSession })).toBe(true)
-  })
-
-  it('returns false when any field differs', () => {
-    expect(arkadeWalletScopesEqual(openSession, { ...openSession, walletId: 2 })).toBe(false)
-    expect(
-      arkadeWalletScopesEqual(openSession, { ...openSession, networkMode: 'mutinynet' }),
-    ).toBe(false)
-    expect(
-      arkadeWalletScopesEqual(openSession, { ...openSession, arkadeAccountId: 'conn-2' }),
-    ).toBe(false)
-  })
-})
 
 describe('assertArkadeOpenSessionMatchesScope', () => {
   it('throws when no session is open', () => {

@@ -117,6 +117,7 @@ import { useDashboardStore } from '@/stores/dashboardStore'
 describe('switchToLabNetwork', () => {
   beforeEach(() => {
     resetNetworkSwitchQueueForTests()
+    useDashboardStore.getState().clearActiveDashboardScopes()
     useDashboardStore.setState({ networkSwitchLoading: null })
     vi.clearAllMocks()
     exportChangeset.mockResolvedValue('{"local":"changeset"}')

@@ -35,7 +35,7 @@ import {
   writeUnilateralExitProgressQueryCache,
 } from '@/lib/wallet/lifecycle/unilateral-exit/unilateral-exit-query-cache'
 import type { UnilateralExitPolicyEvaluation } from '@/lib/wallet/lifecycle/unilateral-exit/unilateral-exit-machine-types'
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { useWalletStore } from '@/stores/walletStore'
 import { getArkadeWorker } from '@/workers/arkade-factory'
@@ -51,7 +51,7 @@ import { fromPromise } from 'xstate'
 import { withEsploraFullScanRetries } from '@/lib/esplora/esplora-full-scan-retry'
 import { hydrateVtxoExitChildrenFromWasm } from '@/lib/wallet/lifecycle/unilateral-exit/unilateral-exit-vtxo-hydrate'
 
-function assertCanRunUnilateralExit(scope: ArkadeWalletScope): void {
+function assertCanRunUnilateralExit(scope: ArkadeRailScope): void {
   if (!walletIsUnlockedOrSyncing(useWalletStore.getState().walletStatus)) {
     throw new Error('Wallet must be unlocked')
   }

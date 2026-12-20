@@ -1,4 +1,4 @@
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import type {
   ArkadeUnilateralExitProgress,
   ArkadeUnilateralExitFailureReasonCode,
@@ -18,7 +18,7 @@ export enum UnilateralExitLifecyclePhase {
 
 export type UnilateralExitLifecycleSnapshot = {
   phase: UnilateralExitLifecyclePhase
-  walletScope: ArkadeWalletScope | null
+  walletScope: ArkadeRailScope | null
   selectedLeafOutpoints: ArkadeVtxoOutpoint[]
   progress: ArkadeUnilateralExitProgress | null
   lastErrorMessage: string | null
@@ -50,7 +50,7 @@ export type PersistedUnilateralExitFailure = {
 }
 
 export type UnilateralExitStartParams = {
-  walletScope: ArkadeWalletScope
+  walletScope: ArkadeRailScope
   outpoints: ArkadeVtxoOutpoint[]
   feeRateSatPerVb: number
 }

@@ -1,4 +1,4 @@
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import {
   UNILATERAL_EXIT_MACHINE_STATE,
   type UnilateralExitActorSnapshot,
@@ -64,8 +64,8 @@ export function unilateralExitSnapshotIsProceeding(
 }
 
 function unilateralExitWalletScopesEqual(
-  previous: ArkadeWalletScope | null,
-  next: ArkadeWalletScope | null,
+  previous: ArkadeRailScope | null,
+  next: ArkadeRailScope | null,
 ): boolean {
   if (previous === next) {
     return true

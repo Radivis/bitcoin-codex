@@ -156,6 +156,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
 
 describe('ArkadeDashboardBalance', () => {
   beforeEach(() => {
+    useDashboardStore.getState().clearActiveDashboardScopes()
     useDashboardStore.setState({ networkSwitchLoading: null })
     vi.clearAllMocks()
     useBitcoinDisplayUnitStore.setState({ defaultBitcoinUnit: 'BTC' })

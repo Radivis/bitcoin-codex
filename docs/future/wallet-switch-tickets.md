@@ -88,7 +88,7 @@ Done when the table tests pass, including lab, regtest, unfinished hydration wit
 
 ## WSW-03 Active dashboard scopes and publish helpers
 
-Implement dashboard-scope step 1. One module holds the active on-chain, Lightning, Arkade, and Bark scopes and the `publishIfActive*` helpers. Collapse `ArkadeWalletScope` into `ArkadeRailScope`. Add a Bark rail scope; Bark load today stores `networkMode` only.
+Implement dashboard-scope step 1. `dashboardStore` holds the active on-chain, Lightning, Arkade, and Bark scopes. One session module holds the `publishIfActive*` helpers and reads that store. Collapse `ArkadeWalletScope` into `ArkadeRailScope`. Add a Bark rail scope; Bark load today stores `networkMode` only.
 
 Point `localDescriptorScopeMatchesRemote` at the shared equality helper. Do not migrate publish sites yet.
 
@@ -120,7 +120,7 @@ In this ticket the reconciler only handles transitions that today have no handle
 Implement reconciler step 3 and dashboard-scope step 4 together.
 
 - Unlock, network switch, wallet switch, create, import, delete, Lightning connection changes, and lock stop starting or stopping rails by hand.
-- `commitActiveDashboardScope` replaces `releasePreviousWalletDashboardSession`.
+- `commitActiveDashboardScope` replaces `releasePreviousWalletDashboardSession` and writes the active scopes on `dashboardStore`.
 - Wallet switch still keeps the current persist and lock behaviour. This ticket changes who tears rails down, not the product pipeline.
 - Network switch keeps the explicit Arkade abort before `networkMode` commits.
 
