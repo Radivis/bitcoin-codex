@@ -5,7 +5,7 @@ Planning note. The wallet-database file check already uses an `AbortSignal`. The
 Related:
 
 - Reference: `cancelWalletDatabaseAccessCheck` in `frontend/src/db/wallet-database-access-failure.ts`, called from `frontend/src/db/introduction-completion-read-canary.ts`
-- Which finished work may paint the dashboard: [dashboard-scope-guards.md](./dashboard-scope-guards.md)
+- Which scope key the dashboard reads: [dashboard-scope-guards.md](./dashboard-scope-guards.md)
 
 ---
 

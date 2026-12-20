@@ -1,6 +1,6 @@
-# Dashboard scope as the guard for UI transitions
+# Dashboard scope as the key for UI reads
 
-Planning note. The wallet-id checks shipped with new-wallet activation stay until this refactor. Dashboard-scope step 1 is in place: active scopes live on `dashboardStore`, `publishIfActive*` helpers read that store, and `ArkadeWalletScope` is folded into `ArkadeRailScope`. Later steps still migrate publishers, snapshots, activation, and queries.
+Planning note. The wallet-id checks shipped with new-wallet activation stay until this refactor. Dashboard-scope step 1 is in place: active scopes live on `dashboardStore`, and `ArkadeWalletScope` is folded into `ArkadeRailScope`. Later steps key dashboard values by scope, point the UI at the active key, and keep persistence on the operation scope. `publishIfActive*` is not the end-state paint rule.
 
 Related:
 
@@ -9,7 +9,7 @@ Related:
 - Lightning scope: `LightningRailScope` in `frontend/src/lib/wallet/lifecycle/lightning-rail-types.ts`
 - Bark scope: `BarkRailScope` in `frontend/src/lib/wallet/lifecycle/bark-rail-types.ts`
 - Active scopes: `dashboardStore` in `frontend/src/stores/dashboardStore.ts`
-- Publish helpers: `frontend/src/lib/wallet/session/active-dashboard-scopes.ts`
+- WSW-03 publish helpers (not the UI end state): `frontend/src/lib/wallet/session/active-dashboard-scopes.ts`
 - Closest existing compare: `localDescriptorScopeMatchesRemote` in `frontend/src/lib/wallet/lifecycle/onchain-rail-snapshot.ts`
 - Activation glue to replace: `releasePreviousWalletDashboardSession` in `frontend/src/lib/wallet/new-wallet-dashboard-session.ts`
 - Feature contract: [doc/features/wallet-lifecycle.yaml](../../doc/features/wallet-lifecycle.yaml)
@@ -38,13 +38,13 @@ Two directions of the bug, which the checks currently mix:
 | Publish into the UI | Previous scope’s balance or history appears on the new wallet | In-flight Esplora sync or an open Arkade session writes the singleton store after `setActiveWallet` |
 | Persist | New wallet is treated as the owner of the previous session | Operator-sync timestamp saved under the new `walletId` with the old Arkade account (“Unknown Arkade account”) |
 
-UI publish must follow the **scope the user is looking at**. Persistence must follow the **scope the work started with**. Neither side should be retargeted to whichever id happens to be active at the end.
+The screen must read the **scope the user is looking at**. A finished write and a persist must use the **scope the work started with**. Neither side should be retargeted to whichever id happens to be active at the end.
 
 ---
 
 ## Invariant
 
-Every dashboard read and every dashboard write names a scope. A UI transition commits a new active scope. Work that started under another scope may finish, but it does not paint the dashboard and it does not save into the new scope.
+Every dashboard value lives under a scope key. The screen reads the active scope on `dashboardStore`. Work that started under another scope may finish and write that operation scope. The new screen is subscribed to a different key, so it does not re-render with the old data. Persistence writes the operation scope and does not adopt the new active wallet.
 
 “Loaded”, “syncing”, and “session ready” are properties of a scope, not of the app.
 
@@ -63,24 +63,17 @@ Keep the four rail scopes. Do not add a parallel type for Arkade.
 
 Equality is the existing key helpers (`onchainRailDescriptorScopeKey`, `arkadeRailScopeKey`, `lightningRailScopeKey`, `barkRailScopeKey`). A wallet-only compare is not enough: same wallet, different network or address type, is a different on-chain scope.
 
-The active UI scope is whatever the dashboard is allowed to show. It lives on `dashboardStore` as runtime-only state, beside the network-switch loading overlay. It changes on create, import, wallet switch, descriptor switch, Arkade account change, and lock (active scope becomes none). `publishIfActive*` reads that store. It does not keep a second copy.
+The active UI scope is whatever the dashboard is allowed to show. It lives on `dashboardStore` as runtime-only state, beside the network-switch loading overlay. It changes on create, import, wallet switch, descriptor switch, Arkade account change, and lock (active scope becomes none). Dashboard components subscribe to that store and read the matching key. They do not keep a second copy of the active scope.
 
 An operation scope is captured when load, sync, save, or a dashboard query starts. It does not get rewritten if `activeWalletId` changes later.
 
 ---
 
-## Guard
+## Keyed reads
 
-One helper per rail, used by every publisher:
+Balance, history, address, last sync, Arkade balance and payments, Lightning and Bark dashboard rows, and rail “loaded” live under the rail scope key. Worker- and DB-backed values belong in TanStack Query. Runtime-only dashboard slots that are not yet queries live in a keyed map. The UI subscribes to the active scope, then reads that key.
 
-```ts
-function publishIfActiveOnchainScope(
-  operationScope: OnchainRailDescriptorScope,
-  publish: () => void,
-): boolean
-```
-
-Same for Arkade, Lightning, and Bark. It returns false and does not call `publish` when the operation scope is not the active UI scope on `dashboardStore`. Callers do not throw: a mismatch is a dropped paint, not a save-error banner.
+A late Esplora or operator result writes the scope that started the work. It does not call a singleton `setBalance` and then ask `publishIfActive*` whether that write may stay. A write into another key does not re-render the new screen.
 
 Persistence uses the operation scope only. A save whose session scope is not the operation scope returns without writing. It does not adopt the new active wallet. `arkadeOpenSessionMatchesSaveTarget` becomes “session scope equals operation scope”, including network, not a wallet-id pair checked at the call site.
 
@@ -94,16 +87,15 @@ Query keys are the scope key. `initialData` and `placeholderData: keepPreviousDa
 
 `commitActiveDashboardScope` is the only way the screen changes scope. Create, import, settings wallet switch, and descriptor switch call it instead of poking `setActiveWallet` and then a detach list.
 
-It does four things, in order:
+It does three things, in order:
 
 1. Set the active scope on `dashboardStore` for each rail that changed. Rails that do not apply (Arkade off, Lightning with no connection, Bark off) become none.
-2. Clear singleton dashboard fields that are still unscoped, so the next paint cannot show the previous scope. This stays only until those fields are keyed by scope.
-3. Leave in-flight work running. Do not cancel it and do not await Esplora or the operator.
-4. Start load for the new scope the same way unlock does. The new load’s operation scope is the scope just committed.
+2. Leave in-flight work running. Do not cancel it and do not await Esplora or the operator.
+3. Start load for the new scope the same way unlock does. The new load’s operation scope is the scope just committed.
 
-Late completions call `publishIfActive*Scope`. If the user has already moved on, the write is ignored. The previous scope’s own save may still persist under the operation scope.
+The screen is subscribed to the new active scope, so it reads the new keys. Late completions write the operation scope they started with. The previous scope’s own save may still persist under that operation scope.
 
-Lock sets the active scope to none. Publishes while locked no-op. That replaces the scattered “status is unlocked” checks as the UI gate; worker locks stay as they are.
+Lock sets the active scope to none. The dashboard then has no key to read. That replaces the scattered “status is unlocked” checks as the UI gate; worker locks stay as they are.
 
 ---
 
@@ -111,11 +103,11 @@ Lock sets the active scope to none. Publishes while locked no-op. That replaces 
 
 Do this in slices. Each slice deletes the ad hoc check it replaces. Do not keep both.
 
-1. **Equality and active scope.** Done. `dashboardStore` holds the active on-chain, Lightning, Arkade, and Bark scopes. One session module holds the `publishIfActive*` helpers and reads that store. `localDescriptorScopeMatchesRemote` uses the shared equality helper. `ArkadeWalletScope` is folded into `ArkadeRailScope`.
-2. **Publish sites.** `refreshWalletStoreFromLoadedBdk`, `syncActiveWalletAndUpdateState`, and `refreshArkadeStoreFromLoadedWasm` take a scope and publish through the helper. Delete `expectedWalletId` and `onchainSyncStillTargetsActiveWallet`.
+1. **Equality and active scope.** Done. `dashboardStore` holds the active on-chain, Lightning, Arkade, and Bark scopes. `localDescriptorScopeMatchesRemote` uses the shared equality helper. `ArkadeWalletScope` is folded into `ArkadeRailScope`.
+2. **Keyed dashboard values.** `refreshWalletStoreFromLoadedBdk`, `syncActiveWalletAndUpdateState`, and `refreshArkadeStoreFromLoadedWasm` take an operation scope and write that key. Components that read those values subscribe to the active scope. Delete `expectedWalletId` and `onchainSyncStillTargetsActiveWallet`. Do not wrap the old singleton setters in `publishIfActive*`.
 3. **Snapshots.** Put the scope on load snapshots (today Arkade load stores `networkMode` only). “Session ready” and `configure*ForLoadedRail` compare scopes. Delete `detach*IfDifferentWallet`, `abandonArkadeLoadIfActiveWalletChanged`, and `arkadeLoadedSessionMatchesWallet`.
-4. **Activation.** `releasePreviousWalletDashboardSession` becomes `commitActiveDashboardScope` from create, import, and wallet switch. New-wallet setup stops clearing caches by hand.
-5. **Queries.** Dashboard query keys are scope keys. Drop `keepPreviousData` where it would show another scope. Lightning already filters connections by wallet id; it should use the same publish helper when a balance row is written into the dashboard.
+4. **Activation.** `releasePreviousWalletDashboardSession` becomes `commitActiveDashboardScope` from create, import, and wallet switch. New-wallet setup stops clearing caches by hand. The screen reads the committed keys.
+5. **Queries.** Dashboard hooks subscribe to the active scope and read that scope’s query key. Drop `keepPreviousData` where it would show another scope. Lightning already filters connections by wallet id; a balance row written into the dashboard uses the Lightning operation scope key.
 
 Descriptor switch (`switchDescriptorWalletNow`) is the test that the guard is not wallet-id-only: same `walletId`, new address type or network, previous balance must not remain.
 
@@ -125,17 +117,17 @@ Descriptor switch (`switchDescriptorWalletNow`) is the test that the guard is no
 
 Prefer the lifecycle unit tests that already cover these rails. One case per rail is enough:
 
-- Publish after the active scope changes does not change store balance, transactions, or Arkade payments.
+- A write after the active scope changes lands in the operation scope. The screen, subscribed to the new active scope, still shows that scope’s balance, transactions, or Arkade payments.
 - Save after the active scope changes still targets the operation scope, or skips, and never writes the previous Arkade account into the new wallet.
 - `loaded` is false when the snapshot scope and the active scope differ.
 - Create/import commits the new scope and does not await the first Esplora scan.
 
-No new Playwright path. The browser bug is the publish rule; the existing create and import component tests stay on navigation and toasts.
+No new Playwright path. The browser bug is the unscoped dashboard read; the existing create and import component tests stay on navigation and toasts.
 
 ---
 
 ## Out of scope
 
-- Cancelling WASM work when the user switches wallets. In-flight scans may finish; they must not publish.
-- Keying the Zustand dashboard fields by scope in the first slice. The publish guard is the fix. Keyed fields can replace the clear in step 4 later if a transition still flickers.
+- Cancelling WASM work when the user switches wallets. In-flight scans may finish; they write the operation scope they started with.
+- Using `publishIfActive*` around singleton `setBalance` calls as the UI rule. That helper may remain from WSW-03 until the keyed writes land; later tickets do not migrate publishers onto it.
 - Lightning commitment transactions and bumper spends. Those are not dashboard scope.

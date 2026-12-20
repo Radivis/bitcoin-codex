@@ -1,6 +1,6 @@
 # Wallet switch: sequenced tickets
 
-Planning note. Nothing in this sequence is implemented. The tickets below are the cleanup and product work that should land before wallet switching is treated as mature as network switching.
+Planning note. WSW-01 through WSW-03 have landed. The tickets below are the remaining cleanup and product work that should land before wallet switching is treated as mature as network switching.
 
 Related:
 
@@ -8,7 +8,7 @@ Related:
 - Current wallet switch: `prepareActiveWalletSwitch` in `frontend/src/lib/wallet/prepare-active-wallet-switch.ts`
 - WASM slot plan: [bitcoin-codex-crypto/docs/wallet-session-migration.md](../../bitcoin-codex-crypto/docs/wallet-session-migration.md)
 - Who starts a rail: [wallet-session-context-and-rail-reconciler.md](./wallet-session-context-and-rail-reconciler.md)
-- Who may paint or persist: [dashboard-scope-guards.md](./dashboard-scope-guards.md)
+- Which scope key the dashboard reads, and which scope a write or persist uses: [dashboard-scope-guards.md](./dashboard-scope-guards.md)
 - Rail lifecycle today: [wallet-rail-lifecycle.md](../wallet-rail-lifecycle.md)
 - Optional later machines: [implicit-state-machines.md](./implicit-state-machines.md)
 - Feature contracts: [doc/features/wallet.yaml](../../doc/features/wallet.yaml), [doc/features/wallet-lifecycle.yaml](../../doc/features/wallet-lifecycle.yaml)
@@ -23,7 +23,7 @@ Wallet switching today store-locks, sets `activeWalletId`, and relies on bootstr
 
 Two cleanups make that product work safe:
 
-1. Frontend session model: one context decides which rails run, and one scope decides which finished work may paint or persist.
+1. Frontend session model: one context decides which rails run, and dashboard values are keyed by rail scope so the screen reads the active scope while late work writes the scope that started it. Persistence still uses that operation scope.
 2. WASM `WalletSession`: the committed descriptor wallet is an explicit handle, so persist / load / unload stop depending on the implicit `ACTIVE_WALLET` slot.
 
 XState for the rail orchestrators is not in this sequence. The current load / sync / save phases can stay. A switch machine is optional after the product tickets.
@@ -39,10 +39,10 @@ Bark is in scope even where an older note still names three rails. [dashboard-sc
 | WSW-01 | Spec wallet switching | — | this note, [wallet.yaml](../../doc/features/wallet.yaml) |
 | WSW-02 | Session context and desired rail scopes | WSW-01 | reconciler step 1 |
 | WSW-03 | Active dashboard scopes and publish helpers | WSW-01 | dashboard-scope step 1 |
-| WSW-04 | Publish sites and scoped snapshots | WSW-03 | dashboard-scope steps 2–3 |
+| WSW-04 | Key dashboard values by scope; snapshots and persistence | WSW-03 | dashboard-scope steps 2–3 |
 | WSW-05 | Rail reconciler replaces feature-activation hooks | WSW-02 | reconciler step 2 |
 | WSW-06 | Move rail triggers; commit dashboard scope | WSW-04, WSW-05 | reconciler step 3, dashboard-scope step 4 |
-| WSW-07 | Queries read context and scope keys | WSW-06 | reconciler step 4, dashboard-scope step 5 |
+| WSW-07 | Dashboard reads the active scope key | WSW-06 | reconciler step 4, dashboard-scope step 5 |
 | WSW-08 | `WalletSession` Phase 1: session sync and export | WSW-01 | wallet-session-migration Phase 1 |
 | WSW-09 | `WalletSession` Phase 2: committed wallet is a handle | WSW-08 | wallet-session-migration Phase 2 |
 | WSW-09* | `WalletSession` Phase 3: remove the implicit slot (optional) | WSW-09 | wallet-session-migration Phase 3 |
@@ -94,13 +94,16 @@ Point `localDescriptorScopeMatchesRemote` at the shared equality helper. Do not 
 
 ---
 
-## WSW-04 Publish sites and scoped snapshots
+## WSW-04 Key dashboard values by scope; snapshots and persistence
 
 Implement dashboard-scope steps 2 and 3.
 
-- Publishers take an operation scope and go through `publishIfActive*`.
-- Persistence uses the operation scope only.
-- Load and sync snapshots store the scope they belong to. `loaded` is true only when that scope is the active scope.
+- Every dashboard value that is still a singleton — on-chain balance, transactions, address, and last sync; Arkade balance, payments, receive address, and last operator sync; Lightning and Bark dashboard rows; rail “loaded” — lives under that rail’s scope key, in TanStack Query or in a keyed map.
+- Writers take an operation scope and write that key. A late Esplora or operator result writes the scope that started the work. It does not retarget to whichever wallet is active when the result arrives.
+- Dashboard components that read those values subscribe to the active scope on `dashboardStore`, then read that key. A write into another scope does not re-render the new screen with the old data.
+- Do not wrap singleton `setBalance` (or the matching Arkade, Lightning, or Bark setters) in `publishIfActive*`. Those helpers are not the UI paint rule.
+- Persistence uses the operation scope only. SQLite writes must not adopt whichever wallet is active when the save finishes.
+- Load and sync snapshots store the scope they belong to. `loaded` is true only when that snapshot’s scope is the active scope.
 - Delete the wallet-id-only checks and detach helpers that those steps name, including the Bark equivalents.
 
 The descriptor-switch case is required: same `walletId`, new network or address type, previous balance must not remain.
@@ -120,7 +123,7 @@ In this ticket the reconciler only handles transitions that today have no handle
 Implement reconciler step 3 and dashboard-scope step 4 together.
 
 - Unlock, network switch, wallet switch, create, import, delete, Lightning connection changes, and lock stop starting or stopping rails by hand.
-- `commitActiveDashboardScope` replaces `releasePreviousWalletDashboardSession` and writes the active scopes on `dashboardStore`.
+- `commitActiveDashboardScope` replaces `releasePreviousWalletDashboardSession` and writes the active scopes on `dashboardStore`. The screen then reads the new keys. Do not clear singleton dashboard fields; those fields are keyed by scope after WSW-04.
 - Wallet switch still keeps the current persist and lock behaviour. This ticket changes who tears rails down, not the product pipeline.
 - Network switch keeps the explicit Arkade abort before `networkMode` commits.
 
@@ -128,11 +131,11 @@ After each moved trigger, existing lifecycle tests stay green, and a new test as
 
 ---
 
-## WSW-07 Queries read context and scope keys
+## WSW-07 Dashboard reads the active scope key
 
 Implement reconciler step 4 and dashboard-scope step 5 once, with one query-key format.
 
-Dashboard hooks drop their own feature, network, and wallet-id gates. Query keys are scope keys. Drop `keepPreviousData` where it would show another scope. Hand-written query removals go away once the key change is enough.
+Dashboard hooks drop their own feature, network, and wallet-id gates. They subscribe to the active scope on `dashboardStore` and read that scope’s query key. Late Query writes use the operation scope key that started the fetch. Drop `keepPreviousData` and `initialData` where they would show another scope. Hand-written query removals go away once the key change is enough. Do not gate those Query writes with `publishIfActive*`.
 
 ---
 
@@ -229,7 +232,7 @@ These stay out of the wallet-switch sequence unless a later bug forces them in.
 | Vault-key persistence, option A | Independent security and performance work. Needs an explicit review. |
 | Persistence commands and per-record secrets, options B and C | After the vault key, if still wanted. |
 | Crypto-owned descriptor spends | After WSW-09, or after WSW-09* if that optional ticket landed. Bumper signing, not multi-wallet UX. |
-| Generation counters to `AbortController` | Late-result hygiene. Scope guards cover the wallet-switch publish case. |
+| Generation counters to `AbortController` | Late-result hygiene. Keyed dashboard scopes cover the wallet-switch paint case. |
 | Related problem B leftover save audit | Lightning connection commands already apply inside CAS. Audit other saves only if a switch bug shows a memory-built write. |
 
 Related problem A in the reconciler note is already fixed.
