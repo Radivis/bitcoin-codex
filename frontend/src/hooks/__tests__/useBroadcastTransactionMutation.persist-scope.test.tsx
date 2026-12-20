@@ -1,0 +1,168 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { AddressType } from '@/lib/wallet/wallet-domain-types'
+import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain-rail-types'
+
+const signAndExtractTransaction = vi.hoisted(() => vi.fn())
+const broadcastTransaction = vi.hoisted(() => vi.fn())
+const exportChangeset = vi.hoisted(() => vi.fn())
+const updateWalletChangeset = vi.hoisted(() => vi.fn())
+const wasmDescriptorScope = vi.hoisted(() => ({
+  current: {
+    walletId: 1,
+    networkMode: 'signet' as const,
+    addressType: 'taproot' as const,
+    accountId: 0,
+  } as {
+    walletId: number
+    networkMode: 'signet'
+    addressType: 'taproot'
+    accountId: number
+  } | null,
+}))
+
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => vi.fn(),
+}))
+
+vi.mock('@/stores/cryptoStore', () => ({
+  useCryptoStore: Object.assign(
+    (selector: (state: Record<string, unknown>) => unknown) =>
+      selector({
+        signAndExtractTransaction,
+        broadcastTransaction,
+        exportChangeset,
+      }),
+    {
+      getState: () => ({
+        signAndExtractTransaction,
+        broadcastTransaction,
+        exportChangeset,
+      }),
+    },
+  ),
+}))
+
+vi.mock('@/lib/wallet/wallet-utils', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/wallet/wallet-utils')>()
+  return {
+    ...actual,
+    updateWalletChangeset: (...args: unknown[]) => updateWalletChangeset(...args),
+  }
+})
+
+vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
+  orchestrateOnchainSyncThenSave: vi.fn(),
+}))
+
+vi.mock('@/lib/esplora/esplora-fallback', () => ({
+  runWithOptionalEsploraFallback: async (
+    _networkMode: string,
+    run: (url: string) => Promise<string>,
+  ) => run('http://localhost:3002'),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
+  exportChangesetForPersistence: () => exportChangeset(),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    getOnchainWasmDescriptorScope: () => wasmDescriptorScope.current,
+    onchainWasmStillHoldsOperationScope: (
+      operationScope: Parameters<typeof actual.onchainWasmStillHoldsOperationScope>[0],
+    ) => onchainRailDescriptorScopesEqual(wasmDescriptorScope.current, operationScope),
+  }
+})
+
+vi.mock('sonner', () => ({
+  toast: { error: vi.fn(), success: vi.fn() },
+}))
+
+import { useWalletStore } from '@/stores/walletStore'
+import { useSendStore } from '@/stores/sendStore'
+import { useBroadcastTransactionMutation } from '@/hooks/useSendMutations'
+
+function renderBroadcastMutation() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return renderHook(() => useBroadcastTransactionMutation(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  })
+}
+
+describe('useBroadcastTransactionMutation persist scope', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'signet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+    useWalletStore.setState({
+      activeWalletId: 1,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+    })
+    useSendStore.setState({ psbt: 'cHNidA==' })
+    signAndExtractTransaction.mockResolvedValue('deadbeef')
+    broadcastTransaction.mockResolvedValue('txid-1')
+    exportChangeset.mockResolvedValue('{"chain":{}}')
+    updateWalletChangeset.mockResolvedValue(undefined)
+  })
+
+  it('Broadcast persist uses the captured descriptor coordinates', async () => {
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(updateWalletChangeset).toHaveBeenCalled())
+    expect(updateWalletChangeset).toHaveBeenCalledWith({
+      walletId: 1,
+      changesetJson: '{"chain":{}}',
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    })
+  })
+
+  it('Broadcast skips persist when WASM descriptor scope differs', async () => {
+    let resolveExport: ((changesetJson: string) => void) | undefined
+    exportChangeset.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveExport = resolve
+        }),
+    )
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(exportChangeset).toHaveBeenCalled())
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'signet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+    resolveExport?.('{"chain":{"other":true}}')
+
+    await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true))
+    expect(updateWalletChangeset).not.toHaveBeenCalled()
+  })
+})

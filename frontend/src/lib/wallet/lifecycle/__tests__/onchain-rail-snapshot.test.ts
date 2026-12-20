@@ -33,8 +33,12 @@ const syncSnapshot: {
     accountId: 0,
   },
 }
-const saveSnapshot = {
-  savePhase: 'not-saving' as const,
+const saveSnapshot: {
+  savePhase: 'not-saving' | 'saving' | 'save-error' | 'not-configured'
+  errorMessage: string | null
+  descriptorScope: typeof syncSnapshot.descriptorScope
+} = {
+  savePhase: 'not-saving',
   errorMessage: null,
   descriptorScope: syncSnapshot.descriptorScope,
 }
@@ -109,6 +113,12 @@ describe('onchain-rail-snapshot', () => {
       accountId: 0,
     }
     saveSnapshot.savePhase = 'not-saving'
+    saveSnapshot.descriptorScope = {
+      walletId: 1,
+      networkMode: 'testnet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
     walletStoreState.activeWalletId = 1
     walletStoreState.networkMode = 'testnet'
     walletStoreState.loadedDescriptorWallet = {
@@ -175,6 +185,22 @@ describe('onchain-rail-snapshot', () => {
     }
 
     expect(getOnchainRailSnapshot().syncPhase).toBe('not-syncing')
+  })
+
+  it('getOnchainRailSnapshot hides save phase from another descriptor', () => {
+    saveSnapshot.savePhase = 'save-error'
+    saveSnapshot.descriptorScope = {
+      walletId: 2,
+      networkMode: 'testnet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+
+    expect(getOnchainRailSnapshot()).toEqual({
+      loadPhase: 'loaded',
+      syncPhase: 'not-syncing',
+      savePhase: 'not-configured',
+    })
   })
 
   it('getOnchainRailSnapshot is not-configured when snapshot scope differs from active scope', () => {

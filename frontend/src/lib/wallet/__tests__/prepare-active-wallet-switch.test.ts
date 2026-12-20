@@ -131,7 +131,7 @@ describe('prepareActiveWalletSwitch', () => {
     await prepareActiveWalletSwitch(42)
 
     expect(mockCloseArkadeSessionForWalletSwitch).toHaveBeenCalledOnce()
-    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledWith(42)
+    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledOnce()
     expect(mockSyncAllRailLifecyclesWithLockPhase).toHaveBeenCalledWith('locked')
     expect(mockLockWallet).toHaveBeenCalledOnce()
     expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
@@ -156,7 +156,7 @@ describe('prepareActiveWalletSwitch', () => {
     await prepareActiveWalletSwitch(42)
 
     expect(mockTearDownArkadeWorkerAndClientState).toHaveBeenCalledOnce()
-    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledWith(42)
+    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledOnce()
     expect(mockLockWallet).toHaveBeenCalledOnce()
     expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
   })

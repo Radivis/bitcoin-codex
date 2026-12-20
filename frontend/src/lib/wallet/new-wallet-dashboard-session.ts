@@ -11,7 +11,7 @@ import type { NetworkMode } from '@/stores/walletStore'
  * Drop dashboard query caches that still belong to the wallet being left.
  * Keyed dashboard values stay under the previous scope; the screen reads the new key.
  */
-export function releasePreviousWalletDashboardSession(_nextWalletId: number): void {
+export function releasePreviousWalletDashboardSession(): void {
   removeArkadeDashboardQueries()
   removeArkadeDashboardSyncQueries()
   removeOnchainDashboardQueries()

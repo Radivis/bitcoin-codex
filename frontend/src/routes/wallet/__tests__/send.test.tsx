@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen } from '@testing-library/react'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { useDashboardStore } from '@/stores/dashboardStore'
-import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import { onchainDashboardMapForScope } from '@/test-utils/keyed-dashboard-fixture'
 import * as lightningUtils from '@/lib/lightning/lightning-utils'
 
 const mockNavigate = vi.fn()
@@ -256,19 +256,11 @@ describe('SendFlow', () => {
       arkade: null,
       bark: null,
     })
-    Object.defineProperty(walletStoreState, 'onchainDashboardByScope', {
-      configurable: true,
-      get() {
-        return {
-          [onchainRailDescriptorScopeKey(onchainScope)]: {
-            balance: walletStoreState.balance ?? null,
-            currentAddress: walletStoreState.currentAddress ?? null,
-            lastSyncTime: walletStoreState.lastSyncTime ?? null,
-            transactions: walletStoreState.transactions ?? [],
-            initialSyncErrorMessage: null,
-          },
-        }
-      },
+    walletStoreState.onchainDashboardByScope = onchainDashboardMapForScope(onchainScope, {
+      balance: walletStoreState.balance as never,
+      currentAddress: (walletStoreState.currentAddress as string | null) ?? null,
+      lastSyncTime: (walletStoreState.lastSyncTime as Date | null) ?? null,
+      transactions: (walletStoreState.transactions as never[]) ?? [],
     })
     vi.spyOn(lightningUtils, 'tryDecodeBolt11Invoice').mockReturnValue({
       paymentHash: 'h',

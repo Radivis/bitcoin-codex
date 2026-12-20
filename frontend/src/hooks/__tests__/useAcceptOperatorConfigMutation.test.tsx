@@ -10,12 +10,13 @@ import {
 } from '@/lib/arkade/arkade-query-keys'
 
 const acceptPendingOperatorConfig = vi.hoisted(() => vi.fn())
+const hasOpenSession = vi.hoisted(() => vi.fn())
 const refreshArkadeStoreFromLoadedWasm = vi.hoisted(() => vi.fn(async () => {}))
 const orchestrateArkadeSave = vi.hoisted(() => vi.fn(async () => {}))
 const toastError = vi.hoisted(() => vi.fn())
 
 vi.mock('@/workers/arkade-factory', () => ({
-  getArkadeWorker: () => ({ acceptPendingOperatorConfig }),
+  getArkadeWorker: () => ({ acceptPendingOperatorConfig, hasOpenSession }),
 }))
 
 vi.mock('@/lib/wallet/wallet-secrets-session', () => ({
@@ -84,6 +85,7 @@ describe('useAcceptOperatorConfigMutation', () => {
       activeWalletId: WALLET_ID,
       activeArkadeAccountId: ARKADE_ACCOUNT_ID,
     })
+    hasOpenSession.mockResolvedValue(true)
   })
 
   it('refreshes the store and operator trust queries when accept fails', async () => {

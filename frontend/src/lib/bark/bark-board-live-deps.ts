@@ -1,9 +1,9 @@
 import type { PerformBarkBoardDeps } from '@/lib/bark/perform-bark-board'
 import type { ReviewBarkBoardDeps } from '@/lib/bark/review-bark-board'
 import { orchestrateBarkSync } from '@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator'
-import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
-import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
+import { persistCapturedOnchainChangeset } from '@/lib/wallet/persist-captured-onchain-changeset'
+import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
 import { getBarkWorker } from '@/workers/bark-factory'
@@ -24,6 +24,7 @@ export function barkBoardReviewDeps(networkMode: NetworkMode): ReviewBarkBoardDe
 }
 
 export function barkBoardPerformDeps(): PerformBarkBoardDeps {
+  const operationScope = committedOnchainOperationScope()
   return {
     signFundingPsbt: (psbtBase64) => useCryptoStore.getState().signFundingPsbt(psbtBase64),
     submitBoardPsbt: (signedPsbtBase64) => getBarkWorker().boardPsbt(signedPsbtBase64),
@@ -33,23 +34,20 @@ export function barkBoardPerformDeps(): PerformBarkBoardDeps {
         Math.floor(Date.now() / 1000),
       ),
     persistOnchainChangeset: async () => {
-      const walletId = useWalletStore.getState().activeWalletId
-      if (walletId == null) {
+      if (operationScope == null) {
         throw new Error('No active wallet')
       }
-      const changesetJson = await exportChangesetForPersistence()
-      await updateWalletChangeset({ walletId, changesetJson })
+      await persistCapturedOnchainChangeset(operationScope)
     },
     startOnchainBackgroundSync: () => {
-      const { activeWalletId, networkMode, addressType, accountId } = useWalletStore.getState()
-      if (activeWalletId == null || networkMode === 'lab') return
+      if (operationScope == null || operationScope.networkMode === 'lab') return
       void import('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator').then(
         ({ orchestrateOnchainSyncThenSave }) =>
           orchestrateOnchainSyncThenSave({
-            walletId: activeWalletId,
-            networkMode,
-            addressType,
-            accountId,
+            walletId: operationScope.walletId,
+            networkMode: operationScope.networkMode,
+            addressType: operationScope.addressType,
+            accountId: operationScope.accountId,
             syncKind: 'postBroadcast',
             useFullScan: false,
             markFullScanDone: false,

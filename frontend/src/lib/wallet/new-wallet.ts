@@ -75,7 +75,7 @@ export async function prepareNewWalletEncryption(
 
 function activateNewWallet(walletId: number, firstAddress: string): void {
   const walletState = useWalletStore.getState()
-  releasePreviousWalletDashboardSession(walletId)
+  releasePreviousWalletDashboardSession()
   walletState.clearArkadeDashboardState()
   walletState.setActiveWallet(walletId)
   walletState.commitLoadedDescriptorWallet({

@@ -101,15 +101,33 @@ describe('refreshWalletStoreFromLoadedBdk', () => {
     )
   })
 
-  it('writes the operation scope even when the active wallet changed during the read', async () => {
-    await refreshWalletStoreFromLoadedBdk(operationScope)
-
-    expect(writeOnchainDashboard).toHaveBeenCalledWith(
-      operationScope,
-      expect.objectContaining({
-        balance: expect.objectContaining({ totalSats: 100 }),
-      }),
+  it('refreshWalletStoreFromLoadedBdk skips write when WASM changes during the read', async () => {
+    let resolveBalance: ((balance: { totalSats: number }) => void) | undefined
+    getBalance.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveBalance = resolve
+        }),
     )
+
+    const refreshPromise = refreshWalletStoreFromLoadedBdk(operationScope)
+    await vi.waitFor(() => expect(getBalance).toHaveBeenCalled())
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    resolveBalance?.({
+      confirmedSats: 100,
+      trustedPendingSats: 0,
+      untrustedPendingSats: 0,
+      immatureSats: 0,
+      totalSats: 100,
+    })
+    await refreshPromise
+
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
   })
 
   it('refreshWalletStoreFromLoadedBdk skips write when WASM descriptor scope differs', async () => {

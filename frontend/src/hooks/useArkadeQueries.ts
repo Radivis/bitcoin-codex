@@ -253,14 +253,39 @@ async function ensureArkadeSessionOpenForCapturedScope(
   await assertArkadeWorkerHoldsOperationScope(operationScope)
 }
 
-async function withReadyArkadeWorkerAndOptionalDelegate<T>(
-  networkMode: NetworkMode,
+function requireCommittedArkadeOperationScope(): ArkadeRailScope {
+  const operationScope = committedArkadeOperationScope()
+  if (operationScope == null) {
+    throw new Error('Arkade session is not ready')
+  }
+  assertArkadeSessionUnlocked(operationScope.walletId)
+  return operationScope
+}
+
+async function withCapturedArkadeWorker<T>(
+  operationScope: ArkadeRailScope,
+  run: () => Promise<T>,
+): Promise<T> {
+  await ensureArkadeSessionOpenForCapturedScope(operationScope)
+  const result = await run()
+  await assertArkadeWorkerHoldsOperationScope(operationScope)
+  return result
+}
+
+async function withCapturedArkadeWorkerAndOptionalDelegate<T>(
+  operationScope: ArkadeRailScope,
   run: () => Promise<T>,
 ): Promise<T> {
   await awaitArkadeLoadQuiescence()
+  await ensureArkadeSessionOpenForCapturedScope(operationScope)
   const result = await run()
-  if (isArkadeSupportedNetworkMode(networkMode) && isArkadeDelegatorConfigured(networkMode)) {
+  await assertArkadeWorkerHoldsOperationScope(operationScope)
+  if (
+    isArkadeSupportedNetworkMode(operationScope.networkMode) &&
+    isArkadeDelegatorConfigured(operationScope.networkMode)
+  ) {
     await getArkadeWorker().delegateSpendableVtxos()
+    await assertArkadeWorkerHoldsOperationScope(operationScope)
   }
   return result
 }
@@ -652,8 +677,8 @@ export function useArkadeSendMutation() {
 
   return useMutation({
     mutationFn: async (params: { address: string; amountSats: number }) => {
-      assertArkadeSessionUnlocked(activeWalletId)
-      return withReadyArkadeWorkerAndOptionalDelegate(networkMode, () =>
+      const operationScope = requireCommittedArkadeOperationScope()
+      return withCapturedArkadeWorkerAndOptionalDelegate(operationScope, () =>
         getArkadeWorker().sendPayment(params),
       )
     },
@@ -778,14 +803,14 @@ export function useArkadeRenewMutation() {
 
   return useMutation({
     mutationFn: async () => {
-      assertArkadeSessionUnlocked(activeWalletId)
+      const operationScope = requireCommittedArkadeOperationScope()
       const onRegistered = pendingBatchIntentOnRegisteredHandler(
         queryClient,
-        activeWalletId,
-        networkMode,
-        activeArkadeAccountId,
+        operationScope.walletId,
+        operationScope.networkMode,
+        operationScope.arkadeAccountId,
       )
-      return withReadyArkadeWorker(() =>
+      return withCapturedArkadeWorker(operationScope, () =>
         getArkadeWorker().renewVtxosNow(proxy(onRegistered)),
       )
     },
@@ -819,8 +844,8 @@ export function useArkadeCancelPendingBatchIntentMutation() {
   const { networkMode, activeWalletId, activeArkadeAccountId } = useArkadeQueryBase()
   return useMutation({
     mutationFn: async (intent: ArkadePendingBatchIntent) => {
-      assertArkadeSessionUnlocked(activeWalletId)
-      return withReadyArkadeWorker(() =>
+      const operationScope = requireCommittedArkadeOperationScope()
+      return withCapturedArkadeWorker(operationScope, () =>
         getArkadeWorker().cancelPendingBatchIntent(pendingBatchIntentActionParams(intent)),
       )
     },
@@ -848,14 +873,14 @@ export function useArkadeRetryPendingBatchIntentMutation() {
   const { networkMode, activeWalletId, activeArkadeAccountId } = useArkadeQueryBase()
   return useMutation({
     mutationFn: async (intent: ArkadePendingBatchIntent) => {
-      assertArkadeSessionUnlocked(activeWalletId)
+      const operationScope = requireCommittedArkadeOperationScope()
       const onRegistered = pendingBatchIntentOnRegisteredHandler(
         queryClient,
-        activeWalletId,
-        networkMode,
-        activeArkadeAccountId,
+        operationScope.walletId,
+        operationScope.networkMode,
+        operationScope.arkadeAccountId,
       )
-      return withReadyArkadeWorker(() =>
+      return withCapturedArkadeWorker(operationScope, () =>
         getArkadeWorker().retryPendingBatchIntent(
           pendingBatchIntentActionParams(intent),
           proxy(onRegistered),
@@ -888,14 +913,14 @@ export function useArkadeRecoverRecoverableVtxosMutation() {
 
   return useMutation({
     mutationFn: async () => {
-      assertArkadeSessionUnlocked(activeWalletId)
+      const operationScope = requireCommittedArkadeOperationScope()
       const onRegistered = pendingBatchIntentOnRegisteredHandler(
         queryClient,
-        activeWalletId,
-        networkMode,
-        activeArkadeAccountId,
+        operationScope.walletId,
+        operationScope.networkMode,
+        operationScope.arkadeAccountId,
       )
-      return withReadyArkadeWorker(() =>
+      return withCapturedArkadeWorker(operationScope, () =>
         getArkadeWorker().recoverRecoverableVtxos(proxy(onRegistered)),
       )
     },
@@ -1045,14 +1070,14 @@ export function useArkadeOnboardMutation() {
 
   return useMutation({
     mutationFn: async () => {
-      assertArkadeSessionUnlocked(activeWalletId)
+      const operationScope = requireCommittedArkadeOperationScope()
       const onRegistered = pendingBatchIntentOnRegisteredHandler(
         queryClient,
-        activeWalletId,
-        networkMode,
-        activeArkadeAccountId,
+        operationScope.walletId,
+        operationScope.networkMode,
+        operationScope.arkadeAccountId,
       )
-      return withReadyArkadeWorkerAndOptionalDelegate(networkMode, () =>
+      return withCapturedArkadeWorkerAndOptionalDelegate(operationScope, () =>
         getArkadeWorker().onboardBoardedUtxos(proxy(onRegistered)),
       )
     },
@@ -1327,14 +1352,14 @@ export function useArkadeOffboardMutation() {
       destinationAddress: string
       amountSats?: number
     }) => {
-      assertArkadeSessionUnlocked(activeWalletId)
+      const operationScope = requireCommittedArkadeOperationScope()
       const onRegistered = pendingBatchIntentOnRegisteredHandler(
         queryClient,
-        activeWalletId,
-        networkMode,
-        activeArkadeAccountId,
+        operationScope.walletId,
+        operationScope.networkMode,
+        operationScope.arkadeAccountId,
       )
-      return withReadyArkadeWorker(() =>
+      return withCapturedArkadeWorker(operationScope, () =>
         getArkadeWorker().offboard(params, proxy(onRegistered)),
       )
     },
@@ -1382,14 +1407,20 @@ export function useArkadeOffboardMutation() {
   })
 }
 
-async function reconcileExitBalanceAfterMutation(
+export async function reconcileExitBalanceAfterMutation(
   queryClient: ReturnType<typeof useQueryClient>,
   context: ExitBalanceOptimisticContext | undefined,
 ): Promise<void> {
   if (context == null) {
     return
   }
+  if (!(await arkadeWorkerHasOpenSession(context.operationScope))) {
+    return
+  }
   const fetched = await getArkadeWorker().getBalance()
+  if (!(await arkadeWorkerHasOpenSession(context.operationScope))) {
+    return
+  }
   const reconciled = reconcileBalanceAfterExitOperation(fetched, context)
   writeReconciledExitBalance(queryClient, context, reconciled)
 }
@@ -1405,8 +1436,8 @@ export function useArkadeCompleteUnilateralExitMutation() {
       destinationAddress: string
       feeRateSatPerVb: number
     }) => {
-      assertArkadeSessionUnlocked(activeWalletId)
-      const txid = await withReadyArkadeWorker(() =>
+      const operationScope = requireCommittedArkadeOperationScope()
+      const txid = await withCapturedArkadeWorker(operationScope, () =>
         getArkadeWorker().completeUnilateralExit(params),
       )
       return txid
@@ -1516,7 +1547,8 @@ export function useArkadeAutonomousModeMutation() {
 
   return useMutation({
     mutationFn: async (nextActive: boolean) => {
-      await withReadyArkadeWorker(async () => {
+      const operationScope = requireCommittedArkadeOperationScope()
+      await withCapturedArkadeWorker(operationScope, async () => {
         if (nextActive) {
           await getArkadeWorker().enterAutonomousMode()
         } else {
@@ -1648,7 +1680,8 @@ export function useAcceptOperatorConfigMutation() {
   return useMutation({
     mutationFn: async () => {
       try {
-        await withReadyArkadeWorker(async () => {
+        const operationScope = requireCommittedArkadeOperationScope()
+        await withCapturedArkadeWorker(operationScope, async () => {
           await getArkadeWorker().acceptPendingOperatorConfig()
         })
       } catch (acceptError) {
@@ -1687,10 +1720,12 @@ export function useReviewOperatorConfigInAutonomousMutation() {
   const { networkMode, activeWalletId, activeArkadeAccountId } = useArkadeQueryBase()
 
   return useMutation({
-    mutationFn: () =>
-      withReadyArkadeWorker(() =>
+    mutationFn: () => {
+      const operationScope = requireCommittedArkadeOperationScope()
+      return withCapturedArkadeWorker(operationScope, () =>
         getArkadeWorker().reviewOperatorConfigInAutonomousMode(),
-      ),
+      )
+    },
     onSuccess: async () => {
       if (
         activeWalletId != null &&

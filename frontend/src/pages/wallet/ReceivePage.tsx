@@ -46,6 +46,7 @@ import { ReceiveMainnetDemoWarningModal } from '@/components/receive/ReceiveMain
 import { FaucetLinker } from '@/components/receive/FaucetLinker'
 import { ReceivingDescriptor } from '@/components/wallet/ReceivingDescriptor'
 import { useOnchainEsploraSyncMetadataQuery } from '@/hooks/useOnchainDashboardQueries'
+import { useOnchainLoadLifecycleSnapshot } from '@/hooks/useOnchainLifecycleSnapshots'
 import {
   chainHistoryObserved,
   confirmKindForGap,
@@ -77,6 +78,7 @@ export function ReceivePage() {
   const getNewAddress = useCryptoStore((cryptoState) => cryptoState.getNewAddress)
   const getExternalReceiveGap = useCryptoStore((cryptoState) => cryptoState.getExternalReceiveGap)
   const onchainEsploraSyncQuery = useOnchainEsploraSyncMetadataQuery()
+  const onchainLoadSnapshot = useOnchainLoadLifecycleSnapshot()
   const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
   const isSegwitAddressesEnabled = useFeatureStore((featureState) => featureState.isSegwitAddressesEnabled)
   const committedNetworkMode = useWalletStore(selectCommittedNetworkMode)
@@ -118,6 +120,9 @@ export function ReceivePage() {
 
     async function loadAddress() {
       const operationScope = committedOnchainOperationScope()
+      if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+        return
+      }
       try {
         const address = await getNewAddress()
         if (!capturedOnchainScopeHeldByWasm(operationScope)) {
@@ -130,7 +135,7 @@ export function ReceivePage() {
         toast.error('Failed to generate address')
       }
     }
-  }, [currentAddress, walletStatus, getNewAddress])
+  }, [currentAddress, walletStatus, getNewAddress, onchainLoadSnapshot])
 
   const showingBitcoinReceive =
     !(showLightningToggle && receiveMode === 'lightning') &&
@@ -165,6 +170,9 @@ export function ReceivePage() {
 
   const revealNextAddress = useCallback(async () => {
     const operationScope = committedOnchainOperationScope()
+    if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+      return
+    }
     try {
       const address = await getNewAddress()
       if (!capturedOnchainScopeHeldByWasm(operationScope)) {

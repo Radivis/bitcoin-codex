@@ -4,8 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { AddressType } from '@/lib/wallet/wallet-domain-types'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { useDashboardStore } from '@/stores/dashboardStore'
-import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
+import {
+  onchainDashboardMapForScope,
+  writeOnchainDashboardFixture,
+} from '@/test-utils/keyed-dashboard-fixture'
+import type { OnchainDashboardValues } from '@/stores/walletStore'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 const mockNavigate = vi.fn()
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -55,12 +60,28 @@ vi.mock('@/hooks/useOnchainDashboardQueries', () => ({
 let walletStoreState: Record<string, unknown> = {}
 const mockSetCurrentAddress = vi.fn()
 const mockWriteOnchainDashboard = vi.fn(
-  (_scope: unknown, patch: { currentAddress?: string | null }) => {
-    if (patch.currentAddress !== undefined) {
-      walletStoreState.currentAddress = patch.currentAddress
-    }
+  (scope: OnchainRailDescriptorScope, patch: Partial<OnchainDashboardValues>) => {
+    walletStoreState.onchainDashboardByScope = writeOnchainDashboardFixture(
+      (walletStoreState.onchainDashboardByScope as Record<string, OnchainDashboardValues>) ?? {},
+      scope,
+      patch,
+    )
   },
 )
+
+const receiveOnchainScope: OnchainRailDescriptorScope = {
+  walletId: 1,
+  networkMode: 'testnet',
+  addressType: AddressType.Taproot,
+  accountId: 0,
+}
+
+function setReceiveCurrentAddress(currentAddress: string | null): void {
+  walletStoreState.onchainDashboardByScope = onchainDashboardMapForScope(
+    receiveOnchainScope,
+    { currentAddress },
+  )
+}
 vi.mock('@/stores/walletStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/walletStore')>()
   const useWalletStoreMock = Object.assign(
@@ -189,39 +210,21 @@ describe('ReceivePage', () => {
     walletStoreState = {
       activeWalletId: 1,
       walletStatus: 'unlocked',
-      currentAddress: 'tb1qtest123address456',
       addressType: AddressType.Taproot,
       accountId: 0,
       networkMode: 'testnet',
       loadedDescriptorWallet: null,
       setCurrentAddress: mockSetCurrentAddress,
       writeOnchainDashboard: mockWriteOnchainDashboard,
-    }
-    const onchainScope = {
-      walletId: 1,
-      networkMode: 'testnet' as const,
-      addressType: AddressType.Taproot,
-      accountId: 0,
+      onchainDashboardByScope: onchainDashboardMapForScope(receiveOnchainScope, {
+        currentAddress: 'tb1qtest123address456',
+      }),
     }
     useDashboardStore.getState().setActiveDashboardScopes({
-      onchain: onchainScope,
+      onchain: receiveOnchainScope,
       lightning: null,
       arkade: null,
       bark: null,
-    })
-    Object.defineProperty(walletStoreState, 'onchainDashboardByScope', {
-      configurable: true,
-      get() {
-        return {
-          [onchainRailDescriptorScopeKey(onchainScope)]: {
-            balance: null,
-            currentAddress: walletStoreState.currentAddress ?? null,
-            lastSyncTime: null,
-            transactions: [],
-            initialSyncErrorMessage: null,
-          },
-        }
-      },
     })
     committedDescriptorQuery.data = 'tr([mock]/0/*)'
     committedDescriptorQuery.isPending = false
@@ -235,7 +238,7 @@ describe('ReceivePage', () => {
   })
 
   it('calls getNewAddress on mount when unlocked and no address', async () => {
-    walletStoreState.currentAddress = null
+    setReceiveCurrentAddress(null)
     mockGetNewAddress.mockResolvedValue('tb1qnewaddress')
     renderWithProviders(<ReceivePage />)
 
@@ -245,7 +248,7 @@ describe('ReceivePage', () => {
   })
 
   it('Receive writes the captured on-chain scope after getNewAddress if the active wallet changed', async () => {
-    walletStoreState.currentAddress = null
+    setReceiveCurrentAddress(null)
     let resolveAddress: ((address: string) => void) | undefined
     mockGetNewAddress.mockImplementation(
       () =>
@@ -292,8 +295,45 @@ describe('ReceivePage', () => {
     )
   })
 
+  it('Receive load skips getNewAddress when WASM already holds another descriptor', async () => {
+    setReceiveCurrentAddress(null)
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+    mockGetNewAddress.mockResolvedValue('tb1qnewwallet')
+    renderWithProviders(<ReceivePage />)
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Receive Bitcoin' })).toBeInTheDocument()
+    })
+    expect(mockGetNewAddress).not.toHaveBeenCalled()
+    expect(mockWriteOnchainDashboard).not.toHaveBeenCalled()
+  })
+
+  it('Receive generate skips getNewAddress when WASM already holds another descriptor', async () => {
+    const user = userEvent.setup()
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+    mockGetNewAddress.mockResolvedValue('tb1qnewwallet')
+    mockExportChangeset.mockResolvedValue('{"chain":{}}')
+    renderWithProviders(<ReceivePage />)
+
+    await user.click(screen.getByText('Generate New Address'))
+
+    expect(mockGetNewAddress).not.toHaveBeenCalled()
+    expect(mockWriteOnchainDashboard).not.toHaveBeenCalled()
+    expect(updateWalletChangeset).not.toHaveBeenCalled()
+  })
+
   it('Receive skips address write when WASM descriptor scope differs', async () => {
-    walletStoreState.currentAddress = null
+    setReceiveCurrentAddress(null)
     let resolveAddress: ((address: string) => void) | undefined
     mockGetNewAddress.mockImplementation(
       () =>

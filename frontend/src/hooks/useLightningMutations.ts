@@ -3,7 +3,6 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useWalletStore } from '@/stores/walletStore'
-import { lightningSnapshotPersistScope } from '@/lib/lightning/lightning-snapshot-persist-scope'
 import { useLightningStore } from '@/stores/lightningStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useReceiveStore } from '@/stores/receiveStore'
@@ -68,7 +67,7 @@ function capturedLightningPersistScope(
   if (activeWalletId == null) {
     return null
   }
-  return lightningSnapshotPersistScope({ walletId: activeWalletId, networkMode })
+  return { walletId: activeWalletId, networkMode }
 }
 
 async function persistLightningSnapshotPatchesIfNeeded(params: {

@@ -210,7 +210,7 @@ describe('new wallet helpers', () => {
       },
       { currentAddress: 'tb1new' },
     )
-    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledWith(4)
+    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledOnce()
     expect(setActiveWallet).toHaveBeenCalledWith(4)
     expect(mockCloseArkadeSessionForWalletSwitch).toHaveBeenCalledOnce()
     expect(mockCloseBarkSessionForWalletChange).toHaveBeenCalledOnce()

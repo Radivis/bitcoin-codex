@@ -4,8 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { BadLocalChainStateError } from '@/lib/shared/bad-local-chain-state-error'
 import { useDashboardStore } from '@/stores/dashboardStore'
-import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
-import type { AddressType, NetworkMode } from '@/stores/walletStore'
+import {
+  onchainDashboardMapForScope,
+  writeOnchainDashboardFixture,
+} from '@/test-utils/keyed-dashboard-fixture'
+import type { OnchainDashboardValues } from '@/stores/walletStore'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 const mockNavigate = vi.fn()
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -192,33 +196,42 @@ import {
   LAB_WALLET_ON_CHAIN_SECTION_LABEL,
 } from '@/lib/wallet/wallet-lab-ui-copy'
 
+const dashboardOnchainScope: OnchainRailDescriptorScope = {
+  walletId: 1,
+  networkMode: 'signet',
+  addressType: 'taproot',
+  accountId: 0,
+}
+
 function attachKeyedOnchainDashboardToWalletStoreState(): void {
-  const onchainScope = {
-    walletId: 1,
-    networkMode: 'signet' as NetworkMode,
-    addressType: 'taproot' as AddressType,
-    accountId: 0,
-  }
   useDashboardStore.getState().setActiveDashboardScopes({
-    onchain: onchainScope,
+    onchain: dashboardOnchainScope,
     lightning: null,
     arkade: null,
     bark: null,
   })
-  Object.defineProperty(walletStoreState, 'onchainDashboardByScope', {
-    configurable: true,
-    get() {
-      return {
-        [onchainRailDescriptorScopeKey(onchainScope)]: {
-          balance: walletStoreState.balance ?? null,
-          currentAddress: walletStoreState.currentAddress ?? null,
-          lastSyncTime: walletStoreState.lastSyncTime ?? null,
-          transactions: walletStoreState.transactions ?? [],
-          initialSyncErrorMessage: walletStoreState.initialSyncErrorMessage ?? null,
-        },
-      }
+  walletStoreState.onchainDashboardByScope = onchainDashboardMapForScope(
+    dashboardOnchainScope,
+    {
+      balance: (walletStoreState.balance as OnchainDashboardValues['balance']) ?? null,
+      currentAddress: (walletStoreState.currentAddress as string | null) ?? null,
+      lastSyncTime: (walletStoreState.lastSyncTime as Date | null) ?? null,
+      transactions:
+        (walletStoreState.transactions as OnchainDashboardValues['transactions']) ?? [],
+      initialSyncErrorMessage:
+        (walletStoreState.initialSyncErrorMessage as string | null) ?? null,
     },
-  })
+  )
+  walletStoreState.writeOnchainDashboard = (
+    scope: OnchainRailDescriptorScope,
+    patch: Partial<OnchainDashboardValues>,
+  ) => {
+    walletStoreState.onchainDashboardByScope = writeOnchainDashboardFixture(
+      walletStoreState.onchainDashboardByScope as Record<string, OnchainDashboardValues>,
+      scope,
+      patch,
+    )
+  }
 }
 
 describe('DashboardPage', () => {
@@ -278,6 +291,7 @@ describe('DashboardPage', () => {
   it('shows lab wallet copy on dashboard when network is lab', () => {
     walletStoreState.networkMode = 'lab'
     walletStoreState.balance = null
+    attachKeyedOnchainDashboardToWalletStoreState()
     renderWithProviders(<DashboardPage />)
     expect(
       screen.getByRole('heading', { name: LAB_WALLET_DASHBOARD_TITLE }),
@@ -296,6 +310,7 @@ describe('DashboardPage', () => {
       immatureSats: 0,
       totalSats: 108_000,
     }
+    attachKeyedOnchainDashboardToWalletStoreState()
     renderWithProviders(<DashboardPage />)
     expect(screen.getByText('0.00108000')).toBeInTheDocument()
     expect(screen.getByText('Spendable (settled)')).toBeInTheDocument()
@@ -361,6 +376,7 @@ describe('DashboardPage', () => {
 
   it('shows import initial sync error banner when message is set', () => {
     walletStoreState.initialSyncErrorMessage = 'HTTP 429'
+    attachKeyedOnchainDashboardToWalletStoreState()
     renderWithProviders(<DashboardPage />)
     expect(screen.getByRole('alert')).toBeInTheDocument()
     expect(screen.getByText('Initial sync did not finish')).toBeInTheDocument()
@@ -373,6 +389,7 @@ describe('DashboardPage', () => {
   it('does not show import sync error banner on lab', () => {
     walletStoreState.networkMode = 'lab'
     walletStoreState.initialSyncErrorMessage = 'failed'
+    attachKeyedOnchainDashboardToWalletStoreState()
     renderWithProviders(<DashboardPage />)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -414,6 +431,7 @@ describe('DashboardPage', () => {
         isLabTx: false,
       },
     ]
+    attachKeyedOnchainDashboardToWalletStoreState()
     renderWithProviders(<DashboardPage />)
     expect(screen.getByTestId('tx-abc123')).toBeInTheDocument()
     expect(screen.getByTestId('tx-def456')).toBeInTheDocument()
@@ -431,6 +449,7 @@ describe('DashboardPage', () => {
       isConfirmed: true,
       isLabTx: false,
     }))
+    attachKeyedOnchainDashboardToWalletStoreState()
 
     const user = userEvent.setup()
     renderWithProviders(<DashboardPage />)

@@ -12,7 +12,7 @@ import { useBarkEmergencyExitFundingStore } from '@/stores/barkEmergencyExitFund
 import { renderWithProviders } from '@/test-utils/test-providers'
 import type { NetworkMode } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
-import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import { onchainDashboardMapForScope } from '@/test-utils/keyed-dashboard-fixture'
 import type { BarkEmergencyExitRow, BarkExitGraph, BarkVtxoRow } from '@/workers/bark-api'
 
 class ResizeObserverStub {
@@ -37,6 +37,7 @@ const walletStoreState = vi.hoisted(() => ({
   accountId: 0,
   balance: { confirmedSats: 50_000, trustedPendingSats: 0, untrustedPendingSats: 0, immatureSats: 0 },
   loadedDescriptorWallet: { networkMode: 'signet' as NetworkMode },
+  onchainDashboardByScope: {} as Record<string, unknown>,
 }))
 
 const featureState = vi.hoisted(() => ({
@@ -203,19 +204,9 @@ describe('BarkEmergencyExitPage', () => {
       arkade: null,
       bark: { walletId: 1, networkMode: 'signet' },
     })
-    Object.defineProperty(walletStoreState, 'onchainDashboardByScope', {
-      configurable: true,
-      get() {
-        return {
-          [onchainRailDescriptorScopeKey(onchainScope)]: {
-            balance: walletStoreState.balance,
-            currentAddress: walletStoreState.currentAddress,
-            lastSyncTime: null,
-            transactions: [],
-            initialSyncErrorMessage: null,
-          },
-        }
-      },
+    walletStoreState.onchainDashboardByScope = onchainDashboardMapForScope(onchainScope, {
+      balance: walletStoreState.balance,
+      currentAddress: walletStoreState.currentAddress,
     })
     barkWorker.listVtxos.mockResolvedValue({ tipHeight: 90, rows: [spendableVtxo] })
     barkWorker.listEmergencyExits.mockResolvedValue([])
@@ -472,6 +463,18 @@ describe('BarkEmergencyExitPage', () => {
 
   it('keeps start disabled when confirmed balance is below the broadcast fee', async () => {
     walletStoreState.balance.confirmedSats = 100
+    walletStoreState.onchainDashboardByScope = onchainDashboardMapForScope(
+      {
+        walletId: 1,
+        networkMode: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
+      {
+        balance: walletStoreState.balance,
+        currentAddress: walletStoreState.currentAddress,
+      },
+    )
     renderWithProviders(<BarkEmergencyExitPage />)
     fireEvent.click(await screen.findByTestId('bark-emergency-exit-vtxo-vtxo-1'))
     fireEvent.click(screen.getByTestId('bark-emergency-exit-review'))

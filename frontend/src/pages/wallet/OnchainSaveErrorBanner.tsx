@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SaveLifecyclePhase } from '@/lib/wallet/lifecycle/rail-lifecycle-types'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { DesignBanner } from '@/components/design/DesignBanner'
 import { ConfirmationDialog } from '@/components/ConfirmationDialog'
 import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
+import { arkadeRailScopesEqual } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { lightningRailScopesEqual } from '@/lib/wallet/lifecycle/lightning-rail-types'
+import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import {
   acknowledgeArkadeSaveErrorForForcedLock,
   getArkadeSaveLifecycleSnapshot,
@@ -106,6 +110,9 @@ function SaveErrorBannerBlock({
 
 export function WalletSaveErrorBanner() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
+  const activeDashboardScopes = useDashboardStore(
+    (dashboardState) => dashboardState.activeDashboardScopes,
+  )
   const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
   const [onchainSaveSnapshot, setOnchainSaveSnapshot] = useState<OnchainSaveLifecycleSnapshot>(
     () => getOnchainSaveLifecycleSnapshot(),
@@ -132,12 +139,24 @@ export function WalletSaveErrorBanner() {
   const showArkadeSaveError = useSaveErrorBannerVisible(arkadeSaveSnapshot.savePhase)
   const showLightningSaveError = useSaveErrorBannerVisible(lightningSaveSnapshot.savePhase)
 
-  const showOnchain = networkMode !== 'lab' && showOnchainSaveError
-  const showArkade = isArkadeActiveForNetworkMode(networkMode) && showArkadeSaveError
+  const showOnchain =
+    networkMode !== 'lab' &&
+    onchainRailDescriptorScopesEqual(
+      onchainSaveSnapshot.descriptorScope,
+      activeDashboardScopes.onchain,
+    ) &&
+    showOnchainSaveError
+  const showArkade =
+    isArkadeActiveForNetworkMode(networkMode) &&
+    arkadeRailScopesEqual(arkadeSaveSnapshot.railScope, activeDashboardScopes.arkade) &&
+    showArkadeSaveError
   const showLightning =
     isLightningEnabled &&
     isLightningSupported(networkMode) &&
-    lightningSaveSnapshot.railScope != null &&
+    lightningRailScopesEqual(
+      lightningSaveSnapshot.railScope,
+      activeDashboardScopes.lightning,
+    ) &&
     showLightningSaveError
 
   if (!showOnchain && !showArkade && !showLightning) {

@@ -8,6 +8,7 @@ import type { BarkRefreshStatus } from '@/lib/bark/bark-refresh-status'
 import type { BarkSyncResult } from '@/workers/bark-api'
 import type { NetworkMode } from '@/stores/walletStore'
 import {
+  barkRailScopeKey,
   barkRailScopesEqual,
   type BarkRailScope,
 } from '@/lib/wallet/lifecycle/bark-rail-types'
@@ -104,7 +105,7 @@ function notifyListeners(): void {
 function setSnapshot(next: BarkSyncLifecycleSnapshot): void {
   snapshot = next
   if (next.railScope != null) {
-    barkSyncSnapshotsByScope[`${next.railScope.walletId}:${next.railScope.networkMode}`] = next
+    barkSyncSnapshotsByScope[barkRailScopeKey(next.railScope)] = next
   }
   notifyListeners()
 }
@@ -118,16 +119,15 @@ export function getBarkSyncLifecycleSnapshot(
 ): BarkSyncLifecycleSnapshot {
   if (scope != null) {
     return {
-      ...(barkSyncSnapshotsByScope[`${scope.walletId}:${scope.networkMode}`] ??
+      ...(barkSyncSnapshotsByScope[barkRailScopeKey(scope)] ??
         idleBarkSyncSnapshot()),
     }
   }
   const activeBarkScope = getActiveBarkDashboardScope()
   if (activeBarkScope != null) {
     return {
-      ...(barkSyncSnapshotsByScope[
-        `${activeBarkScope.walletId}:${activeBarkScope.networkMode}`
-      ] ?? idleBarkSyncSnapshot()),
+      ...(barkSyncSnapshotsByScope[barkRailScopeKey(activeBarkScope)] ??
+        idleBarkSyncSnapshot()),
     }
   }
   return { ...snapshot }
@@ -200,7 +200,7 @@ export function rememberBarkPersistedSyncTime(lastSuccessfulSyncAt: string | nul
 }
 
 function syncKey(params: BarkSyncParams): string {
-  return `${params.walletId}:${params.networkMode}`
+  return barkRailScopeKey(params)
 }
 
 export async function orchestrateBarkSync(params: BarkSyncParams): Promise<void> {
