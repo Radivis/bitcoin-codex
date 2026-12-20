@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useWalletStore } from '@/stores/walletStore'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useSendStore } from '@/stores/sendStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
@@ -125,7 +126,7 @@ export function useLabSendMutation() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const currentAddress = useActiveOnchainDashboardValues().currentAddress
   const getLabChangeAddress = useCryptoStore((cryptoState) => cryptoState.getLabChangeAddress)
   const buildAndSignLabTransaction = useCryptoStore((cryptoState) => cryptoState.buildAndSignLabTransaction)
   const reset = useSendStore((sendState) => sendState.reset)

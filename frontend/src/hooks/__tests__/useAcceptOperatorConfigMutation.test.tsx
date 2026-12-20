@@ -93,7 +93,7 @@ describe('useAcceptOperatorConfigMutation', () => {
     result.current.mutate()
 
     await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith(ARKADE_ACCOUNT_ID, WALLET_ID)
+    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith(QUERY_SCOPE)
     expect(orchestrateArkadeSave).toHaveBeenCalledWith(QUERY_SCOPE)
     await waitFor(() => {
       const invalidatedKeys = invalidatedQueryKeys(invalidateQueries)

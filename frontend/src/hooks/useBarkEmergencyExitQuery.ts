@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
+import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
 import { keepBarkQueryDataForSameWallet } from '@/lib/bark/bark-wallet-queries'
 import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
@@ -19,13 +20,14 @@ export function useBarkEmergencyExitQuery() {
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const loadSnapshot = useBarkLoadLifecycleSnapshot()
+  const barkRailLoaded = useIsBarkRailLoaded()
   const syncSnapshot = useBarkSyncLifecycleSnapshot()
   const sessionNetwork = loadSnapshot.networkMode
   const sessionReady =
     isBarkEnabled &&
     sessionNetwork != null &&
     isBarkNetworkMode(sessionNetwork) &&
-    loadSnapshot.loadPhase === 'loaded' &&
+    barkRailLoaded &&
     activeWalletId != null
 
   return useQuery({

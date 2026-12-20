@@ -5,8 +5,7 @@ const orchestrateOnchainSyncThenSave = vi.fn()
 const loadCustomEsploraUrl = vi.fn()
 const getBalance = vi.fn()
 const getTransactionList = vi.fn()
-const setBalance = vi.fn()
-const setTransactions = vi.fn()
+const writeOnchainDashboard = vi.fn()
 const walletState = {
   activeWalletId: 1 as number | null,
 }
@@ -42,8 +41,7 @@ vi.mock('@/stores/walletStore', () => ({
   useWalletStore: {
     getState: () => ({
       activeWalletId: walletState.activeWalletId,
-      setBalance,
-      setTransactions,
+      writeOnchainDashboard,
     }),
   },
 }))
@@ -111,11 +109,10 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
     expect(orchestrateOnchainSyncThenSave).not.toHaveBeenCalled()
     expect(getBalance).toHaveBeenCalled()
     expect(getTransactionList).toHaveBeenCalled()
-    expect(setBalance).toHaveBeenCalled()
-    expect(setTransactions).toHaveBeenCalled()
+    expect(writeOnchainDashboard).toHaveBeenCalled()
   })
 
-  it('does not write lab balance when the active wallet changed', async () => {
+  it('writes lab balance under the setup operation scope', async () => {
     walletState.activeWalletId = 2
 
     await orchestrateOnchainSetupAfterPersist({
@@ -123,7 +120,9 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
       networkMode: 'lab',
     })
 
-    expect(setBalance).not.toHaveBeenCalled()
-    expect(setTransactions).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 1, networkMode: 'lab' }),
+      expect.anything(),
+    )
   })
 })

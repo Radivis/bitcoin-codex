@@ -89,6 +89,9 @@ vi.mock('@/stores/walletStore', () => ({
   useWalletStore: {
     getState: vi.fn(),
   },
+  getCommittedNetworkMode: () => 'signet',
+  getCommittedAddressType: () => 'taproot',
+  getCommittedAccountId: () => 0,
 }))
 
 import {
@@ -124,15 +127,35 @@ describe('new wallet helpers', () => {
     })
   })
 
-  const setBalance = vi.fn()
-  const setTransactions = vi.fn()
-  const setLastSyncTime = vi.fn()
-  const setCurrentAddress = vi.fn()
-  const setActiveWallet = vi.fn()
-  const commitLoadedDescriptorWallet = vi.fn()
+  const writeOnchainDashboard = vi.fn()
+  const setActiveWallet = vi.fn((walletId: number) => {
+    walletStoreMock.activeWalletId = walletId
+  })
+  const commitLoadedDescriptorWallet = vi.fn((descriptor: {
+    networkMode: string
+    addressType: string
+    accountId: number
+  }) => {
+    walletStoreMock.loadedDescriptorWallet = descriptor
+  })
   const setWalletStatus = vi.fn()
   const clearArkadeDashboardState = vi.fn()
-  const setInitialSyncErrorMessage = vi.fn()
+  const walletStoreMock = {
+    activeWalletId: null as number | null,
+    networkMode: 'signet',
+    addressType: 'taproot',
+    accountId: 0,
+    loadedDescriptorWallet: null as {
+      networkMode: string
+      addressType: string
+      accountId: number
+    } | null,
+    writeOnchainDashboard,
+    setActiveWallet,
+    commitLoadedDescriptorWallet,
+    setWalletStatus,
+    clearArkadeDashboardState,
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -145,20 +168,11 @@ describe('new wallet helpers', () => {
     mockPersistNewWalletWithSecrets.mockImplementation(
       async (params: { insertWalletRow: () => Promise<number> }) => params.insertWalletRow(),
     )
-    vi.mocked(useWalletStore.getState).mockReturnValue({
-      networkMode: 'signet',
-      addressType: 'taproot',
-      accountId: 0,
-      setBalance,
-      setTransactions,
-      setLastSyncTime,
-      setCurrentAddress,
-      setActiveWallet,
-      commitLoadedDescriptorWallet,
-      setWalletStatus,
-      clearArkadeDashboardState,
-      setInitialSyncErrorMessage,
-    } as unknown as ReturnType<typeof useWalletStore.getState>)
+    walletStoreMock.activeWalletId = null
+    walletStoreMock.loadedDescriptorWallet = null
+    vi.mocked(useWalletStore.getState).mockReturnValue(
+      walletStoreMock as unknown as ReturnType<typeof useWalletStore.getState>,
+    )
   })
 
   it('prepares the secrets session and maps the network for encryption', async () => {
@@ -187,10 +201,15 @@ describe('new wallet helpers', () => {
     )
     expect(mockSetWalletNoMnemonicBackupFlag).not.toHaveBeenCalled()
     expect(mockInvalidateWalletQueries).not.toHaveBeenCalled()
-    expect(setBalance).toHaveBeenCalledWith(null)
-    expect(setTransactions).toHaveBeenCalledWith([])
-    expect(setLastSyncTime).toHaveBeenCalledWith(null)
-    expect(setCurrentAddress.mock.calls).toEqual([[null], ['tb1new']])
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      {
+        walletId: 4,
+        networkMode: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
+      { currentAddress: 'tb1new' },
+    )
     expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledWith(4)
     expect(setActiveWallet).toHaveBeenCalledWith(4)
     expect(mockCloseArkadeSessionForWalletSwitch).toHaveBeenCalledOnce()
@@ -212,7 +231,15 @@ describe('new wallet helpers', () => {
       accountId: 0,
       onSyncError: expect.any(Function),
     })
-    expect(setInitialSyncErrorMessage).toHaveBeenCalledWith(null)
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      {
+        walletId: 4,
+        networkMode: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
+      { initialSyncErrorMessage: null },
+    )
   })
 
   it('sets the no-mnemonic-backup flag only when requested', async () => {
@@ -253,7 +280,15 @@ describe('new wallet helpers', () => {
       }),
     ).resolves.toBe(3)
 
-    expect(setInitialSyncErrorMessage).toHaveBeenCalledWith('esplora down')
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      {
+        walletId: 3,
+        networkMode: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
+      { initialSyncErrorMessage: 'esplora down' },
+    )
     expect(mockShowImportInitialSyncFailureToast).toHaveBeenCalledWith(
       syncError,
       expect.any(Function),

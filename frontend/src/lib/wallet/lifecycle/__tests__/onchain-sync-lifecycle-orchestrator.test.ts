@@ -515,6 +515,8 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
       expect(syncActiveWalletAndUpdateState).toHaveBeenCalledWith('testnet', {
         useFullScan: false,
         walletId: 1,
+        addressType: AddressType.Taproot,
+        accountId: 0,
       })
       expect(orchestrateOnchainSave).toHaveBeenCalledWith(
         expect.objectContaining({ markFullScanDone: false }),
@@ -532,6 +534,8 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
       expect(syncActiveWalletAndUpdateState).toHaveBeenCalledWith('testnet', {
         useFullScan: true,
         walletId: 1,
+        addressType: AddressType.Taproot,
+        accountId: 0,
       })
       expect(orchestrateOnchainSave).toHaveBeenCalledWith(
         expect.objectContaining({ markFullScanDone: true }),
@@ -549,6 +553,8 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
       expect(syncActiveWalletAndUpdateState).toHaveBeenCalledWith('testnet', {
         useFullScan: true,
         walletId: 1,
+        addressType: AddressType.Taproot,
+        accountId: 0,
       })
       expect(orchestrateOnchainSave).toHaveBeenCalledWith(
         expect.objectContaining({ markFullScanDone: true }),
@@ -563,6 +569,8 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
       expect(syncActiveWalletAndUpdateState).toHaveBeenCalledWith('testnet', {
         useFullScan: true,
         walletId: 1,
+        addressType: AddressType.Taproot,
+        accountId: 0,
       })
       expect(orchestrateOnchainSave).toHaveBeenCalledWith(
         expect.objectContaining({ markFullScanDone: true }),

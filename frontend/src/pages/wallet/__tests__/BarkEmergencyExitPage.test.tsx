@@ -11,6 +11,8 @@ import {
 import { useBarkEmergencyExitFundingStore } from '@/stores/barkEmergencyExitFundingStore'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import type { NetworkMode } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import type { BarkEmergencyExitRow, BarkExitGraph, BarkVtxoRow } from '@/workers/bark-api'
 
 class ResizeObserverStub {
@@ -44,6 +46,10 @@ const featureState = vi.hoisted(() => ({
 const loadSnapshot = vi.hoisted(() => ({
   loadPhase: 'loaded' as 'loaded' | 'loading' | 'load-error' | 'not-configured',
   networkMode: 'signet' as NetworkMode,
+  railScope: { walletId: 1, networkMode: 'signet' as NetworkMode } as {
+    walletId: number
+    networkMode: NetworkMode
+  } | null,
   errorMessage: null as string | null,
 }))
 
@@ -183,7 +189,34 @@ describe('BarkEmergencyExitPage', () => {
     walletStoreState.currentAddress = 'tb1qcurrent'
     walletStoreState.balance.confirmedSats = 50_000
     loadSnapshot.loadPhase = 'loaded'
+    loadSnapshot.railScope = { walletId: 1, networkMode: 'signet' }
     loadSnapshot.errorMessage = null
+    const onchainScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
+    Object.defineProperty(walletStoreState, 'onchainDashboardByScope', {
+      configurable: true,
+      get() {
+        return {
+          [onchainRailDescriptorScopeKey(onchainScope)]: {
+            balance: walletStoreState.balance,
+            currentAddress: walletStoreState.currentAddress,
+            lastSyncTime: null,
+            transactions: [],
+            initialSyncErrorMessage: null,
+          },
+        }
+      },
+    })
     barkWorker.listVtxos.mockResolvedValue({ tipHeight: 90, rows: [spendableVtxo] })
     barkWorker.listEmergencyExits.mockResolvedValue([])
     barkWorker.exitTopology.mockResolvedValue({ nodes: [] })

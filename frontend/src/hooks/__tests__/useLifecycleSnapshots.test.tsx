@@ -21,10 +21,12 @@ import {
   resetLightningSyncLifecycleStateForTests,
 } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
 import {
+  useIsOnchainRailLoaded,
   useOnchainLoadLifecycleSnapshot,
   useOnchainRailSnapshot,
 } from '@/hooks/useOnchainLifecycleSnapshots'
 import { useIsArkadeSessionReady } from '@/hooks/useArkadeLifecycleSnapshots'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { useAnyRailSyncing } from '@/hooks/useWalletRailSyncAggregate'
 import { AddressType } from '@/stores/walletStore'
 
@@ -160,6 +162,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
         setActiveArkadeAccountId: vi.fn(),
         setLastOperatorSyncTime: vi.fn(),
         setArkadeSignerMigrationHint: vi.fn(),
+        writeArkadeDashboard: vi.fn(),
       }),
     },
   }
@@ -185,6 +188,7 @@ describe('lifecycle snapshot hooks', () => {
     syncActiveWalletAndUpdateState.mockResolvedValue(undefined)
     orchestrateOnchainSave.mockResolvedValue(undefined)
     tryReuseExistingArkadeSession.mockResolvedValue('conn-hook-test')
+    useDashboardStore.getState().clearActiveDashboardScopes()
   })
 
   it('useOnchainLoadLifecycleSnapshot updates after external hydration mark', () => {
@@ -198,6 +202,25 @@ describe('lifecycle snapshot hooks', () => {
 
     expect(result.current.loadPhase).toBe('loaded')
     expect(result.current.networkMode).toBe('testnet')
+  })
+
+  it('loaded is false when snapshot scope and active scope differ', () => {
+    markOnchainRailLoadedAfterExternalHydration(onchainScope)
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 2,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
+
+    const { result } = renderHook(() => useIsOnchainRailLoaded())
+
+    expect(result.current).toBe(false)
   })
 
   it('useOnchainRailSnapshot collapses not-configured when load not-configured', () => {
@@ -217,6 +240,14 @@ describe('lifecycle snapshot hooks', () => {
 
     await act(async () => {
       await orchestrateArkadeLoad({ walletId: 1, networkMode: 'mutinynet' })
+    })
+    act(() => {
+      useDashboardStore.getState().setActiveDashboardScopes({
+        onchain: null,
+        lightning: null,
+        arkade: { walletId: 1, networkMode: 'mutinynet', arkadeAccountId: 'conn-hook-test' },
+        bark: null,
+      })
     })
 
     expect(result.current).toBe(true)

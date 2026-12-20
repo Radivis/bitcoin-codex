@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AddressType } from '@/lib/wallet/wallet-domain-types'
 
 const getBalance = vi.fn()
 const getTransactionList = vi.fn()
-const setBalance = vi.fn()
-const setTransactions = vi.fn()
+const writeOnchainDashboard = vi.fn()
 
 vi.mock('@/stores/cryptoStore', () => ({
   useCryptoStore: {
@@ -14,26 +14,26 @@ vi.mock('@/stores/cryptoStore', () => ({
   },
 }))
 
-const walletState = {
-  activeWalletId: 1 as number | null,
-}
-
 vi.mock('@/stores/walletStore', () => ({
   useWalletStore: {
     getState: () => ({
-      activeWalletId: walletState.activeWalletId,
-      setBalance,
-      setTransactions,
+      writeOnchainDashboard,
     }),
   },
 }))
 
 import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'
 
+const operationScope = {
+  walletId: 1,
+  networkMode: 'signet' as const,
+  addressType: AddressType.Taproot,
+  accountId: 0,
+}
+
 describe('refreshWalletStoreFromLoadedBdk', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    walletState.activeWalletId = 1
     getBalance.mockResolvedValue({
       confirmedSats: 100,
       trustedPendingSats: 0,
@@ -56,21 +56,24 @@ describe('refreshWalletStoreFromLoadedBdk', () => {
   })
 
   it('reads balance and transactions from WASM into walletStore', async () => {
-    await refreshWalletStoreFromLoadedBdk()
-    expect(setBalance).toHaveBeenCalledWith(
-      expect.objectContaining({ totalSats: 100 }),
-    )
-    expect(setTransactions).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.objectContaining({ txid: 'abc' })]),
+    await refreshWalletStoreFromLoadedBdk(operationScope)
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      operationScope,
+      expect.objectContaining({
+        balance: expect.objectContaining({ totalSats: 100 }),
+        transactions: expect.arrayContaining([expect.objectContaining({ txid: 'abc' })]),
+      }),
     )
   })
 
-  it('does not write the store when the active wallet changed during the read', async () => {
-    walletState.activeWalletId = 2
+  it('writes the operation scope even when the active wallet changed during the read', async () => {
+    await refreshWalletStoreFromLoadedBdk(operationScope)
 
-    await refreshWalletStoreFromLoadedBdk(1)
-
-    expect(setBalance).not.toHaveBeenCalled()
-    expect(setTransactions).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      operationScope,
+      expect.objectContaining({
+        balance: expect.objectContaining({ totalSats: 100 }),
+      }),
+    )
   })
 })

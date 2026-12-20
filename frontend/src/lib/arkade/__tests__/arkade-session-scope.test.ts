@@ -59,6 +59,7 @@ describe('arkadeOpenSessionMatchesSaveTarget', () => {
     expect(
       arkadeOpenSessionMatchesSaveTarget(openSession, {
         walletId: 2,
+        networkMode: openSession.networkMode,
         arkadeAccountId: openSession.arkadeAccountId,
       }),
     ).toBe(false)
@@ -68,6 +69,7 @@ describe('arkadeOpenSessionMatchesSaveTarget', () => {
     expect(
       arkadeOpenSessionMatchesSaveTarget(null, {
         walletId: openSession.walletId,
+        networkMode: openSession.networkMode,
         arkadeAccountId: openSession.arkadeAccountId,
       }),
     ).toBe(false)
@@ -77,15 +79,27 @@ describe('arkadeOpenSessionMatchesSaveTarget', () => {
     expect(
       arkadeOpenSessionMatchesSaveTarget(openSession, {
         walletId: openSession.walletId,
+        networkMode: openSession.networkMode,
         arkadeAccountId: openSession.arkadeAccountId,
       }),
     ).toBe(true)
+  })
+
+  it('arkade save matches the operation scope including network', () => {
+    expect(
+      arkadeOpenSessionMatchesSaveTarget(openSession, {
+        walletId: openSession.walletId,
+        networkMode: 'mutinynet',
+        arkadeAccountId: openSession.arkadeAccountId,
+      }),
+    ).toBe(false)
   })
 })
 
 describe('stampedPersistScopeStillMatchesOpenSession', () => {
   const scopeAtStart = {
     walletId: openSession.walletId,
+    networkMode: openSession.networkMode,
     arkadeAccountId: openSession.arkadeAccountId,
   }
 

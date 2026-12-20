@@ -6,13 +6,12 @@ import {
   resolveArkadeOperatorSyncMetadata,
 } from '@/lib/arkade/arkade-dashboard-sync'
 import { useIsArkadeSessionReady } from '@/hooks/useArkadeLifecycleSnapshots'
+import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { useWalletStore } from '@/stores/walletStore'
 
 export function useArkadeSyncMetadataQuery() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const lastOperatorSyncTime = useWalletStore(
-    (walletState) => walletState.lastOperatorSyncTime,
-  )
+  const lastOperatorSyncTime = useActiveArkadeDashboardValues().lastOperatorSyncTime
   const activeArkadeAccountId = useWalletStore(
     (walletState) => walletState.activeArkadeAccountId,
   )

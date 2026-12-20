@@ -75,6 +75,7 @@ vi.mock('@/stores/walletStore', () => ({
       setActiveArkadeAccountId: setActiveArkadeAccountIdMock,
       setLastOperatorSyncTime: setLastOperatorSyncTimeMock,
       setArkadeSignerMigrationHint: setArkadeSignerMigrationHintMock,
+      writeArkadeDashboard: vi.fn(),
     }),
   },
 }))
@@ -278,11 +279,19 @@ describe('openArkadeSessionForWallet (integration)', () => {
         persistInitialSdkFromWasm: true,
       }),
     )
-    expect(publishArkadeDashboardFromOpenSessionMock).toHaveBeenCalledWith(TEST_ACCOUNT_ID, 7)
+    expect(publishArkadeDashboardFromOpenSessionMock).toHaveBeenCalledWith({
+      walletId: 7,
+      networkMode: 'mutinynet',
+      arkadeAccountId: TEST_ACCOUNT_ID,
+    })
     expect(setActiveArkadeAccountIdMock).toHaveBeenCalledWith(TEST_ACCOUNT_ID)
     await vi.waitFor(() => expect(workerMocks.syncWithOperator).toHaveBeenCalled())
     await vi.waitFor(() =>
-      expect(refreshArkadeStoreFromLoadedWasmMock).toHaveBeenCalledWith(TEST_ACCOUNT_ID, 7),
+      expect(refreshArkadeStoreFromLoadedWasmMock).toHaveBeenCalledWith({
+        walletId: 7,
+        networkMode: 'mutinynet',
+        arkadeAccountId: TEST_ACCOUNT_ID,
+      }),
     )
     expect(workerMocks.finalizePendingTransactions).toHaveBeenCalledTimes(1)
     expect(workerMocks.delegateSpendableVtxos).not.toHaveBeenCalled()
@@ -327,7 +336,11 @@ describe('openArkadeSessionForWallet (integration)', () => {
     )
     expect(hydrationOrder).not.toContain('refreshArkadeStoreFromLoadedWasm')
     await vi.waitFor(() =>
-      expect(refreshArkadeStoreFromLoadedWasmMock).toHaveBeenCalledWith(TEST_ACCOUNT_ID, 7),
+      expect(refreshArkadeStoreFromLoadedWasmMock).toHaveBeenCalledWith({
+        walletId: 7,
+        networkMode: 'mutinynet',
+        arkadeAccountId: TEST_ACCOUNT_ID,
+      }),
     )
     expect(ensureArkadeAccountMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -521,6 +534,7 @@ describe('openArkadeSessionForWallet (integration)', () => {
     expect(getArkadeLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'not-configured',
       networkMode: null,
+      railScope: null,
       errorMessage: null,
     })
   })
@@ -542,6 +556,7 @@ describe('openArkadeSessionForWallet (integration)', () => {
     expect(getArkadeLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'not-configured',
       networkMode: null,
+      railScope: null,
       errorMessage: null,
     })
   })
@@ -590,6 +605,7 @@ describe('openArkadeSessionForWallet (integration)', () => {
       expect(getArkadeLoadLifecycleSnapshot()).toEqual({
         loadPhase: 'not-configured',
         networkMode: null,
+        railScope: null,
         errorMessage: null,
       })
     } finally {
@@ -617,6 +633,7 @@ describe('openArkadeSessionForWallet (integration)', () => {
     expect(getArkadeLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'not-configured',
       networkMode: null,
+      railScope: null,
       errorMessage: null,
     })
   })
@@ -646,6 +663,7 @@ describe('openArkadeSessionForWallet (integration)', () => {
     expect(getArkadeLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'not-configured',
       networkMode: null,
+      railScope: null,
       errorMessage: null,
     })
 
@@ -654,6 +672,7 @@ describe('openArkadeSessionForWallet (integration)', () => {
     expect(getArkadeLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'not-configured',
       networkMode: null,
+      railScope: null,
       errorMessage: null,
     })
 
@@ -707,6 +726,7 @@ describe('openArkadeSessionForWallet (integration)', () => {
     expect(getArkadeLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'not-configured',
       networkMode: null,
+      railScope: null,
       errorMessage: null,
     })
   })

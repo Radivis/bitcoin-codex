@@ -16,6 +16,8 @@ import type { LightningLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/ligh
 import type { LightningSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-types'
 import type { LightningSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-types'
 import type { LightningRailSnapshot } from '@/lib/wallet/lifecycle/lightning-rail-snapshot'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { lightningRailScopesEqual } from '@/lib/wallet/lifecycle/lightning-rail-types'
 
 const lightningLifecycleSnapshotHooks = createRailLifecycleSnapshotHooks<
   LightningLoadLifecycleSnapshot,
@@ -39,4 +41,11 @@ export const useLightningSyncLifecycleSnapshot =
 export const useLightningSaveLifecycleSnapshot =
   lightningLifecycleSnapshotHooks.useSaveLifecycleSnapshot
 export const useLightningRailSnapshot = lightningLifecycleSnapshotHooks.useRailSnapshot
-export const useIsLightningRailLoaded = lightningLifecycleSnapshotHooks.useIsRailLoaded
+export function useIsLightningRailLoaded(): boolean {
+  const loadSnapshot = lightningLifecycleSnapshotHooks.useLoadLifecycleSnapshot()
+  const activeScope = useDashboardStore((state) => state.activeDashboardScopes.lightning)
+  if (loadSnapshot.loadPhase !== 'loaded') {
+    return false
+  }
+  return lightningRailScopesEqual(loadSnapshot.railScope, activeScope)
+}

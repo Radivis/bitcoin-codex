@@ -154,6 +154,34 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
   }
 })
 
+function attachKeyedArkadeDashboardToWalletStoreState(): void {
+  const arkadeScope = {
+    walletId: 1,
+    networkMode: 'mutinynet' as const,
+    arkadeAccountId: 'conn-1',
+  }
+  useDashboardStore.getState().setActiveDashboardScopes({
+    onchain: null,
+    lightning: null,
+    arkade: arkadeScope,
+    bark: null,
+  })
+  Object.defineProperty(walletStoreState, 'arkadeDashboardByScope', {
+    configurable: true,
+    get() {
+      return {
+        '1:mutinynet:conn-1': {
+          balance: walletStoreState.arkadeBalance,
+          payments: [],
+          receiveAddress: null,
+          lastOperatorSyncTime: null,
+          signerMigrationHint: walletStoreState.arkadeSignerMigrationHint,
+        },
+      }
+    },
+  })
+}
+
 describe('ArkadeDashboardBalance', () => {
   beforeEach(() => {
     useDashboardStore.getState().clearActiveDashboardScopes()
@@ -163,6 +191,7 @@ describe('ArkadeDashboardBalance', () => {
     walletStoreState.networkMode = 'mutinynet'
     walletStoreState.arkadeBalance = null
     walletStoreState.arkadeSignerMigrationHint = null
+    attachKeyedArkadeDashboardToWalletStoreState()
     dashboardActionState.autonomousModeActive = false
     dashboardActionState.pendingOffboard = false
     vtxoExpiryQueryMock.mockReturnValue({

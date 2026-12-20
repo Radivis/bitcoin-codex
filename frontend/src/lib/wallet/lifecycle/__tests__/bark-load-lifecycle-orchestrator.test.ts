@@ -219,6 +219,7 @@ describe('bark-load-lifecycle-orchestrator', () => {
       expect(getBarkLoadLifecycleSnapshot()).toEqual({
         loadPhase: 'load-error',
         networkMode: 'signet',
+        railScope: { walletId: 1, networkMode: 'signet' },
         errorMessage: 'Bark session start timed out',
         receiveKeyIndex: null,
       })

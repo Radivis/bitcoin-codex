@@ -159,9 +159,7 @@ describe('switchDescriptorWalletNow', () => {
       setWalletStatus: mockSetWalletStatus,
       setCurrentAddress: mockSetCurrentAddress,
       commitLoadedDescriptorWallet: mockCommitLoadedDescriptorWallet,
-      setBalance: mockSetBalance,
-      setTransactions: mockSetTransactions,
-      setLastSyncTime: mockSetLastSyncTime,
+      writeOnchainDashboard: vi.fn(),
     } as ReturnType<typeof useWalletStore.getState>)
 
     vi.mocked(useCryptoStore.getState).mockReturnValue({
@@ -206,6 +204,12 @@ describe('switchDescriptorWalletNow', () => {
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'loaded',
       networkMode: 'testnet',
+      railScope: {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
       errorMessage: null,
     })
   })
@@ -216,9 +220,7 @@ describe('switchDescriptorWalletNow', () => {
       setWalletStatus: mockSetWalletStatus,
       setCurrentAddress: mockSetCurrentAddress,
       commitLoadedDescriptorWallet: mockCommitLoadedDescriptorWallet,
-      setBalance: mockSetBalance,
-      setTransactions: mockSetTransactions,
-      setLastSyncTime: mockSetLastSyncTime,
+      writeOnchainDashboard: vi.fn(),
     } as ReturnType<typeof useWalletStore.getState>)
 
     await expect(
@@ -379,9 +381,6 @@ describe('switchDescriptorWalletNow', () => {
       currentAccountId: 0,
     })
 
-    expect(mockSetBalance).toHaveBeenCalledWith(null)
-    expect(mockSetTransactions).toHaveBeenCalledWith([])
-    expect(mockSetLastSyncTime).toHaveBeenCalledWith(null)
     expect(mockRefreshWalletStoreFromLoadedBdk).toHaveBeenCalledTimes(1)
     expect(mockSyncLoadedDescriptorWalletWithEsplora).toHaveBeenCalledWith({
       networkMode: 'testnet',

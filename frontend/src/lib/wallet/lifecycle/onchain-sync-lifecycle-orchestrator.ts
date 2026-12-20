@@ -167,6 +167,8 @@ async function runEsploraSyncBody(
     syncActiveWalletAndUpdateState(params.networkMode, {
       useFullScan: params.useFullScan,
       walletId: params.walletId,
+      addressType: params.addressType,
+      accountId: params.accountId,
     }),
     teardownSignal,
   )
@@ -245,19 +247,6 @@ export async function abandonInFlightOnchainSync(): Promise<void> {
 /** True while a scan's HTTP call is still running, even if lock cleared the snapshot. */
 export function isOnchainSyncInFlight(): boolean {
   return inFlightSyncTracker.getCurrent() != null
-}
-
-/** Drop a sync snapshot that still describes a wallet the user has left. */
-export function detachOnchainSyncSnapshotIfDifferentWallet(nextWalletId: number): void {
-  const scopeWalletId = snapshot.descriptorScope?.walletId
-  if (scopeWalletId == null || scopeWalletId === nextWalletId) {
-    return
-  }
-  setSnapshot({
-    syncPhase: 'not-configured',
-    descriptorScope: null,
-    errorMessage: null,
-  })
 }
 
 function syncSnapshotMatchesDescriptor(scope: OnchainRailDescriptorScope): boolean {
@@ -393,7 +382,12 @@ export async function orchestrateOnchainSyncThenSave(
       })
       if (params.networkMode !== 'lab') {
         try {
-          await refreshWalletStoreFromLoadedBdk(params.walletId)
+          await refreshWalletStoreFromLoadedBdk({
+            walletId: params.walletId,
+            networkMode: params.networkMode,
+            addressType: params.addressType,
+            accountId: params.accountId,
+          })
           invalidateOnchainDashboardQueries()
         } catch {
           // Keep prior BDK-local store state when refresh fails.

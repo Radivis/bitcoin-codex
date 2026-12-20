@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
+import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
 import { e2eBarkSyncSettlesExits } from '@/lib/bark/e2e/bark-regtest-env'
 import { orchestrateBarkSync } from '@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator'
@@ -14,12 +15,13 @@ export function useBarkPeriodicSyncQuery(): void {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const loadSnapshot = useBarkLoadLifecycleSnapshot()
+  const barkRailLoaded = useIsBarkRailLoaded()
   const refetchInterval = usePeriodicSyncRefetchInterval('bark')
   const barkActive = isBarkActiveForNetworkMode(networkMode)
   const enabled =
     barkActive &&
     activeWalletId != null &&
-    loadSnapshot.loadPhase === 'loaded' &&
+    barkRailLoaded &&
     loadSnapshot.networkMode === networkMode
 
   useQuery({

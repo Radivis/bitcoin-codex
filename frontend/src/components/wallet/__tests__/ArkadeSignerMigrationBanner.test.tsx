@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { ArkadeSignerMigrationBanner } from '@/components/wallet/ArkadeSignerMigrationBanner'
 import type { ArkadeSignerMigrationHint, ArkadeSignerMigrationResult } from '@/workers/arkade-api'
 import type { NetworkMode } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 const signerMigrationMutate = vi.fn()
 const partialResultRef = vi.hoisted(() => ({
@@ -50,6 +51,26 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
 
 function renderBanner(hint: ArkadeSignerMigrationHint | null) {
   walletStoreState.arkadeSignerMigrationHint = hint
+  useDashboardStore.getState().setActiveDashboardScopes({
+    onchain: null,
+    lightning: null,
+    arkade: { walletId: 1, networkMode: 'mutinynet', arkadeAccountId: 'conn-1' },
+    bark: null,
+  })
+  Object.defineProperty(walletStoreState, 'arkadeDashboardByScope', {
+    configurable: true,
+    get() {
+      return {
+        '1:mutinynet:conn-1': {
+          balance: null,
+          payments: [],
+          receiveAddress: null,
+          lastOperatorSyncTime: null,
+          signerMigrationHint: walletStoreState.arkadeSignerMigrationHint,
+        },
+      }
+    },
+  })
   return render(<ArkadeSignerMigrationBanner />)
 }
 

@@ -45,23 +45,27 @@ import { useWalletStore } from '@/stores/walletStore'
 describe('refreshArkadeStoreFromLoadedWasm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useWalletStore.getState().resetWallet()
     useWalletStore.setState({
       activeWalletId: 1,
       networkMode: 'mutinynet',
       activeArkadeAccountId: 'conn-1',
-      arkadeBalance: null,
-      arkadePayments: [],
-      arkadeReceiveAddress: null,
     })
   })
 
   it('updates wallet store and React Query caches for balance, history, and address', async () => {
-    await refreshArkadeStoreFromLoadedWasm('conn-1')
+    const operationScope = {
+      walletId: 1,
+      networkMode: 'mutinynet' as const,
+      arkadeAccountId: 'conn-1',
+    }
+    await refreshArkadeStoreFromLoadedWasm(operationScope)
 
-    const state = useWalletStore.getState()
-    expect(state.arkadeBalance).toEqual({ confirmedSats: 47_000, totalSats: 47_000 })
-    expect(state.arkadePayments).toHaveLength(1)
-    expect(state.arkadeReceiveAddress).toBe('tark1qreceive')
+    const { arkadeRailScopeKey } = await import('@/lib/wallet/lifecycle/arkade-rail-types')
+    const dashboard = useWalletStore.getState().arkadeDashboardByScope[arkadeRailScopeKey(operationScope)]
+    expect(dashboard?.balance).toEqual({ confirmedSats: 47_000, totalSats: 47_000 })
+    expect(dashboard?.payments).toHaveLength(1)
+    expect(dashboard?.receiveAddress).toBe('tark1qreceive')
 
     expect(setQueryDataMock).toHaveBeenCalledWith(
       arkadeBalanceQueryKey({
@@ -77,7 +81,7 @@ describe('refreshArkadeStoreFromLoadedWasm', () => {
         networkMode: 'mutinynet',
         arkadeAccountId: 'conn-1',
       }),
-      state.arkadePayments,
+      dashboard?.payments,
     )
     expect(setQueryDataMock).toHaveBeenCalledWith(
       arkadeAddressQueryKey({
@@ -96,15 +100,34 @@ describe('refreshArkadeStoreFromLoadedWasm', () => {
     })
   })
 
-  it('does not write the previous session when the active wallet changed', async () => {
-    useWalletStore.setState({ activeWalletId: 2 })
+  it('late arkade write lands in the operation scope', async () => {
+    const { useDashboardStore } = await import('@/stores/dashboardStore')
+    const { readActiveArkadeDashboardValues } = await import(
+      '@/lib/wallet/session/active-dashboard-values'
+    )
+    const { arkadeRailScopeKey } = await import('@/lib/wallet/lifecycle/arkade-rail-types')
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: { walletId: 2, networkMode: 'mutinynet', arkadeAccountId: 'conn-2' },
+      bark: null,
+    })
 
-    await refreshArkadeStoreFromLoadedWasm('conn-1', 1)
+    await refreshArkadeStoreFromLoadedWasm({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
 
-    const state = useWalletStore.getState()
-    expect(state.arkadeBalance).toBeNull()
-    expect(state.arkadePayments).toEqual([])
-    expect(setQueryDataMock).not.toHaveBeenCalled()
-    expect(invalidateQueriesMock).not.toHaveBeenCalled()
+    const operationKey = arkadeRailScopeKey({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
+    expect(useWalletStore.getState().arkadeDashboardByScope[operationKey]?.balance).toEqual({
+      confirmedSats: 47_000,
+      totalSats: 47_000,
+    })
+    expect(readActiveArkadeDashboardValues().balance).toBeNull()
   })
 })

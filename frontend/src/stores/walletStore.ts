@@ -10,6 +10,60 @@ import {
 } from '@/lib/wallet/historical-signet-onchain-chain'
 import type { BalanceInfo, TransactionDetails } from '@/workers/crypto-types'
 import type { ArkadeBalanceInfo, ArkadePaymentRow, ArkadeSignerMigrationHint } from '@/workers/arkade-api'
+import {
+  onchainRailDescriptorScopeKey,
+  type OnchainRailDescriptorScope,
+} from '@/lib/wallet/lifecycle/onchain-rail-types'
+import {
+  arkadeRailScopeKey,
+  type ArkadeRailScope,
+} from '@/lib/wallet/lifecycle/arkade-rail-types'
+
+export type OnchainDashboardValues = {
+  balance: BalanceInfo | null
+  currentAddress: string | null
+  lastSyncTime: Date | null
+  transactions: TransactionDetails[]
+  initialSyncErrorMessage: string | null
+}
+
+export type ArkadeDashboardValues = {
+  balance: ArkadeBalanceInfo | null
+  payments: ArkadePaymentRow[]
+  receiveAddress: string | null
+  lastOperatorSyncTime: Date | null
+  signerMigrationHint: ArkadeSignerMigrationHint | null
+}
+
+export const EMPTY_ONCHAIN_DASHBOARD_VALUES: OnchainDashboardValues = {
+  balance: null,
+  currentAddress: null,
+  lastSyncTime: null,
+  transactions: [],
+  initialSyncErrorMessage: null,
+}
+
+export const EMPTY_ARKADE_DASHBOARD_VALUES: ArkadeDashboardValues = {
+  balance: null,
+  payments: [],
+  receiveAddress: null,
+  lastOperatorSyncTime: null,
+  signerMigrationHint: null,
+}
+
+function mergeOnchainDashboardValues(
+  existing: OnchainDashboardValues | undefined,
+  patch: Partial<OnchainDashboardValues>,
+): OnchainDashboardValues {
+  return { ...EMPTY_ONCHAIN_DASHBOARD_VALUES, ...existing, ...patch }
+}
+
+function mergeArkadeDashboardValues(
+  existing: ArkadeDashboardValues | undefined,
+  patch: Partial<ArkadeDashboardValues>,
+): ArkadeDashboardValues {
+  return { ...EMPTY_ARKADE_DASHBOARD_VALUES, ...existing, ...patch }
+}
 
 export type NetworkMode = 'lab' | 'regtest' | 'signet' | 'mutinynet' | 'testnet' | 'mainnet'
 
@@ -76,22 +130,10 @@ export function selectCommittedAccountId(state: {
 
 interface TransientWalletState {
   walletStatus: WalletStatus
-  balance: BalanceInfo | null
-  currentAddress: string | null
-  lastSyncTime: Date | null
-  transactions: TransactionDetails[]
   activeArkadeAccountId: string | null
-  arkadeBalance: ArkadeBalanceInfo | null
-  arkadePayments: ArkadePaymentRow[]
-  arkadeReceiveAddress: string | null
-  arkadeSignerMigrationHint: ArkadeSignerMigrationHint | null
-  lastOperatorSyncTime: Date | null
   loadedDescriptorWallet: LoadedDescriptorWallet | null
-  /**
-   * Set when the create or import Esplora full scan fails; in-memory only (not persisted).
-   * Cleared on successful retry, lock, or dismiss.
-   */
-  initialSyncErrorMessage: string | null
+  onchainDashboardByScope: Record<string, OnchainDashboardValues>
+  arkadeDashboardByScope: Record<string, ArkadeDashboardValues>
 }
 
 interface WalletActions {
@@ -102,22 +144,18 @@ interface WalletActions {
   commitLoadedDescriptorWallet: (loadedDescriptorWallet: LoadedDescriptorWallet) => void
   setActiveWallet: (walletId: number | null) => void
   setWalletStatus: (walletStatus: WalletStatus) => void
-  setBalance: (balance: BalanceInfo | null) => void
-  setCurrentAddress: (address: string | null) => void
-  setLastSyncTime: (lastSyncTime: Date | null) => void
-  setTransactions: (transactions: TransactionDetails[]) => void
   setActiveArkadeAccountId: (arkadeAccountId: string | null) => void
-  setArkadeDashboardState: (state: {
-    balance: ArkadeBalanceInfo
-    payments: ArkadePaymentRow[]
-    receiveAddress: string
-  }) => void
   clearArkadeDashboardState: () => void
-  setArkadeSignerMigrationHint: (hint: ArkadeSignerMigrationHint | null) => void
-  setLastOperatorSyncTime: (lastOperatorSyncTime: Date | null) => void
-  setInitialSyncErrorMessage: (message: string | null) => void
   lockWallet: () => void
   resetWallet: () => void
+  writeOnchainDashboard: (
+    scope: OnchainRailDescriptorScope,
+    patch: Partial<OnchainDashboardValues>,
+  ) => void
+  writeArkadeDashboard: (
+    scope: ArkadeRailScope,
+    patch: Partial<ArkadeDashboardValues>,
+  ) => void
 }
 
 type WalletState = PersistedWalletState & TransientWalletState & WalletActions
@@ -146,23 +184,15 @@ export function migrateWalletPersistedState(
 
 const TRANSIENT_DEFAULTS: TransientWalletState = {
   walletStatus: 'none',
-  balance: null,
-  currentAddress: null,
-  lastSyncTime: null,
-  transactions: [],
   activeArkadeAccountId: null,
-  arkadeBalance: null,
-  arkadePayments: [],
-  arkadeReceiveAddress: null,
-  arkadeSignerMigrationHint: null,
-  lastOperatorSyncTime: null,
   loadedDescriptorWallet: null,
-  initialSyncErrorMessage: null,
+  onchainDashboardByScope: {},
+  arkadeDashboardByScope: {},
 }
 
 export const useWalletStore = create<WalletState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       networkMode: 'testnet',
       addressType: AddressType.Taproot,
       accountId: 0,
@@ -182,32 +212,13 @@ export const useWalletStore = create<WalletState>()(
         }),
       setActiveWallet: (walletId) => set({ activeWalletId: walletId }),
       setWalletStatus: (walletStatus) => set({ walletStatus }),
-      setBalance: (balance) => set({ balance }),
-      setCurrentAddress: (address) => set({ currentAddress: address }),
-      setLastSyncTime: (lastSyncTime) => set({ lastSyncTime }),
-      setTransactions: (transactions) => set({ transactions }),
       setActiveArkadeAccountId: (arkadeAccountId) =>
         set({ activeArkadeAccountId: arkadeAccountId }),
-      setArkadeDashboardState: ({ balance, payments, receiveAddress }) =>
-        set({
-          arkadeBalance: balance,
-          arkadePayments: payments,
-          arkadeReceiveAddress: receiveAddress,
-        }),
       clearArkadeDashboardState: () =>
         set({
           activeArkadeAccountId: null,
-          arkadeBalance: null,
-          arkadePayments: [],
-          arkadeReceiveAddress: null,
-          arkadeSignerMigrationHint: null,
-          lastOperatorSyncTime: null,
+          arkadeDashboardByScope: {},
         }),
-      setArkadeSignerMigrationHint: (arkadeSignerMigrationHint) =>
-        set({ arkadeSignerMigrationHint }),
-      setLastOperatorSyncTime: (lastOperatorSyncTime) => set({ lastOperatorSyncTime }),
-      setInitialSyncErrorMessage: (message) =>
-        set({ initialSyncErrorMessage: message }),
 
       lockWallet: () =>
         set({
@@ -215,10 +226,6 @@ export const useWalletStore = create<WalletState>()(
           walletStatus: 'locked',
           loadedDescriptorWallet: null,
           activeArkadeAccountId: null,
-          arkadeBalance: null,
-          arkadePayments: [],
-          arkadeReceiveAddress: null,
-          lastOperatorSyncTime: null,
         }),
 
       resetWallet: () =>
@@ -226,6 +233,32 @@ export const useWalletStore = create<WalletState>()(
           activeWalletId: null,
           ...TRANSIENT_DEFAULTS,
         }),
+      writeOnchainDashboard: (scope, patch) => {
+        const scopeKey = onchainRailDescriptorScopeKey(scope)
+        const current = get()
+        set({
+          onchainDashboardByScope: {
+            ...current.onchainDashboardByScope,
+            [scopeKey]: mergeOnchainDashboardValues(
+              current.onchainDashboardByScope[scopeKey],
+              patch,
+            ),
+          },
+        })
+      },
+      writeArkadeDashboard: (scope, patch) => {
+        const scopeKey = arkadeRailScopeKey(scope)
+        const current = get()
+        set({
+          arkadeDashboardByScope: {
+            ...current.arkadeDashboardByScope,
+            [scopeKey]: mergeArkadeDashboardValues(
+              current.arkadeDashboardByScope[scopeKey],
+              patch,
+            ),
+          },
+        })
+      },
     }),
     {
       name: WALLET_PERSIST_STORAGE_KEY,

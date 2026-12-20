@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const publishArkadeDashboardFromOpenSessionMock = vi.hoisted(() => vi.fn())
 const setActiveArkadeAccountIdMock = vi.hoisted(() => vi.fn())
-const setLastOperatorSyncTimeMock = vi.hoisted(() => vi.fn())
-const setArkadeSignerMigrationHintMock = vi.hoisted(() => vi.fn())
+const writeArkadeDashboardMock = vi.hoisted(() => vi.fn())
 const getArkadeWorkerIfExistsMock = vi.hoisted(() => vi.fn())
 const getArkadeWorkerMock = vi.hoisted(() => vi.fn())
 const ensureArkadeAccountMock = vi.hoisted(() => vi.fn())
@@ -30,8 +29,7 @@ vi.mock('@/stores/walletStore', () => ({
     getState: () => ({
       activeWalletId: walletState.activeWalletId,
       setActiveArkadeAccountId: setActiveArkadeAccountIdMock,
-      setLastOperatorSyncTime: setLastOperatorSyncTimeMock,
-      setArkadeSignerMigrationHint: setArkadeSignerMigrationHintMock,
+      writeArkadeDashboard: writeArkadeDashboardMock,
     }),
   },
 }))
@@ -136,7 +134,11 @@ describe('arkade-session-open-helpers', () => {
     })
 
     expect(arkadeAccountId).toBe(TEST_ACCOUNT.id)
-    expect(publishArkadeDashboardFromOpenSessionMock).toHaveBeenCalledWith(TEST_ACCOUNT.id, 7)
+    expect(publishArkadeDashboardFromOpenSessionMock).toHaveBeenCalledWith({
+      walletId: 7,
+      networkMode: 'mutinynet',
+      arkadeAccountId: TEST_ACCOUNT.id,
+    })
     expect(setActiveArkadeAccountIdMock).toHaveBeenCalledWith(TEST_ACCOUNT.id)
   })
 
@@ -171,11 +173,20 @@ describe('arkade-session-open-helpers', () => {
       runPostOpenMaintenance,
     })
 
-    expect(setArkadeSignerMigrationHintMock).toHaveBeenCalledWith({
-      previousSignerPkHex: '02deadbeef',
-      deprecatedStatus: 'deprecated',
-      cutoffUnix: 1_700_000_000,
-    })
+    expect(writeArkadeDashboardMock).toHaveBeenCalledWith(
+      {
+        walletId: 7,
+        networkMode: 'mutinynet',
+        arkadeAccountId: TEST_ACCOUNT.id,
+      },
+      {
+        signerMigrationHint: {
+          previousSignerPkHex: '02deadbeef',
+          deprecatedStatus: 'deprecated',
+          cutoffUnix: 1_700_000_000,
+        },
+      },
+    )
     expect(workerMocks.reconcileActiveAccountId).toHaveBeenCalledWith(TEST_ACCOUNT.id)
     expect(setActiveArkadeAccountIdMock).toHaveBeenCalledWith(TEST_ACCOUNT.id)
     expect(sessionReuseState.lastOpenedSessionKey).toBe('7:mutinynet:conn-helper-test')
@@ -233,7 +244,7 @@ describe('arkade-session-open-helpers', () => {
       runPostOpenMaintenance: vi.fn().mockResolvedValue(undefined),
     })
 
-    expect(setArkadeSignerMigrationHintMock).not.toHaveBeenCalled()
+    expect(writeArkadeDashboardMock).not.toHaveBeenCalled()
     expect(workerMocks.reconcileActiveAccountId).not.toHaveBeenCalled()
     expect(setActiveArkadeAccountIdMock).not.toHaveBeenCalled()
   })

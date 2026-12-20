@@ -34,17 +34,32 @@ vi.mock('@/db/database', () => ({
 }))
 
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { resolveOnchainEsploraSyncMetadata, removeOnchainDashboardQueries, ONCHAIN_DASHBOARD_QUERY_KEY } from '@/lib/wallet/onchain-dashboard-sync'
 
 describe('resolveOnchainEsploraSyncMetadata', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    const onchainScope = {
+      walletId: 1,
+      networkMode: 'testnet' as const,
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
     useWalletStore.setState({
       networkMode: 'testnet',
       addressType: AddressType.Taproot,
       accountId: 0,
       activeWalletId: 1,
       walletStatus: 'unlocked',
+      onchainDashboardByScope: {},
+      loadedDescriptorWallet: {
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+    })
+    useWalletStore.getState().writeOnchainDashboard(onchainScope, {
       lastSyncTime: null,
       balance: {
         confirmedSats: 1000,
@@ -54,18 +69,27 @@ describe('resolveOnchainEsploraSyncMetadata', () => {
         totalSats: 1000,
       },
       transactions: [],
-      loadedDescriptorWallet: {
-        networkMode: 'testnet',
-        addressType: AddressType.Taproot,
-        accountId: 0,
-      },
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: null,
     })
   })
 
   it('returns not stale when lastSyncTime is set this session', async () => {
     const isoTimestamp = '2020-01-02T00:00:00.000Z'
     loadLastSuccessfulEsploraSyncAtForDescriptorWallet.mockResolvedValue(isoTimestamp)
-    useWalletStore.setState({ lastSyncTime: new Date() })
+    useWalletStore.getState().writeOnchainDashboard(
+      {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      { lastSyncTime: new Date() },
+    )
     const result = await resolveOnchainEsploraSyncMetadata()
     expect(result.isStaleOnchain).toBe(false)
     expect(result.lastSuccessfulEsploraSyncAt).toBe(isoTimestamp)
@@ -81,16 +105,24 @@ describe('resolveOnchainEsploraSyncMetadata', () => {
   })
 
   it('returns stale for empty zero-balance wallet when persisted Esplora sync timestamp exists', async () => {
-    useWalletStore.setState({
-      balance: {
-        confirmedSats: 0,
-        trustedPendingSats: 0,
-        untrustedPendingSats: 0,
-        immatureSats: 0,
-        totalSats: 0,
+    useWalletStore.getState().writeOnchainDashboard(
+      {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
       },
-      transactions: [],
-    })
+      {
+        balance: {
+          confirmedSats: 0,
+          trustedPendingSats: 0,
+          untrustedPendingSats: 0,
+          immatureSats: 0,
+          totalSats: 0,
+        },
+        transactions: [],
+      },
+    )
     const isoTimestamp = '2020-01-02T00:00:00.000Z'
     loadLastSuccessfulEsploraSyncAtForDescriptorWallet.mockResolvedValue(isoTimestamp)
     const result = await resolveOnchainEsploraSyncMetadata()
@@ -99,10 +131,18 @@ describe('resolveOnchainEsploraSyncMetadata', () => {
   })
 
   it('returns stale when balance is not hydrated yet but session is unlocked', async () => {
-    useWalletStore.setState({
-      balance: null,
-      transactions: [],
-    })
+    useWalletStore.getState().writeOnchainDashboard(
+      {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      {
+        balance: null,
+        transactions: [],
+      },
+    )
     const isoTimestamp = '2020-01-02T00:00:00.000Z'
     loadLastSuccessfulEsploraSyncAtForDescriptorWallet.mockResolvedValue(isoTimestamp)
     const result = await resolveOnchainEsploraSyncMetadata()

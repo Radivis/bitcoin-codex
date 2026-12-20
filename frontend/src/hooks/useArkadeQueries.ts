@@ -46,12 +46,13 @@ import type {
 import { sortArkadeVtxoOutpoints } from '@/workers/arkade-api'
 import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
 import {
-  arkadeLoadedSessionMatchesWallet,
   awaitArkadeLoadQuiescence,
   getArkadeLoadLifecycleSnapshot,
   isArkadeLoadFailedForNetwork,
 } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import { useIsArkadeSessionReady } from '@/hooks/useArkadeLifecycleSnapshots'
+import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
+import { writeCommittedArkadeDashboard } from '@/lib/wallet/session/active-dashboard-values'
 import {
   openArkadeSessionForWallet,
 } from '@/lib/arkade/arkade-session-service'
@@ -61,7 +62,7 @@ import {
 } from '@/lib/wallet/lifecycle/arkade-sync-lifecycle-orchestrator'
 import { orchestrateArkadeSave } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator'
 import { refreshArkadeStoreFromLoadedWasm } from '@/lib/arkade/arkade-persistence-store-sync'
-import { readArkadeDashboardStateFromStore } from '@/lib/arkade/arkade-persistence-store-sync'
+import { readActiveArkadeDashboardValues } from '@/lib/wallet/session/active-dashboard-values'
 import {
   abandonInFlightRegisteredIntents,
   arkadeRefetchIntervalWithPendingBatchIntent,
@@ -146,8 +147,7 @@ function useArkadeQueryBase() {
     activeWalletId != null &&
     isArkadeActiveForNetworkMode(networkMode) &&
     isArkadeSupportedNetworkMode(networkMode) &&
-    arkadeSessionReady &&
-    arkadeLoadedSessionMatchesWallet(activeWalletId)
+    arkadeSessionReady
 
   return { networkMode, activeWalletId, activeArkadeAccountId, sessionReady }
 }
@@ -186,10 +186,7 @@ async function ensureArkadeSessionOpenForActiveWallet(): Promise<void> {
     await awaitArkadeLoadQuiescence()
     return
   }
-  if (
-    getArkadeLoadLifecycleSnapshot().loadPhase === 'loaded' &&
-    arkadeLoadedSessionMatchesWallet(activeWalletId)
-  ) {
+  if (getArkadeLoadLifecycleSnapshot().loadPhase === 'loaded') {
     return
   }
   if (isArkadeLoadFailedForNetwork(networkMode)) {
@@ -300,7 +297,7 @@ async function invalidateArkadeWalletDataQueries(
 export function useArkadeBalanceQuery() {
   const { networkMode, activeWalletId, activeArkadeAccountId, sessionReady } =
     useArkadeQueryBase()
-  const storeBalance = useWalletStore((walletState) => walletState.arkadeBalance)
+  const storeBalance = useActiveArkadeDashboardValues().balance
   const arkadeDashboardPeriodicQueryOptions = useArkadeDashboardPeriodicQueryOptions()
 
   return useQuery({
@@ -330,7 +327,7 @@ export function useArkadeBalanceQuery() {
 export function useArkadeHistoryQuery() {
   const { networkMode, activeWalletId, activeArkadeAccountId, sessionReady } =
     useArkadeQueryBase()
-  const storePayments = useWalletStore((walletState) => walletState.arkadePayments)
+  const storePayments = useActiveArkadeDashboardValues().payments
   const arkadeDashboardPeriodicQueryOptions = useArkadeDashboardPeriodicQueryOptions()
 
   return useQuery({
@@ -379,7 +376,7 @@ export function useArkadeOffchainReceiveGapQuery(receiveAddress: string) {
 export function useArkadeAddressQuery() {
   const { networkMode, activeWalletId, activeArkadeAccountId, sessionReady } =
     useArkadeQueryBase()
-  const storeReceiveAddress = useWalletStore((walletState) => walletState.arkadeReceiveAddress)
+  const storeReceiveAddress = useActiveArkadeDashboardValues().receiveAddress
 
   return useQuery({
     queryKey: walletScopedQueryKey(
@@ -426,15 +423,15 @@ export function useArkadeNewAddressMutation() {
       if (!addressQueryKey.includes(ARKADE_QUERY_DISABLED)) {
         queryClient.setQueryData(addressQueryKey, displayAddress)
       }
-      const dashboardState = readArkadeDashboardStateFromStore()
-      if (dashboardState.balance != null) {
-        useWalletStore.getState().setArkadeDashboardState({
-          balance: dashboardState.balance,
-          payments: dashboardState.payments,
-          receiveAddress: displayAddress,
-        })
-      } else {
-        useWalletStore.setState({ arkadeReceiveAddress: displayAddress })
+      if (activeArkadeAccountId != null && isArkadeSupportedNetworkMode(networkMode)) {
+        useWalletStore.getState().writeArkadeDashboard(
+          {
+            walletId: activeWalletId,
+            networkMode,
+            arkadeAccountId: activeArkadeAccountId,
+          },
+          { receiveAddress: displayAddress },
+        )
       }
     },
     onError: (err) => {
@@ -885,9 +882,7 @@ export function useArkadeRecoverRecoverableVtxosMutation() {
 
 export function useArkadeSignerMigrationPartialResultQuery() {
   const queryClient = useQueryClient()
-  const migrationHint = useWalletStore(
-    (walletState) => walletState.arkadeSignerMigrationHint,
-  )
+  const migrationHint = useActiveArkadeDashboardValues().signerMigrationHint
   const { networkMode, activeWalletId, activeArkadeAccountId, sessionReady } =
     useArkadeQueryBase()
 
@@ -963,7 +958,7 @@ export function useArkadeSignerMigrationMutation() {
         return
       }
 
-      const migrationHint = useWalletStore.getState().arkadeSignerMigrationHint
+      const migrationHint = readActiveArkadeDashboardValues().signerMigrationHint
       const partialResultQueryKey =
         migrationHint != null
           ? arkadeSignerMigrationPartialResultQueryKey({ walletId: activeWalletId, networkMode, arkadeAccountId: activeArkadeAccountId }, 
@@ -975,7 +970,7 @@ export function useArkadeSignerMigrationMutation() {
         if (partialResultQueryKey != null) {
           queryClient.removeQueries({ queryKey: partialResultQueryKey })
         }
-        useWalletStore.getState().setArkadeSignerMigrationHint(null)
+        writeCommittedArkadeDashboard({ signerMigrationHint: null })
       } else if (partialResultQueryKey != null) {
         queryClient.setQueryData(partialResultQueryKey, migrationResult)
       }
@@ -1344,12 +1339,7 @@ async function reconcileExitBalanceAfterMutation(
   const fetched = await getArkadeWorker().getBalance()
   const reconciled = reconcileBalanceAfterExitOperation(fetched, context)
   queryClient.setQueryData(context.balanceKey, reconciled)
-  const walletState = useWalletStore.getState()
-  walletState.setArkadeDashboardState({
-    balance: reconciled,
-    payments: walletState.arkadePayments,
-    receiveAddress: walletState.arkadeReceiveAddress ?? '',
-  })
+  writeCommittedArkadeDashboard({ balance: reconciled })
 }
 
 export function useArkadeCompleteUnilateralExitMutation() {
@@ -1599,7 +1589,7 @@ export function useAcceptOperatorConfigMutation() {
 
   async function syncStoreFromLoadedWasm(): Promise<void> {
     if (queryScope == null) return
-    await refreshArkadeStoreFromLoadedWasm(queryScope.arkadeAccountId, queryScope.walletId)
+    await refreshArkadeStoreFromLoadedWasm(queryScope)
     await orchestrateArkadeSave(queryScope)
   }
 

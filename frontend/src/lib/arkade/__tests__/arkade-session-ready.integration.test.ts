@@ -151,6 +151,7 @@ vi.mock('@/stores/walletStore', () => ({
       setActiveArkadeAccountId: vi.fn(),
       setLastOperatorSyncTime: vi.fn(),
       setArkadeSignerMigrationHint: vi.fn(),
+      writeArkadeDashboard: vi.fn(),
     }),
   },
 }))

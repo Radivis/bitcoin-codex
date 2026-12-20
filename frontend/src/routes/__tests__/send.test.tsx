@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/test-utils/test-providers'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 const mockNavigate = vi.fn()
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -203,7 +205,35 @@ describe('SendPage', () => {
       setBalance: vi.fn(),
       setTransactions: vi.fn(),
       setLastSyncTime: vi.fn(),
+      addressType: 'taproot',
+      accountId: 0,
     }
+    const onchainScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
+    Object.defineProperty(walletStoreState, 'onchainDashboardByScope', {
+      configurable: true,
+      get() {
+        return {
+          [onchainRailDescriptorScopeKey(onchainScope)]: {
+            balance: walletStoreState.balance ?? null,
+            currentAddress: walletStoreState.currentAddress ?? null,
+            lastSyncTime: walletStoreState.lastSyncTime ?? null,
+            transactions: walletStoreState.transactions ?? [],
+            initialSyncErrorMessage: null,
+          },
+        }
+      },
+    })
   })
 
   it('redirects to setup when no active wallet', () => {

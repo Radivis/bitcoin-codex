@@ -8,6 +8,8 @@ import {
 } from '@/hooks/useBarkEmergencyExitPersistedState'
 import { barkExitTopologyQueryKey, useBarkExitTopologyQuery } from '@/hooks/useBarkExitTopologyQuery'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
+import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { barkVtxoListQueryKey, useBarkVtxoListQuery } from '@/hooks/useBarkVtxoListQuery'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
 import {
@@ -66,8 +68,9 @@ export type BarkEmergencyExitReview = {
 export function useBarkEmergencyExitPage() {
   const networkMode = useWalletStore(selectCommittedNetworkMode)
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
-  const confirmedSats = useWalletStore((walletState) => walletState.balance?.confirmedSats ?? 0)
+  const onchainDashboard = useActiveOnchainDashboardValues()
+  const currentAddress = onchainDashboard.currentAddress
+  const confirmedSats = onchainDashboard.balance?.confirmedSats ?? 0
   const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const persisted = useBarkEmergencyExitPersistedState()
   const {
@@ -125,7 +128,7 @@ export function useBarkEmergencyExitPage() {
   const topologyQuery = useBarkExitTopologyQuery(topologyVtxoIds)
 
   const unavailable = !isBarkEnabled || !isBarkNetworkMode(networkMode)
-  const sessionReady = loadSnapshot.loadPhase === 'loaded'
+  const sessionReady = useIsBarkRailLoaded()
   const destinationAddress = currentAddress?.trim() ?? ''
   const liveExits = useMemo(
     () => overlayPendingEmergencyClaim(exitQuery.data ?? [], pendingEmergencyClaim),

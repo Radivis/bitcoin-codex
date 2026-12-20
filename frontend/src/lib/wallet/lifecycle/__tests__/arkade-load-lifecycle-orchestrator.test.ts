@@ -68,6 +68,7 @@ vi.mock('@/stores/walletStore', () => ({
       setActiveArkadeAccountId: setActiveArkadeAccountIdMock,
       setLastOperatorSyncTime: setLastOperatorSyncTimeMock,
       setArkadeSignerMigrationHint: setArkadeSignerMigrationHintMock,
+      writeArkadeDashboard: vi.fn(),
     }),
   },
 }))
@@ -351,6 +352,7 @@ describe('arkade-load-lifecycle-orchestrator', () => {
       expect(getArkadeLoadLifecycleSnapshot()).toEqual({
         loadPhase: 'load-error',
         networkMode: 'mutinynet',
+        railScope: null,
         errorMessage: 'Arkade session start timed out',
       })
       expect(terminateArkadeWorkerMock).toHaveBeenCalled()
@@ -379,6 +381,7 @@ describe('arkade-load-lifecycle-orchestrator', () => {
     expect(getArkadeLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'load-error',
       networkMode: 'mutinynet',
+      railScope: null,
       errorMessage: 'sdkPersistenceJson operator signer mismatch',
     })
     expect(workerMocks.closeSession).not.toHaveBeenCalled()

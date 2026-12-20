@@ -75,10 +75,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
       getState: () => ({
         ...walletState,
         setWalletStatus: vi.fn(),
-        setBalance: vi.fn(),
-        setTransactions: vi.fn(),
-        setCurrentAddress: vi.fn(),
-        setLastSyncTime: vi.fn(),
+        writeOnchainDashboard: vi.fn(),
         commitLoadedDescriptorWallet: vi.fn(),
       }),
     },

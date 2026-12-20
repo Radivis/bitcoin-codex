@@ -16,6 +16,8 @@ import type { ArkadeLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-
 import type { ArkadeSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-types'
 import type { ArkadeSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-sync-lifecycle-types'
 import type { ArkadeRailSnapshot } from '@/lib/wallet/lifecycle/arkade-rail-snapshot'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { arkadeRailScopesEqual } from '@/lib/wallet/lifecycle/arkade-rail-types'
 
 const arkadeLifecycleSnapshotHooks = createRailLifecycleSnapshotHooks<
   ArkadeLoadLifecycleSnapshot,
@@ -39,4 +41,11 @@ export const useArkadeSyncLifecycleSnapshot =
 export const useArkadeSaveLifecycleSnapshot =
   arkadeLifecycleSnapshotHooks.useSaveLifecycleSnapshot
 export const useArkadeRailSnapshot = arkadeLifecycleSnapshotHooks.useRailSnapshot
-export const useIsArkadeSessionReady = arkadeLifecycleSnapshotHooks.useIsRailLoaded
+export function useIsArkadeSessionReady(): boolean {
+  const loadSnapshot = arkadeLifecycleSnapshotHooks.useLoadLifecycleSnapshot()
+  const activeScope = useDashboardStore((state) => state.activeDashboardScopes.arkade)
+  if (loadSnapshot.loadPhase !== 'loaded') {
+    return false
+  }
+  return arkadeRailScopesEqual(loadSnapshot.railScope, activeScope)
+}

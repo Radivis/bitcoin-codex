@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { ARKADE_INTENT_LIFECYCLE_PHASES } from '@/lib/arkade/arkade-pending-batch-intent'
 
 const navigate = vi.hoisted(() => vi.fn())
@@ -56,10 +57,28 @@ describe('useArkadeOffboardFlow', () => {
     vi.clearAllMocks()
     pendingBatchIntents.current = []
     feeQueryCalls.length = 0
+    const onchainScope = {
+      walletId: 1,
+      networkMode: 'regtest' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
     useWalletStore.setState({
       networkMode: 'regtest',
+      activeWalletId: 1,
+      addressType: 'taproot',
+      accountId: 0,
+      onchainDashboardByScope: {},
+      arkadeDashboardByScope: {},
+    })
+    useWalletStore.getState().writeOnchainDashboard(onchainScope, {
       currentAddress: 'bcrt1qtest',
-      arkadeSignerMigrationHint: null,
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: null,
     })
   })
 

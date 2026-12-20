@@ -20,12 +20,16 @@ import {
   isSignerRotationCooperativeExitBlocked,
 } from '@/lib/arkade/arkade-offboard'
 import { useWalletStore } from '@/stores/walletStore'
+import {
+  useActiveArkadeDashboardValues,
+  useActiveOnchainDashboardValues,
+} from '@/hooks/useActiveDashboardValues'
 
 export function useArkadeOffboardFlow() {
   const navigate = useNavigate()
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
-  const signerMigrationHint = useWalletStore((walletState) => walletState.arkadeSignerMigrationHint)
+  const currentAddress = useActiveOnchainDashboardValues().currentAddress
+  const signerMigrationHint = useActiveArkadeDashboardValues().signerMigrationHint
   const balanceQuery = useArkadeBalanceQuery()
 
   // The receive address is already known when this page opens. Starting from it

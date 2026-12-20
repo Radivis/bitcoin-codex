@@ -26,6 +26,8 @@ import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
+import { writeCommittedOnchainDashboard } from '@/lib/wallet/session/active-dashboard-values'
 import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { isLightningSupported } from '@/lib/lightning/lightning-utils'
 import { ReceiveModeToggle, type ReceiveMode } from '@/components/receive/ReceiveModeToggle'
@@ -57,11 +59,11 @@ export function ReceivePage() {
   const navigate = useNavigate()
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const walletStatus = useWalletStore((walletState) => walletState.walletStatus)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const onchainDashboard = useActiveOnchainDashboardValues()
+  const currentAddress = onchainDashboard.currentAddress
   const addressType = useWalletStore((walletState) => walletState.addressType)
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const setCurrentAddress = useWalletStore((walletState) => walletState.setCurrentAddress)
-  const lastSyncTime = useWalletStore((walletState) => walletState.lastSyncTime)
+  const lastSyncTime = onchainDashboard.lastSyncTime
   const getNewAddress = useCryptoStore((cryptoState) => cryptoState.getNewAddress)
   const getExternalReceiveGap = useCryptoStore((cryptoState) => cryptoState.getExternalReceiveGap)
   const onchainEsploraSyncQuery = useOnchainEsploraSyncMetadataQuery()
@@ -107,12 +109,12 @@ export function ReceivePage() {
     async function loadAddress() {
       try {
         const address = await getNewAddress()
-        setCurrentAddress(address)
+        writeCommittedOnchainDashboard({ currentAddress: address })
       } catch {
         toast.error('Failed to generate address')
       }
     }
-  }, [currentAddress, walletStatus, getNewAddress, setCurrentAddress])
+  }, [currentAddress, walletStatus, getNewAddress])
 
   const showingBitcoinReceive =
     !(showLightningToggle && receiveMode === 'lightning') &&
@@ -148,7 +150,7 @@ export function ReceivePage() {
   const revealNextAddress = useCallback(async () => {
     try {
       const address = await getNewAddress()
-      setCurrentAddress(address)
+      writeCommittedOnchainDashboard({ currentAddress: address })
 
       if (activeWalletId) {
         const changesetJson = await exportChangesetForPersistence()
@@ -162,7 +164,7 @@ export function ReceivePage() {
     } catch {
       toast.error('Failed to generate new address')
     }
-  }, [getNewAddress, setCurrentAddress, activeWalletId])
+  }, [getNewAddress, activeWalletId])
 
   const handleGenerateClick = useCallback(async () => {
     try {

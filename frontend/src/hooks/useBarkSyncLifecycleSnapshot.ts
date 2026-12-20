@@ -8,6 +8,7 @@ import {
   subscribeBarkSyncLifecycle,
 } from '@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator'
 import type { BarkSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 const getStableBarkSyncLifecycleSnapshot = createStableSnapshotGetter(
   getBarkSyncLifecycleSnapshot,
@@ -15,6 +16,7 @@ const getStableBarkSyncLifecycleSnapshot = createStableSnapshotGetter(
 )
 
 export function useBarkSyncLifecycleSnapshot(): BarkSyncLifecycleSnapshot {
+  useDashboardStore((state) => state.activeDashboardScopes.bark)
   return useSyncExternalStore(
     subscribeBarkSyncLifecycle,
     getStableBarkSyncLifecycleSnapshot,

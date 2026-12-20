@@ -8,6 +8,8 @@ import { renderWithProviders } from '@/test-utils/test-providers'
 import { useFiatDenominationStore } from '@/stores/fiatDenominationStore'
 import { useBitcoinDisplayUnitStore } from '@/stores/bitcoinDisplayUnitStore'
 import type { NetworkMode } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import type { BarkPendingAction } from '@/workers/bark-api'
 
 const walletStoreState = vi.hoisted(() => ({
@@ -147,6 +149,32 @@ describe('BarkOffboardPage', () => {
     walletStoreState.networkMode = 'signet'
     walletStoreState.currentAddress = 'tb1qcurrent'
     walletStoreState.loadedDescriptorWallet = { networkMode: 'signet' }
+    const onchainScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
+    Object.defineProperty(walletStoreState, 'onchainDashboardByScope', {
+      configurable: true,
+      get() {
+        return {
+          [onchainRailDescriptorScopeKey(onchainScope)]: {
+            balance: null,
+            currentAddress: walletStoreState.currentAddress,
+            lastSyncTime: null,
+            transactions: [],
+            initialSyncErrorMessage: null,
+          },
+        }
+      },
+    })
     loadSnapshot.current = {
       loadPhase: 'loaded',
       networkMode: 'signet',

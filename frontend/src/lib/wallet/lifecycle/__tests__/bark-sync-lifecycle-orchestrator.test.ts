@@ -55,7 +55,6 @@ import {
   useBarkExitChainNoticeStore,
 } from '@/lib/bark/bark-exit-seizure-notice'
 import {
-  discardShownBarkBalanceForSessionChange,
   forceResetBarkSyncLifecycleForTeardown,
   getBarkSyncLifecycleSnapshot,
   orchestrateBarkSync,
@@ -65,8 +64,10 @@ import {
 } from '@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator'
 
 describe('bark-sync-lifecycle-orchestrator', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     resetBarkSyncLifecycleStateForTests()
+    const { useDashboardStore } = await import('@/stores/dashboardStore')
+    useDashboardStore.getState().clearActiveDashboardScopes()
     useBarkExitChainNoticeStore.setState({ notice: null })
     vi.clearAllMocks()
     featureState.isBarkEnabled = true
@@ -314,7 +315,7 @@ describe('bark-sync-lifecycle-orchestrator', () => {
 
     workerMocks.sync.mockResolvedValueOnce(storedNotice)
     await orchestrateBarkSync({ walletId: 1, networkMode: 'signet' })
-    discardShownBarkBalanceForSessionChange()
+    forceResetBarkSyncLifecycleForTeardown()
     expect(barkExitChainNoticeItems(1, 'signet')).toEqual([])
 
     workerMocks.sync.mockResolvedValueOnce(storedNotice)
@@ -336,7 +337,7 @@ describe('bark-sync-lifecycle-orchestrator', () => {
     expect(getBarkSyncLifecycleSnapshot().nextRefresh).toBeNull()
 
     await orchestrateBarkSync({ walletId: 1, networkMode: 'signet' })
-    discardShownBarkBalanceForSessionChange()
+    forceResetBarkSyncLifecycleForTeardown()
     expect(getBarkSyncLifecycleSnapshot().nextRefresh).toBeNull()
 
     await orchestrateBarkSync({ walletId: 2, networkMode: 'signet' })
@@ -344,9 +345,16 @@ describe('bark-sync-lifecycle-orchestrator', () => {
     expect(getBarkSyncLifecycleSnapshot().nextRefresh).toBeNull()
   })
 
-  it('leaves a hung sync in flight when only the shown balance is discarded', async () => {
+  it('leaves a hung sync in flight when the active Bark scope changes', async () => {
+    const { useDashboardStore } = await import('@/stores/dashboardStore')
     workerMocks.sync.mockReturnValue(new Promise(() => {}))
 
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
     const syncing = orchestrateBarkSync({
       walletId: 1,
       networkMode: 'signet',
@@ -356,7 +364,12 @@ describe('bark-sync-lifecycle-orchestrator', () => {
       expect(getBarkSyncLifecycleSnapshot().syncPhase).toBe('syncing')
     })
 
-    discardShownBarkBalanceForSessionChange()
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 2, networkMode: 'signet' },
+    })
 
     let syncSettled = false
     void syncing.then(() => {
@@ -366,6 +379,9 @@ describe('bark-sync-lifecycle-orchestrator', () => {
 
     expect(syncSettled).toBe(false)
     expect(getBarkSyncLifecycleSnapshot().syncPhase).toBe('not-configured')
+    expect(getBarkSyncLifecycleSnapshot({ walletId: 1, networkMode: 'signet' }).syncPhase).toBe(
+      'syncing',
+    )
     expect(workerMocks.readSpendableBalance).not.toHaveBeenCalled()
 
     forceResetBarkSyncLifecycleForTeardown()
@@ -391,7 +407,8 @@ describe('bark-sync-lifecycle-orchestrator', () => {
     expect(workerMocks.readSpendableBalance).not.toHaveBeenCalled()
   })
 
-  it('does not republish a balance after the shown snapshot was discarded', async () => {
+  it('late bark write lands in the operation scope after the active scope changes', async () => {
+    const { useDashboardStore } = await import('@/stores/dashboardStore')
     let releaseSync: (() => void) | undefined
     workerMocks.sync.mockImplementation(
       () =>
@@ -403,22 +420,65 @@ describe('bark-sync-lifecycle-orchestrator', () => {
             })
         }),
     )
+    workerMocks.readSpendableBalance.mockResolvedValue({
+      spendableSats: 42,
+      lockedSats: 0,
+      exitingSats: 0,
+    })
 
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
     const syncing = orchestrateBarkSync({ walletId: 1, networkMode: 'signet' })
     await vi.waitFor(() => {
       expect(getBarkSyncLifecycleSnapshot().syncPhase).toBe('syncing')
     })
 
-    discardShownBarkBalanceForSessionChange()
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 2, networkMode: 'signet' },
+    })
     releaseSync?.()
     await syncing
 
-    expect(getBarkSyncLifecycleSnapshot()).toMatchObject({
-      syncPhase: 'not-configured',
-      spendableSats: null,
-      lockedSats: null,
-      lastSuccessfulSyncAt: null,
+    expect(getBarkSyncLifecycleSnapshot().spendableSats).toBeNull()
+    expect(getBarkSyncLifecycleSnapshot({ walletId: 1, networkMode: 'signet' }).spendableSats).toBe(
+      42,
+    )
+  })
+
+  it('late bark write lands in the operation scope', async () => {
+    const { useDashboardStore } = await import('@/stores/dashboardStore')
+    const { readActiveBarkDashboardValues } = await import(
+      '@/lib/wallet/session/active-dashboard-values'
+    )
+    workerMocks.sync.mockResolvedValue({
+      lastSuccessfulSyncAt: '2024-03-01T12:00:00.000Z',
+      refreshStatus: 'idle',
     })
-    expect(workerMocks.readSpendableBalance).not.toHaveBeenCalled()
+    workerMocks.readSpendableBalance.mockResolvedValue({
+      spendableSats: 42,
+      lockedSats: 0,
+      exitingSats: 0,
+    })
+
+    await orchestrateBarkSync({ walletId: 1, networkMode: 'signet' })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 2, networkMode: 'signet' },
+    })
+
+    expect(readActiveBarkDashboardValues().spendableSats).toBeNull()
+    expect(getBarkSyncLifecycleSnapshot().spendableSats).toBeNull()
+    expect(getBarkSyncLifecycleSnapshot({ walletId: 1, networkMode: 'signet' }).spendableSats).toBe(
+      42,
+    )
   })
 })

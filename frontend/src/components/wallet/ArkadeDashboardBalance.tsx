@@ -40,13 +40,13 @@ import {
   useDashboardStore,
 } from '@/stores/dashboardStore'
 import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
+import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
 
 export function ArkadeDashboardBalance() {
   const networkMode = useWalletStore(selectCommittedNetworkMode)
-  const storeBalance = useWalletStore((walletState) => walletState.arkadeBalance)
-  const lastOperatorSyncTime = useWalletStore(
-    (walletState) => walletState.lastOperatorSyncTime,
-  )
+  const arkadeDashboard = useActiveArkadeDashboardValues()
+  const storeBalance = arkadeDashboard.balance
+  const lastOperatorSyncTime = arkadeDashboard.lastOperatorSyncTime
   const switchLoading = useDashboardStore((state) => state.networkSwitchLoading)
   const show = isArkadeActiveForNetworkMode(networkMode)
   const showSwitchPlaceholder =

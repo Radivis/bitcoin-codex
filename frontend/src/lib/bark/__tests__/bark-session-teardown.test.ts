@@ -18,7 +18,6 @@ vi.mock('@/workers/bark-factory', () => ({
 }))
 
 const awaitBarkLoadQuiescence = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
-const discardShownBarkLoadForSessionChange = vi.hoisted(() => vi.fn())
 const forceResetBarkLoadLifecycleForTeardown = vi.hoisted(() => vi.fn())
 const barkLoadPhase = vi.hoisted(() => ({
   phase: 'loaded' as 'loaded' | 'loading' | 'not-configured' | 'load-error',
@@ -26,7 +25,6 @@ const barkLoadPhase = vi.hoisted(() => ({
 
 vi.mock('@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator', () => ({
   awaitBarkLoadQuiescence: () => awaitBarkLoadQuiescence(),
-  discardShownBarkLoadForSessionChange: () => discardShownBarkLoadForSessionChange(),
   forceResetBarkLoadLifecycleForTeardown: () => forceResetBarkLoadLifecycleForTeardown(),
   getBarkLoadLifecycleSnapshot: () => ({
     loadPhase: barkLoadPhase.phase,
@@ -38,13 +36,11 @@ vi.mock('@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator', () => ({
 }))
 
 const awaitBarkSyncQuiescence = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
-const discardShownBarkBalanceForSessionChange = vi.hoisted(() => vi.fn())
 const forceResetBarkSyncLifecycleForTeardown = vi.hoisted(() => vi.fn())
 const removeBarkWalletQueries = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator', () => ({
   awaitBarkSyncQuiescence: () => awaitBarkSyncQuiescence(),
-  discardShownBarkBalanceForSessionChange: () => discardShownBarkBalanceForSessionChange(),
   forceResetBarkSyncLifecycleForTeardown: () => forceResetBarkSyncLifecycleForTeardown(),
 }))
 
@@ -68,18 +64,13 @@ describe('closeBarkSession', () => {
     awaitBarkSyncQuiescence.mockReset().mockResolvedValue(undefined)
   })
 
-  it('hides the previous balance before waiting, then closes and terminates the worker', async () => {
+  it('waits for quiescence, then closes and terminates the worker', async () => {
     await closeBarkSession()
 
     expect(callOrder).toEqual(['close', 'terminate'])
-    expect(discardShownBarkBalanceForSessionChange).toHaveBeenCalled()
-    expect(discardShownBarkLoadForSessionChange).toHaveBeenCalled()
     expect(awaitBarkSyncQuiescence).toHaveBeenCalled()
     expect(forceResetBarkSyncLifecycleForTeardown).toHaveBeenCalled()
     expect(removeBarkWalletQueries).toHaveBeenCalled()
-    expect(discardShownBarkBalanceForSessionChange.mock.invocationCallOrder[0]).toBeLessThan(
-      awaitBarkSyncQuiescence.mock.invocationCallOrder[0],
-    )
   })
 
   it('aborts the worker when quiescence fails during a wallet change', async () => {

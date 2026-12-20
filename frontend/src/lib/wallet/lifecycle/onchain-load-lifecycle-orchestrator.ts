@@ -3,6 +3,7 @@ import { useCryptoStore } from '@/stores/cryptoStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import {
   onchainRailDescriptorScopeKey,
+  onchainRailDescriptorScopesEqual,
   type OnchainRailDescriptorScope,
 } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { signingContextForWalletLoad } from '@/lib/wallet/active-wallet-signing-load-params'
@@ -51,6 +52,7 @@ export function getOnchainLoadHydrationForPostUnlock(): OnchainLoadHydration | n
 let snapshot: OnchainLoadLifecycleSnapshot = {
   loadPhase: 'not-configured',
   networkMode: null,
+  railScope: null,
   errorMessage: null,
 }
 
@@ -143,6 +145,7 @@ function resetOnchainLoadSnapshot(): void {
   setSnapshot({
     loadPhase: 'not-configured',
     networkMode: null,
+    railScope: null,
     errorMessage: null,
   })
 }
@@ -151,6 +154,7 @@ function publishLoadedOnchainSnapshot(params: OnchainLoadParams): void {
   setSnapshot({
     loadPhase: 'loaded',
     networkMode: params.networkMode,
+    railScope: descriptorScopeFromLoad(params),
     errorMessage: null,
   })
   if (params.networkMode === 'lab') {
@@ -188,9 +192,15 @@ function abandonOnchainLoadIfActiveWalletChanged(walletId: number): boolean {
   return true
 }
 
-function isOnchainLoadFailedForNetwork(networkMode: OnchainLoadParams['networkMode']): boolean {
+function isOnchainLoadFailedForScope(params: OnchainLoadParams): boolean {
   const current = getOnchainLoadLifecycleSnapshot()
-  return current.loadPhase === 'load-error' && current.networkMode === networkMode
+  if (current.loadPhase !== 'load-error') {
+    return false
+  }
+  if (current.railScope == null) {
+    return current.networkMode === params.networkMode
+  }
+  return onchainRailDescriptorScopesEqual(current.railScope, descriptorScopeFromLoad(params))
 }
 
 function loadKey(params: OnchainLoadParams): string {
@@ -232,12 +242,11 @@ async function runWasmLoad(
   }
 
   const { loadWallet, getCurrentAddress } = useCryptoStore.getState()
-  const walletStateBeforeLoad = useWalletStore.getState()
-  walletStateBeforeLoad.setCurrentAddress(null)
-  walletStateBeforeLoad.setBalance(null)
-  walletStateBeforeLoad.setTransactions([])
   if (clearLastSyncTime) {
-    walletStateBeforeLoad.setLastSyncTime(null)
+    useWalletStore.getState().writeOnchainDashboard(
+      { walletId, networkMode, addressType, accountId },
+      { lastSyncTime: null },
+    )
   }
 
   const signingContext = await signingContextForWalletLoad({ walletId, addressType, accountId })
@@ -270,7 +279,10 @@ async function runWasmLoad(
   }
   const loadedWalletState = useWalletStore.getState()
   noteOnchainWasmDescriptorScope({ walletId, networkMode, addressType, accountId })
-  loadedWalletState.setCurrentAddress(address)
+  loadedWalletState.writeOnchainDashboard(
+    { walletId, networkMode, addressType, accountId },
+    { currentAddress: address },
+  )
   loadedWalletState.commitLoadedDescriptorWallet({
     networkMode,
     addressType,
@@ -279,7 +291,7 @@ async function runWasmLoad(
   loadedWalletState.setWalletStatus('unlocked')
 
   if (networkMode !== 'lab') {
-    await refreshWalletStoreFromLoadedBdk(walletId)
+    await refreshWalletStoreFromLoadedBdk({ walletId, networkMode, addressType, accountId })
     if (!onchainLoadTargetsActiveWallet(walletId)) {
       return
     }
@@ -324,20 +336,8 @@ export function syncOnchainLoadLifecycleWithLockPhase(lockPhase: LockLifecyclePh
   ) {
     return
   }
-  setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+  setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
   lastOnchainLoadHydration = null
-}
-
-/** Drop a load snapshot that still describes a wallet the user has left. */
-export function detachOnchainLoadSnapshotIfDifferentWallet(nextWalletId: number): void {
-  if (snapshot.loadPhase === 'not-configured') {
-    return
-  }
-  if (lastLoadParams?.walletId === nextWalletId) {
-    return
-  }
-  lastOnchainLoadHydration = null
-  resetOnchainLoadSnapshot()
 }
 
 export async function awaitOnchainLoadQuiescence(): Promise<void> {
@@ -361,7 +361,12 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
     return
   }
 
-  setSnapshot({ loadPhase: 'loaded', networkMode: params.networkMode, errorMessage: null })
+  setSnapshot({
+    loadPhase: 'loaded',
+    networkMode: params.networkMode,
+    railScope: descriptorScopeFromLoad(params),
+    errorMessage: null,
+  })
   if (params.networkMode !== 'lab') {
     configureOnchainSyncForLoadedRail({
       walletId: params.walletId,
@@ -373,7 +378,7 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
 }
 
 export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise<void> {
-  if (isOnchainLoadFailedForNetwork(params.networkMode) && !params.allowRetryFromError) {
+  if (isOnchainLoadFailedForScope(params) && !params.allowRetryFromError) {
     return
   }
 
@@ -398,6 +403,7 @@ export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise
     setSnapshot({
       loadPhase: 'loading',
       networkMode: params.networkMode,
+      railScope: descriptorScopeFromLoad(params),
       errorMessage: null,
     })
     try {
@@ -427,6 +433,7 @@ export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise
       setSnapshot({
         loadPhase: 'load-error',
         networkMode: params.networkMode,
+        railScope: descriptorScopeFromLoad(params),
         errorMessage: userFacingLifecycleErrorMessage(error, LIFECYCLE_LOAD_ERROR_FALLBACK),
       })
       throw error
@@ -443,7 +450,7 @@ export async function orchestrateOnchainRetryLoad(): Promise<void> {
 
 /** @internal Test-only reset */
 export function resetOnchainLoadLifecycleStateForTests(): void {
-  snapshot = { loadPhase: 'not-configured', networkMode: null, errorMessage: null }
+  snapshot = { loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null }
   inFlightLoadTracker.clearCurrent()
   lastLoadParams = null
   lastOnchainLoadHydration = null

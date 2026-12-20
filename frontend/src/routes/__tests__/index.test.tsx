@@ -3,6 +3,9 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { BadLocalChainStateError } from '@/lib/shared/bad-local-chain-state-error'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import type { AddressType, NetworkMode } from '@/stores/walletStore'
 
 const mockNavigate = vi.fn()
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -189,6 +192,35 @@ import {
   LAB_WALLET_ON_CHAIN_SECTION_LABEL,
 } from '@/lib/wallet/wallet-lab-ui-copy'
 
+function attachKeyedOnchainDashboardToWalletStoreState(): void {
+  const onchainScope = {
+    walletId: 1,
+    networkMode: 'signet' as NetworkMode,
+    addressType: 'taproot' as AddressType,
+    accountId: 0,
+  }
+  useDashboardStore.getState().setActiveDashboardScopes({
+    onchain: onchainScope,
+    lightning: null,
+    arkade: null,
+    bark: null,
+  })
+  Object.defineProperty(walletStoreState, 'onchainDashboardByScope', {
+    configurable: true,
+    get() {
+      return {
+        [onchainRailDescriptorScopeKey(onchainScope)]: {
+          balance: walletStoreState.balance ?? null,
+          currentAddress: walletStoreState.currentAddress ?? null,
+          lastSyncTime: walletStoreState.lastSyncTime ?? null,
+          transactions: walletStoreState.transactions ?? [],
+          initialSyncErrorMessage: walletStoreState.initialSyncErrorMessage ?? null,
+        },
+      }
+    },
+  })
+}
+
 describe('DashboardPage', () => {
   beforeEach(() => {
     onchainEsploraMetadataState = { data: { isStaleOnchain: false } }
@@ -223,6 +255,7 @@ describe('DashboardPage', () => {
       initialSyncErrorMessage: null as string | null,
       setInitialSyncErrorMessage: vi.fn(),
     }
+    attachKeyedOnchainDashboardToWalletStoreState()
   })
 
   it('redirects to setup when no active wallet', () => {

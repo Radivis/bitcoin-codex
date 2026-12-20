@@ -44,6 +44,7 @@ export async function ensureArkadeAccountEncrypted(params: {
 
 export async function saveLastSuccessfulOperatorSyncAtEncrypted(params: {
   walletId: number
+  networkMode: ArkadeSupportedNetworkMode
   arkadeAccountId: string
   lastSuccessfulOperatorSyncAt: string
 }): Promise<void> {

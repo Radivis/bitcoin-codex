@@ -26,6 +26,10 @@ import {
 } from '@/lib/wallet/descriptor-wallet-manager'
 import { invalidateLightningDashboardQueries } from '@/lib/lightning/lightning-dashboard-sync'
 import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'
+import { writeCommittedOnchainDashboard } from '@/lib/wallet/session/active-dashboard-values'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import { getOnchainWasmDescriptorScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { invalidateOnchainDashboardQueries } from '@/lib/wallet/onchain-dashboard-sync'
 import {
   orchestrateOnchainLoad,
@@ -187,23 +191,64 @@ function invalidateDashboardQueriesAfterOnchainUpdate(): void {
  *   Use after loading a wallet so we discover all txs (e.g. faucet); use false or
  *   omit for the manual Sync button (incremental sync).
  */
+function onchainOperationScopeFromSync(
+  networkMode: NetworkMode,
+  options?: {
+    walletId?: number
+    addressType?: AddressType
+    accountId?: number
+  },
+): OnchainRailDescriptorScope | null {
+  const walletState = useWalletStore.getState()
+  const walletId = options?.walletId ?? walletState.activeWalletId
+  if (walletId == null) {
+    return null
+  }
+  return {
+    walletId,
+    networkMode,
+    addressType: options?.addressType ?? walletState.addressType,
+    accountId: options?.accountId ?? walletState.accountId,
+  }
+}
+
+function onchainSyncStillTargetsLoadedSession(
+  operationScope: OnchainRailDescriptorScope | null,
+): boolean {
+  if (operationScope == null) {
+    return false
+  }
+  const loadedScope = getOnchainWasmDescriptorScope()
+  if (loadedScope == null) {
+    return true
+  }
+  return onchainRailDescriptorScopesEqual(loadedScope, operationScope)
+}
+
 export async function syncActiveWalletAndUpdateState(
   networkMode: NetworkMode,
-  options?: { useFullScan?: boolean; walletId?: number },
+  options?: {
+    useFullScan?: boolean
+    walletId?: number
+    addressType?: AddressType
+    accountId?: number
+  },
 ): Promise<void> {
+  const operationScope = onchainOperationScopeFromSync(networkMode, options)
   const customUrl = await loadCustomEsploraUrl(networkMode)
   const esploraUrl = getEsploraUrl(networkMode, customUrl)
 
   const { syncWallet, fullScanWallet, getBalance, getTransactionList } =
     useCryptoStore.getState()
-  const { setBalance, setTransactions } = useWalletStore.getState()
 
   if (!esploraUrl) {
     const balance = await getBalance()
     const transactionList = await getTransactionList()
-    if (onchainSyncStillTargetsActiveWallet(options?.walletId, networkMode)) {
-      setBalance(balance)
-      setTransactions(transactionList)
+    if (operationScope != null && onchainSyncStillTargetsLoadedSession(operationScope)) {
+      useWalletStore.getState().writeOnchainDashboard(operationScope, {
+        balance,
+        transactions: transactionList,
+      })
     }
     return
   }
@@ -223,7 +268,7 @@ export async function syncActiveWalletAndUpdateState(
       await runWithOptionalEsploraFallback(networkMode, async (url) => {
         const scanOnce = async () => {
           throwIfBlockchainScanWasCancelled(scanGeneration)
-          throwIfLoadedDescriptorLeftSync(options?.walletId, networkMode)
+          throwIfLoadedDescriptorLeftSync(operationScope)
           await fullScanWallet(url, FULL_SCAN_STOP_GAP)
         }
         await withEsploraFullScanRetries(scanOnce)
@@ -235,9 +280,9 @@ export async function syncActiveWalletAndUpdateState(
     }
   } else {
     const syncedEsploraUrl = await runWithOptionalEsploraFallback(networkMode, async (url) => {
-      throwIfLoadedDescriptorLeftSync(options?.walletId, networkMode)
+      throwIfLoadedDescriptorLeftSync(operationScope)
       await syncWallet(url)
-      throwIfLoadedDescriptorLeftSync(options?.walletId, networkMode)
+      throwIfLoadedDescriptorLeftSync(operationScope)
       return url
     })
     const balance = await getBalance()
@@ -245,14 +290,14 @@ export async function syncActiveWalletAndUpdateState(
     // This optional second call is a timing buffer if the indexer still lags.
     // See docs/esplora-bdk-anchor-reconcile.md.
     if (balance.confirmedSats === 0 && balance.untrustedPendingSats > 0) {
-      throwIfLoadedDescriptorLeftSync(options?.walletId, networkMode)
+      throwIfLoadedDescriptorLeftSync(operationScope)
       await syncWallet(syncedEsploraUrl)
     }
   }
 
   const balance = await getBalance()
   const transactionList = await getTransactionList()
-  if (!onchainSyncStillTargetsActiveWallet(options?.walletId, networkMode)) {
+  if (operationScope == null || !onchainSyncStillTargetsLoadedSession(operationScope)) {
     if (fullScanToast != null) {
       settleBlockchainScanToast(fullScanToast, 'dismissed')
     }
@@ -261,24 +306,16 @@ export async function syncActiveWalletAndUpdateState(
   if (fullScanToast != null) {
     settleBlockchainScanToast(fullScanToast, 'synced')
   }
-  setBalance(balance)
-  setTransactions(transactionList)
-}
-
-function onchainSyncStillTargetsActiveWallet(
-  walletId: number | undefined,
-  networkMode: NetworkMode,
-): boolean {
-  const state = useWalletStore.getState()
-  if (walletId != null && state.activeWalletId !== walletId) return false
-  return state.networkMode === networkMode
+  useWalletStore.getState().writeOnchainDashboard(operationScope, {
+    balance,
+    transactions: transactionList,
+  })
 }
 
 function throwIfLoadedDescriptorLeftSync(
-  walletId: number | undefined,
-  networkMode: NetworkMode,
+  operationScope: OnchainRailDescriptorScope | null,
 ): void {
-  if (!onchainSyncStillTargetsActiveWallet(walletId, networkMode)) {
+  if (!onchainSyncStillTargetsLoadedSession(operationScope)) {
     throw new SyncSupersededError()
   }
 }
@@ -322,7 +359,12 @@ export async function syncLoadedDescriptorWalletWithEsplora(options: {
         : 'Sync failed after switching',
     )
     try {
-      await refreshWalletStoreFromLoadedBdk()
+      await refreshWalletStoreFromLoadedBdk({
+        walletId: options.activeWalletId,
+        networkMode: options.networkMode,
+        addressType: options.targetAddressType,
+        accountId: options.targetAccountId,
+      })
       invalidateOnchainDashboardQueries()
     } catch {
       // Leave balance cleared if WASM is unavailable.
@@ -384,7 +426,6 @@ export async function reloadActiveLoadedDescriptorWalletWithEmptyChain(params: {
     targetAccountId: accountId,
   })
   const { loadWallet, getCurrentAddress } = useCryptoStore.getState()
-  const { setCurrentAddress } = useWalletStore.getState()
   const signingContext = await signingContextForWalletLoad({ walletId, addressType, accountId })
   await loadWallet({
     externalDescriptor: descriptorWallet.externalDescriptor,
@@ -395,7 +436,10 @@ export async function reloadActiveLoadedDescriptorWalletWithEmptyChain(params: {
     ...signingContext,
   })
   const address = await getCurrentAddress()
-  setCurrentAddress(address)
+  useWalletStore.getState().writeOnchainDashboard(
+    { walletId, networkMode, addressType, accountId },
+    { currentAddress: address },
+  )
 }
 
 /**
@@ -471,10 +515,9 @@ export async function runFullScanDashboardWalletSync(options: {
 export async function runInitialEsploraSync(): Promise<void> {
   const { networkMode, activeWalletId, addressType, accountId } =
     useWalletStore.getState()
-  const { setInitialSyncErrorMessage } = useWalletStore.getState()
 
   if (activeWalletId == null) {
-    setInitialSyncErrorMessage(null)
+    writeCommittedOnchainDashboard({ initialSyncErrorMessage: null })
     return
   }
 
@@ -483,12 +526,12 @@ export async function runInitialEsploraSync(): Promise<void> {
 
   if (!esploraUrl) {
     const { getBalance, getTransactionList } = useCryptoStore.getState()
-    const { setBalance, setTransactions } = useWalletStore.getState()
     const balance = await getBalance()
     const transactionList = await getTransactionList()
-    setBalance(balance)
-    setTransactions(transactionList)
-    setInitialSyncErrorMessage(null)
+    useWalletStore.getState().writeOnchainDashboard(
+      { walletId: activeWalletId, networkMode, addressType, accountId },
+      { balance, transactions: transactionList, initialSyncErrorMessage: null },
+    )
     return
   }
 
@@ -503,7 +546,7 @@ export async function runInitialEsploraSync(): Promise<void> {
     awaitCompletion: true,
     throwOnError: true,
   })
-  setInitialSyncErrorMessage(null)
+  writeCommittedOnchainDashboard({ initialSyncErrorMessage: null })
 }
 
 /**
@@ -511,15 +554,14 @@ export async function runInitialEsploraSync(): Promise<void> {
  * {@link runInitialEsploraSync}, shows toasts, and records the error again on failure.
  */
 export async function retryInitialEsploraSyncWithWalletStatus(): Promise<void> {
-  const { setInitialSyncErrorMessage } = useWalletStore.getState()
   try {
-    setInitialSyncErrorMessage(null)
+    writeCommittedOnchainDashboard({ initialSyncErrorMessage: null })
     await runInitialEsploraSync()
     toast.success('Initial sync complete')
   } catch (err) {
-    setInitialSyncErrorMessage(
-      userFacingLifecycleErrorMessage(err, 'Initial sync failed'),
-    )
+    writeCommittedOnchainDashboard({
+      initialSyncErrorMessage: userFacingLifecycleErrorMessage(err, 'Initial sync failed'),
+    })
     showInitialSyncFailureToast(err, () => {
       void retryInitialEsploraSyncWithWalletStatus()
     })

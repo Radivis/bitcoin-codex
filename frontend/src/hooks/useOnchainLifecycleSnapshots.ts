@@ -16,6 +16,8 @@ import type { OnchainLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchai
 import type { OnchainSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-types'
 import type { OnchainSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-types'
 import type { OnchainRailSnapshot } from '@/lib/wallet/lifecycle/rail-lifecycle-types'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 const onchainLifecycleSnapshotHooks = createRailLifecycleSnapshotHooks<
   OnchainLoadLifecycleSnapshot,
@@ -39,4 +41,11 @@ export const useOnchainSyncLifecycleSnapshot =
 export const useOnchainSaveLifecycleSnapshot =
   onchainLifecycleSnapshotHooks.useSaveLifecycleSnapshot
 export const useOnchainRailSnapshot = onchainLifecycleSnapshotHooks.useRailSnapshot
-export const useIsOnchainRailLoaded = onchainLifecycleSnapshotHooks.useIsRailLoaded
+export function useIsOnchainRailLoaded(): boolean {
+  const loadSnapshot = onchainLifecycleSnapshotHooks.useLoadLifecycleSnapshot()
+  const activeScope = useDashboardStore((state) => state.activeDashboardScopes.onchain)
+  if (loadSnapshot.loadPhase !== 'loaded') {
+    return false
+  }
+  return onchainRailDescriptorScopesEqual(loadSnapshot.railScope, activeScope)
+}

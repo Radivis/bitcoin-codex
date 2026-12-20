@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const saveLastSuccessfulOperatorSyncAtEncrypted = vi.fn()
-const setLastOperatorSyncTime = vi.fn()
+const writeArkadeDashboard = vi.fn()
 const invalidateArkadeDashboardQueries = vi.fn()
 const awaitInFlightWalletSecretsWrites = vi.fn()
 
@@ -23,7 +23,7 @@ vi.mock('@/db/wallet-secrets-write-tracker', () => ({
 vi.mock('@/stores/walletStore', () => ({
   useWalletStore: {
     getState: () => ({
-      setLastOperatorSyncTime,
+      writeArkadeDashboard,
     }),
   },
 }))
@@ -59,7 +59,7 @@ describe('arkade-save-lifecycle-orchestrator', () => {
 
     expect(getArkadeSaveLifecycleSnapshot().savePhase).toBe('not-saving')
     expect(saveLastSuccessfulOperatorSyncAtEncrypted).toHaveBeenCalled()
-    expect(setLastOperatorSyncTime).toHaveBeenCalled()
+    expect(writeArkadeDashboard).toHaveBeenCalled()
     expect(invalidateArkadeDashboardQueries).toHaveBeenCalled()
   })
 
@@ -111,7 +111,7 @@ describe('arkade-save-lifecycle-orchestrator', () => {
     releaseSave()
     await tracked
     await waiting
-    expect(setLastOperatorSyncTime).toHaveBeenCalled()
+    expect(writeArkadeDashboard).toHaveBeenCalled()
   })
 
   it('waits for in-flight secrets writes when teardown aborts the metadata call', async () => {
@@ -143,11 +143,11 @@ describe('arkade-save-lifecycle-orchestrator', () => {
     })
     await Promise.resolve()
     expect(settled).toBe(false)
-    expect(setLastOperatorSyncTime).not.toHaveBeenCalled()
+    expect(writeArkadeDashboard).not.toHaveBeenCalled()
 
     releaseWrites()
     await tracked
-    expect(setLastOperatorSyncTime).not.toHaveBeenCalled()
+    expect(writeArkadeDashboard).not.toHaveBeenCalled()
     expect(invalidateArkadeDashboardQueries).not.toHaveBeenCalled()
     expect(getArkadeSaveLifecycleSnapshot().savePhase).toBe('not-saving')
   })

@@ -38,6 +38,7 @@ import {
   useArkadeOffchainReceiveGapQuery,
 } from '@/hooks/useArkadeQueries'
 import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
+import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
 import {
   receiveButtonEmphasis,
   type ReceiveGapConfirmKind,
@@ -45,7 +46,7 @@ import {
 
 export function ArkadeReceive() {
   const networkMode = useWalletStore(selectCommittedNetworkMode)
-  const storeReceiveAddress = useWalletStore((walletState) => walletState.arkadeReceiveAddress)
+  const storeReceiveAddress = useActiveArkadeDashboardValues().receiveAddress
   const addressQuery = useArkadeAddressQuery()
   const newAddressMutation = useArkadeNewAddressMutation()
   const [gapPromptKind, setGapPromptKind] = useState<ReceiveGapConfirmKind | null>(null)

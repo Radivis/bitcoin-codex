@@ -11,15 +11,13 @@ import type {
   ArkadeBalanceInfo,
   ArkadePaymentRow,
 } from '@/workers/arkade-api'
-import {
-  getCommittedNetworkMode,
-  useWalletStore,
-  type NetworkMode,
-} from '@/stores/walletStore'
+import { useWalletStore } from '@/stores/walletStore'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { readActiveArkadeDashboardValues } from '@/lib/wallet/session/active-dashboard-values'
 
 function syncArkadeDashboardQueryCaches(params: {
   walletId: number
-  networkMode: NetworkMode
+  networkMode: ArkadeRailScope['networkMode']
   arkadeAccountId: string
   balance: ArkadeBalanceInfo
   payments: ArkadePaymentRow[]
@@ -42,8 +40,6 @@ function syncArkadeDashboardQueryCaches(params: {
       params.receiveAddress,
     )
   }
-  // The gap card reads the VTXO snapshot. Refresh it when that snapshot is published,
-  // including while Receive stays open.
   void appQueryClient.invalidateQueries({
     queryKey: arkadeReceiveGapQueryKey({
       walletId: params.walletId,
@@ -53,80 +49,49 @@ function syncArkadeDashboardQueryCaches(params: {
   })
 }
 
-function writeArkadeDashboardState(params: {
-  arkadeAccountIdForQueryCache?: string
-  expectedWalletId?: number
-  balance: ArkadeBalanceInfo
-  payments: ArkadePaymentRow[]
-  receiveAddress: string
-}): void {
-  const walletStateBeforeWrite = useWalletStore.getState()
-  if (
-    params.expectedWalletId != null &&
-    walletStateBeforeWrite.activeWalletId !== params.expectedWalletId
-  ) {
-    return
-  }
-  walletStateBeforeWrite.setArkadeDashboardState({
-    balance: params.balance,
-    payments: params.payments,
-    receiveAddress: params.receiveAddress,
+function writeArkadeDashboardState(
+  operationScope: ArkadeRailScope,
+  dashboard: {
+    balance: ArkadeBalanceInfo
+    payments: ArkadePaymentRow[]
+    receiveAddress: string
+  },
+): void {
+  useWalletStore.getState().writeArkadeDashboard(operationScope, {
+    balance: dashboard.balance,
+    payments: dashboard.payments,
+    receiveAddress: dashboard.receiveAddress,
   })
-
-  const walletState = useWalletStore.getState()
-  const networkMode = getCommittedNetworkMode()
-  const arkadeAccountId =
-    params.arkadeAccountIdForQueryCache ?? walletState.activeArkadeAccountId
-  if (arkadeAccountId != null && walletState.activeWalletId != null) {
-    syncArkadeDashboardQueryCaches({
-      walletId: walletState.activeWalletId,
-      networkMode,
-      arkadeAccountId,
-      balance: params.balance,
-      payments: params.payments,
-      receiveAddress: params.receiveAddress,
-    })
-  }
-}
-
-/**
- * Publish the open session's persisted envelope. Does not list boarding addresses.
- * When `expectedWalletId` is set, skip the write if the active wallet changed
- * while the read was in flight.
- */
-export async function publishArkadeDashboardFromOpenSession(
-  arkadeAccountIdForQueryCache?: string,
-  expectedWalletId?: number,
-): Promise<void> {
-  const dashboard = await getArkadeWorker().getPersistedDashboard()
-  writeArkadeDashboardState({
-    arkadeAccountIdForQueryCache,
-    expectedWalletId,
+  syncArkadeDashboardQueryCaches({
+    walletId: operationScope.walletId,
+    networkMode: operationScope.networkMode,
+    arkadeAccountId: operationScope.arkadeAccountId,
     balance: dashboard.balance,
     payments: dashboard.payments,
     receiveAddress: dashboard.receiveAddress,
   })
 }
 
-/**
- * Caller must ensure the Arkade WASM session is already open.
- * When `expectedWalletId` is set, skip the write if the active wallet changed
- * while the WASM read was in flight.
- *
- * Balance and history share one boarding listing. The receive address is a local peek.
- */
+export async function publishArkadeDashboardFromOpenSession(
+  operationScope: ArkadeRailScope,
+): Promise<void> {
+  const dashboard = await getArkadeWorker().getPersistedDashboard()
+  writeArkadeDashboardState(operationScope, {
+    balance: dashboard.balance,
+    payments: dashboard.payments,
+    receiveAddress: dashboard.receiveAddress,
+  })
+}
+
 export async function refreshArkadeStoreFromLoadedWasm(
-  arkadeAccountIdForQueryCache?: string,
-  expectedWalletId?: number,
+  operationScope: ArkadeRailScope,
 ): Promise<void> {
   const worker = getArkadeWorker()
   const [dashboard, receiveAddress] = await Promise.all([
     worker.getLiveDashboard(),
     worker.getAddress(),
   ])
-  writeArkadeDashboardState({
-    arkadeAccountIdForQueryCache,
-    expectedWalletId,
+  writeArkadeDashboardState(operationScope, {
     balance: dashboard.balance,
     payments: dashboard.payments,
     receiveAddress,
@@ -142,10 +107,10 @@ export function readArkadeDashboardStateFromStore(): {
   payments: ArkadePaymentRow[]
   receiveAddress: string | null
 } {
-  const state = useWalletStore.getState()
+  const dashboard = readActiveArkadeDashboardValues()
   return {
-    balance: state.arkadeBalance,
-    payments: state.arkadePayments,
-    receiveAddress: state.arkadeReceiveAddress,
+    balance: dashboard.balance,
+    payments: dashboard.payments,
+    receiveAddress: dashboard.receiveAddress,
   }
 }

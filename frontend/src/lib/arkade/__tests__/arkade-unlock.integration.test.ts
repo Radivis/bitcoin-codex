@@ -25,10 +25,7 @@ const walletStoreState = vi.hoisted(() => ({
     walletStoreState.walletStatus = status
     unlockCallOrder.push(`setWalletStatus:${status}`)
   }),
-  setBalance: vi.fn(),
-  setTransactions: vi.fn(),
-  setCurrentAddress: vi.fn(),
-  setLastSyncTime: vi.fn(),
+  writeOnchainDashboard: vi.fn(),
   commitLoadedDescriptorWallet: vi.fn(),
   networkMode: 'mutinynet' as const,
   addressType: 2,

@@ -85,36 +85,30 @@ async function persistPostEsploraSync(params: OnchainSaveParams): Promise<void> 
 
   const syncedAtIso = new Date().toISOString()
 
-  if (params.descriptorWalletCoordinates != null) {
-    const { network, addressType, accountId } = params.descriptorWalletCoordinates
-    await updateDescriptorWalletChangeset({
+  const persistNetwork =
+    params.descriptorWalletCoordinates?.network ?? toBitcoinNetwork(params.networkMode)
+  const persistAddressType =
+    params.descriptorWalletCoordinates?.addressType ?? params.addressType
+  const persistAccountId =
+    params.descriptorWalletCoordinates?.accountId ?? params.accountId
+  await updateDescriptorWalletChangeset({
+    walletId: params.walletId,
+    network: persistNetwork,
+    addressType: persistAddressType,
+    accountId: persistAccountId,
+    changesetJson,
+    markFullScanDone: params.markFullScanDone,
+    lastSuccessfulEsploraSyncAt: syncedAtIso,
+  })
+  useWalletStore.getState().writeOnchainDashboard(
+    {
       walletId: params.walletId,
-      network,
-      addressType,
-      accountId,
-      changesetJson,
-      markFullScanDone: params.markFullScanDone,
-      lastSuccessfulEsploraSyncAt: syncedAtIso,
-    })
-  } else {
-    const { loadedDescriptorWallet, networkMode, addressType, accountId } =
-      useWalletStore.getState()
-    const descriptorContext = loadedDescriptorWallet ?? {
-      networkMode,
-      addressType,
-      accountId,
-    }
-    await updateDescriptorWalletChangeset({
-      walletId: params.walletId,
-      network: toBitcoinNetwork(descriptorContext.networkMode),
-      addressType: descriptorContext.addressType,
-      accountId: descriptorContext.accountId,
-      changesetJson,
-      markFullScanDone: params.markFullScanDone,
-      lastSuccessfulEsploraSyncAt: syncedAtIso,
-    })
-  }
-  useWalletStore.getState().setLastSyncTime(new Date(syncedAtIso))
+      networkMode: params.networkMode,
+      addressType: persistAddressType,
+      accountId: persistAccountId,
+    },
+    { lastSyncTime: new Date(syncedAtIso) },
+  )
   if (teardownSignal?.aborted) return
   invalidateOnchainDashboardQueries()
 }

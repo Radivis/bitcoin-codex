@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useWalletStore } from '@/stores/walletStore'
+import { lightningSnapshotPersistScope } from '@/lib/lightning/lightning-snapshot-persist-scope'
 import { useLightningStore } from '@/stores/lightningStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useReceiveStore } from '@/stores/receiveStore'
@@ -141,11 +142,15 @@ export function useLightningHistoryQuery() {
   return useQuery({
     queryKey: lightningDashboardHistoryQueryKey(fingerprint),
     queryFn: async () => {
+      const persistScope =
+        activeWalletId == null
+          ? null
+          : lightningSnapshotPersistScope({ walletId: activeWalletId, networkMode })
       const fetchResult = await fetchLightningPaymentsForActiveWallet()
-      if (activeWalletId != null) {
+      if (persistScope != null) {
         await persistLightningSnapshotPatchesIfNeeded({
-          walletId: activeWalletId,
-          networkMode,
+          walletId: persistScope.walletId,
+          networkMode: persistScope.networkMode,
           patches: fetchResult.patches,
         })
       }
@@ -174,11 +179,15 @@ export function useLightningBalancesForDashboardQuery() {
   return useQuery({
     queryKey: lightningDashboardBalancesQueryKey(fingerprint),
     queryFn: async () => {
+      const persistScope =
+        activeWalletId == null
+          ? null
+          : lightningSnapshotPersistScope({ walletId: activeWalletId, networkMode })
       const fetchResult = await fetchLightningBalancesForDashboard()
-      if (activeWalletId != null) {
+      if (persistScope != null) {
         await persistLightningSnapshotPatchesIfNeeded({
-          walletId: activeWalletId,
-          networkMode,
+          walletId: persistScope.walletId,
+          networkMode: persistScope.networkMode,
           patches: fetchResult.patches,
         })
       }

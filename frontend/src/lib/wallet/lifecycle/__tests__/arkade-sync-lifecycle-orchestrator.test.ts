@@ -233,7 +233,11 @@ describe('arkade-sync-lifecycle-orchestrator', () => {
     syncWithOperator.mockRejectedValue(new Error('operator down'))
 
     await expect(orchestrateArkadeSyncThenSave(syncParams)).rejects.toThrow('operator down')
-    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith('conn-1', 1)
+    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
     expect(getArkadeSyncLifecycleSnapshot()).toEqual({
       syncPhase: 'sync-error',
       railScope: {
@@ -461,7 +465,11 @@ describe('arkade-sync-lifecycle-orchestrator', () => {
     })
 
     expect(callOrder).toEqual(['migrate', 'save', 'sync'])
-    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith('conn-1', 1)
+    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
   })
 
   it('coalesced signerMigration returns migration result to all callers', async () => {
@@ -686,7 +694,11 @@ describe('arkade-sync-lifecycle-orchestrator', () => {
     await onFinished?.({ ok: true, operatorTrustPending: true })
 
     expect(getArkadeSyncLifecycleSnapshot().warningMessages).toEqual(['reconcile failed'])
-    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith('conn-1', 1)
+    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
     expect(orchestrateArkadeSave).toHaveBeenCalled()
   })
 

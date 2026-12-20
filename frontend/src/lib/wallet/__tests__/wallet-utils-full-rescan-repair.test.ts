@@ -68,13 +68,11 @@ vi.mock('@/stores/walletStore', () => ({
   useWalletStore: {
     getState: () => ({
       loadedDescriptorWallet: null,
+      activeWalletId: 1,
       networkMode: 'mainnet',
       addressType: 'segwit',
       accountId: 0,
-      setLastSyncTime: vi.fn(),
-      setBalance: vi.fn(),
-      setTransactions: vi.fn(),
-      setCurrentAddress: vi.fn(),
+      writeOnchainDashboard: vi.fn(),
     }),
   },
 }))

@@ -11,6 +11,7 @@ import {
 import { useWallets } from '@/db/hooks'
 import { useLabIndexPageData } from '@/hooks/useLabIndexPageData'
 import { selectCommittedAddressType, useWalletStore } from '@/stores/walletStore'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { LabOwnerType } from '@/lib/lab/lab-owner-type'
 import { labOpGetCurrentBlockTemplate } from '@/lib/lab/lab-worker-operations'
 import type { LabBlockDetails } from '@/workers/lab-api'
@@ -24,7 +25,7 @@ function LabCurrentBlockPage() {
   const [block, setBlock] = useState<LabBlockDetails | null | undefined>(undefined)
   const { data: wallets = [] } = useWallets()
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const currentAddress = useActiveOnchainDashboardValues().currentAddress
   const labAddressType = useWalletStore(selectCommittedAddressType)
   const labPageData = useLabIndexPageData()
 

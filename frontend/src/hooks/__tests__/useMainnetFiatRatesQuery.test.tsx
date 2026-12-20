@@ -5,6 +5,7 @@ import { useMainnetFiatRatesQuery } from '@/hooks/useMainnetFiatRatesQuery'
 import { replaceBarkSyncLifecycleSnapshotForTests, resetBarkSyncLifecycleStateForTests } from '@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator'
 import { useFiatDenominationStore } from '@/stores/fiatDenominationStore'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 const lightningBalancesQueryMock = vi.hoisted(() =>
   vi.fn(() => ({ data: { totalSats: 0 } })),
@@ -35,11 +36,33 @@ describe('useMainnetFiatRatesQuery', () => {
   beforeEach(() => {
     resetBarkSyncLifecycleStateForTests()
     lightningBalancesQueryMock.mockReturnValue({ data: { totalSats: 0 } })
+    const onchainScope = {
+      walletId: 1,
+      networkMode: 'mainnet' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
     useWalletStore.setState({
       networkMode: 'mainnet',
       walletStatus: 'unlocked',
+      activeWalletId: 1,
+      addressType: 'taproot',
+      accountId: 0,
+      onchainDashboardByScope: {},
+      arkadeDashboardByScope: {},
+    })
+    useWalletStore.getState().writeOnchainDashboard(onchainScope, {
       balance: emptyOnchainBalance,
-      arkadeBalance: null,
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: {
+        walletId: 1,
+        networkMode: 'mainnet',
+        arkadeAccountId: 'conn-1',
+      },
+      bark: { walletId: 1, networkMode: 'mainnet' },
     })
     useFiatDenominationStore.setState({ fiatDenominationMode: true })
     vi.stubGlobal(
@@ -49,12 +72,15 @@ describe('useMainnetFiatRatesQuery', () => {
   })
 
   it('starts fetching when only Arkade balance is positive', async () => {
-    useWalletStore.setState({
-      arkadeBalance: {
-        confirmedSats: 50_000,
-        totalSats: 50_000,
+    useWalletStore.getState().writeArkadeDashboard(
+      { walletId: 1, networkMode: 'mainnet', arkadeAccountId: 'conn-1' },
+      {
+        balance: {
+          confirmedSats: 50_000,
+          totalSats: 50_000,
+        },
       },
-    })
+    )
 
     const { result } = renderHook(() => useMainnetFiatRatesQuery(), {
       wrapper: createWrapper(),
@@ -77,7 +103,8 @@ describe('useMainnetFiatRatesQuery', () => {
   it('starts fetching when only the Bark spendable balance is positive', async () => {
     replaceBarkSyncLifecycleSnapshotForTests({
       syncPhase: 'not-syncing',
-      networkMode: 'signet',
+      networkMode: 'mainnet',
+      railScope: { walletId: 1, networkMode: 'mainnet' },
       errorMessage: null,
       spendableSats: 25_000,
       lockedSats: 0,

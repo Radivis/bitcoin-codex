@@ -71,6 +71,7 @@ const walletStoreState = {
   setBalance: mockSetBalance,
   setTransactions: mockSetTransactions,
   setLastSyncTime: mockSetLastSyncTime,
+  writeOnchainDashboard: vi.fn(),
   commitLoadedDescriptorWallet: mockCommitLoadedDescriptorWallet,
   setInitialSyncErrorMessage: mockSetImportInitialSyncErrorMessage,
   clearArkadeDashboardState: vi.fn(),
@@ -84,6 +85,9 @@ vi.mock('@/stores/walletStore', () => ({
       getState: () => walletStoreState,
     },
   ),
+  getCommittedNetworkMode: () => walletStoreState.networkMode,
+  getCommittedAddressType: () => walletStoreState.addressType,
+  getCommittedAccountId: () => walletStoreState.accountId,
 }))
 
 const mockEnsureWalletSecretsSession = vi.fn().mockResolvedValue(undefined)

@@ -22,6 +22,11 @@ export type ExitBalanceOptimisticContext = {
   previousBalance: ArkadeBalanceInfo | undefined
   deductedSats: number
   exitField: 'unilateralExitInProgressSats' | 'offboardInProgressSats'
+  operationScope: {
+    walletId: number
+    networkMode: ArkadeSupportedNetworkMode
+    arkadeAccountId: string
+  }
 }
 
 function applyExitDeductionToBalance(
@@ -60,11 +65,10 @@ export function applyOptimisticExitBalanceDeduction(
       exitField,
     )
     queryClient.setQueryData(balanceKey, optimisticBalance)
-    useWalletStore.getState().setArkadeDashboardState({
-      balance: optimisticBalance,
-      payments: useWalletStore.getState().arkadePayments,
-      receiveAddress: useWalletStore.getState().arkadeReceiveAddress ?? '',
-    })
+    useWalletStore.getState().writeArkadeDashboard(
+      { walletId, networkMode, arkadeAccountId },
+      { balance: optimisticBalance },
+    )
   }
 
   return {
@@ -72,6 +76,7 @@ export function applyOptimisticExitBalanceDeduction(
     previousBalance,
     deductedSats,
     exitField,
+    operationScope: { walletId, networkMode, arkadeAccountId },
   }
 }
 
@@ -81,10 +86,8 @@ export function revertOptimisticExitBalanceDeduction(
 ): void {
   if (context.previousBalance != null) {
     queryClient.setQueryData(context.balanceKey, context.previousBalance)
-    useWalletStore.getState().setArkadeDashboardState({
+    useWalletStore.getState().writeArkadeDashboard(context.operationScope, {
       balance: context.previousBalance,
-      payments: useWalletStore.getState().arkadePayments,
-      receiveAddress: useWalletStore.getState().arkadeReceiveAddress ?? '',
     })
   }
 }

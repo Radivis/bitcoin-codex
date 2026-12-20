@@ -399,18 +399,38 @@ feature:
           - frontend/src/lib/wallet/__tests__/wallet-utils-sync-active-wallet.test.ts
       - id: LIFE-SCOPE-06
         description: On-chain balance, transactions, address, and last sync live under the on-chain scope key. Writers take an operation scope and write that key. Dashboard components subscribe to the active on-chain scope on dashboardStore, then read that key. A late Esplora result writes the scope that started the work and does not change the new screen
+        implemented_by:
+          - frontend/src/stores/__tests__/walletStore-scoped-dashboard.test.ts
+          - frontend/src/hooks/__tests__/useActiveDashboardValues.test.tsx
+          - frontend/src/lib/wallet/__tests__/keyed-dashboard-writes.test.ts
       - id: LIFE-SCOPE-07
         description: Arkade balance, payments, receive address, and last operator sync live under the Arkade scope key. Writers take an operation scope and write that key. Dashboard components subscribe to the active Arkade scope, then read that key. A late operator result writes the scope that started the work and does not change the new screen
+        implemented_by:
+          - frontend/src/stores/__tests__/walletStore-scoped-dashboard.test.ts
+          - frontend/src/lib/arkade/__tests__/arkade-persistence-store-sync.test.ts
       - id: LIFE-SCOPE-08
         description: Lightning and Bark dashboard rows live under those rails' scope keys. Writers take an operation scope and write that key. Dashboard components subscribe to the active Lightning or Bark scope, then read that key
+        implemented_by:
+          - frontend/src/lib/wallet/lifecycle/__tests__/bark-sync-lifecycle-orchestrator.test.ts
+          - frontend/src/hooks/__tests__/useLightningMutations.persist-scope.test.ts
       - id: LIFE-SCOPE-09
         description: Persistence uses the operation scope only. A save that finishes after the active scope has changed writes the wallet and account the work started with, or skips. It does not adopt the new active wallet
+        implemented_by:
+          - frontend/src/lib/wallet/lifecycle/__tests__/onchain-save-lifecycle-orchestrator.test.ts
+          - frontend/src/lib/arkade/__tests__/arkade-session-scope.test.ts
+          - frontend/src/hooks/__tests__/useLightningMutations.persist-scope.test.ts
       - id: LIFE-SCOPE-10
         description: Load and sync snapshots store the scope they belong to. loaded is true only when that snapshot scope equals the active scope for the rail
+        implemented_by:
+          - frontend/src/hooks/__tests__/useLifecycleSnapshots.test.tsx
+          - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
       - id: LIFE-SCOPE-11
         description: Dashboard query keys are scope keys. Hooks subscribe to the active scope on dashboardStore and read that key. keepPreviousData and initialData do not carry another scope's rows across a transition. Query writes use the operation scope key that started the fetch
       - id: LIFE-SCOPE-12
         description: Descriptor switch keeps the same walletId and changes network or address type. The previous on-chain balance and history do not remain on the new scope
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/keyed-dashboard-writes.test.ts
+          - frontend/src/hooks/__tests__/useActiveDashboardValues.test.tsx
     wallet_switch:
       - id: LIFE-WSW-01
         description: >

@@ -13,6 +13,7 @@ import {
   selectCommittedAddressType,
   useWalletStore,
 } from '@/stores/walletStore'
+import { readActiveArkadeDashboardValues } from '@/lib/wallet/session/active-dashboard-values'
 export const ARKADE_DASHBOARD_QUERY_KEY = [
   ...WALLET_DB_QUERY_KEY_ROOT,
   'arkade',
@@ -59,7 +60,6 @@ function activeArkadeDashboardContext():
 export async function resolveArkadeOperatorSyncMetadata(): Promise<
   ArkadeOperatorSyncMetadataResult
 > {
-  const walletState = useWalletStore.getState()
   const syncPhase = getArkadeSyncLifecycleSnapshot().syncPhase
   const savePhase = getArkadeSaveLifecycleSnapshot().savePhase
   const operatorWorkInProgress = syncPhase === 'syncing' || savePhase === 'saving'
@@ -78,7 +78,7 @@ export async function resolveArkadeOperatorSyncMetadata(): Promise<
 
   const isStaleArkade =
     !operatorWorkInProgress &&
-    walletState.lastOperatorSyncTime == null &&
+    readActiveArkadeDashboardValues().lastOperatorSyncTime == null &&
     lastSuccessfulOperatorSyncAt != null
 
   return {

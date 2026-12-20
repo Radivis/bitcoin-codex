@@ -50,6 +50,7 @@ vi.mock('@/stores/walletStore', () => ({
       setActiveArkadeAccountId: vi.fn(),
       setLastOperatorSyncTime: vi.fn(),
       setArkadeSignerMigrationHint: vi.fn(),
+      writeArkadeDashboard: vi.fn(),
     }),
   },
 }))
@@ -204,6 +205,7 @@ describe('rail-lifecycle-error-handling', () => {
     expect(getArkadeLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'load-error',
       networkMode: 'mutinynet',
+      railScope: null,
       errorMessage: 'first load failed',
     })
     expect(workerMocks.openSession).toHaveBeenCalledTimes(1)
