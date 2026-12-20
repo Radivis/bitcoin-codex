@@ -41,6 +41,7 @@ import {
 } from '@/stores/dashboardStore'
 import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
 import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
+import { arkadeRailScopesEqual } from '@/lib/wallet/lifecycle/arkade-rail-types'
 
 export function ArkadeDashboardBalance() {
   const networkMode = useWalletStore(selectCommittedNetworkMode)
@@ -58,6 +59,13 @@ export function ArkadeDashboardBalance() {
   const arkadeLoadSnapshot = useArkadeLoadLifecycleSnapshot()
   const arkadeSyncSnapshot = useArkadeSyncLifecycleSnapshot()
   const arkadeManualSync = useArkadeManualSyncMutation()
+  const activeArkadeScope = useDashboardStore((state) => state.activeDashboardScopes.arkade)
+  const arkadeLoadedForActiveScope =
+    arkadeLoadSnapshot.loadPhase === 'loaded' &&
+    arkadeRailScopesEqual(arkadeLoadSnapshot.railScope, activeArkadeScope)
+  const arkadeRailConfigured =
+    arkadeRail.loadPhase !== 'not-configured' &&
+    (arkadeLoadSnapshot.loadPhase !== 'loaded' || arkadeLoadedForActiveScope)
 
   const balance = storeBalance ?? balanceQuery.data
   const isLoading = balanceQuery.isLoading && balance == null
@@ -93,11 +101,11 @@ export function ArkadeDashboardBalance() {
             lastSyncedAt={lastSuccessfulOperatorSyncAt ?? null}
             onSync={() => arkadeManualSync.mutate()}
             isSyncPending={arkadeManualSync.isPending}
-            railConfigured={arkadeRail.loadPhase !== 'not-configured'}
+            railConfigured={arkadeRailConfigured}
             syncErrorMessage={arkadeSyncSnapshot.errorMessage}
-            syncErrorDetailInBanner={arkadeLoadSnapshot.loadPhase === 'loaded'}
+            syncErrorDetailInBanner={arkadeLoadedForActiveScope}
             syncWarningMessages={arkadeSyncSnapshot.warningMessages}
-            syncWarningDetailInBanner={arkadeLoadSnapshot.loadPhase === 'loaded'}
+            syncWarningDetailInBanner={arkadeLoadedForActiveScope}
           />
         </div>
       </DesignCardHeader>
@@ -113,13 +121,13 @@ export function ArkadeDashboardBalance() {
         <ArkadeSignerMigrationBanner />
         <ArkadePendingRecoveryDueToExpiredSignerBanner />
         <ArkadeRecoverableVtxoBanner />
-        {arkadeLoadSnapshot.loadPhase === 'load-error' ? (
+        {arkadeRail.loadPhase === 'load-error' ? (
           <ArkadeSessionLoadError
             embedded
             errorMessage={arkadeLoadSnapshot.errorMessage}
             networkMode={arkadeLoadSnapshot.networkMode}
           />
-        ) : arkadeLoadSnapshot.loadPhase === 'loading' && balance == null ? (
+        ) : arkadeRail.loadPhase === 'loading' && balance == null ? (
           <ArkadeSessionLoading embedded />
         ) : isLoading ? (
           <DesignCardDescription className="flex items-center gap-2">
@@ -135,7 +143,7 @@ export function ArkadeDashboardBalance() {
             <RailSyncWarningBanner
               rail="arkade"
               syncPhase={arkadeSyncSnapshot.syncPhase}
-              loadPhase={arkadeLoadSnapshot.loadPhase}
+              loadPhase={arkadeRail.loadPhase}
               warningMessages={arkadeSyncSnapshot.warningMessages}
               onRetry={() => arkadeManualSync.mutate()}
               isRetrying={
@@ -145,7 +153,7 @@ export function ArkadeDashboardBalance() {
             <RailSyncErrorBanner
               rail="arkade"
               syncPhase={arkadeSyncSnapshot.syncPhase}
-              loadPhase={arkadeLoadSnapshot.loadPhase}
+              loadPhase={arkadeRail.loadPhase}
               errorMessage={arkadeSyncSnapshot.errorMessage}
               onRetry={() => arkadeManualSync.mutate()}
               isRetrying={
@@ -188,7 +196,7 @@ export function ArkadeDashboardBalance() {
             ) : null}
           </>
         ) : null}
-        {arkadeLoadSnapshot.loadPhase === 'loaded' ? <ArkadeVtxoExpiryIndicator /> : null}
+        {arkadeLoadedForActiveScope ? <ArkadeVtxoExpiryIndicator /> : null}
         <ArkadeDashboardEntryActions />
           </>
         )}

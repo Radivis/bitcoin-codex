@@ -3,6 +3,7 @@ import {
   createStableSnapshotGetter,
   shallowRecordEqual,
 } from '@/hooks/lifecycle-snapshot-subscription'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import type {
   LoadLifecyclePhase,
   SaveLifecyclePhase,
@@ -83,10 +84,23 @@ export function createRailLifecycleSnapshotHooks<
     )
   }
 
+  function subscribeActiveDashboardScopes(onStoreChange: () => void): () => void {
+    return useDashboardStore.subscribe(onStoreChange)
+  }
+
+  function getActiveDashboardScopes() {
+    return useDashboardStore.getState().activeDashboardScopes
+  }
+
   function useRailSnapshot(): TRail {
     useLoadLifecycleSnapshot()
     useSyncLifecycleSnapshot()
     useSaveLifecycleSnapshot()
+    useSyncExternalStore(
+      subscribeActiveDashboardScopes,
+      getActiveDashboardScopes,
+      getActiveDashboardScopes,
+    )
     return bindings.getRailSnapshot()
   }
 

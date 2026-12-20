@@ -26,7 +26,7 @@ import {
 } from '@/lib/wallet/descriptor-wallet-manager'
 import { invalidateLightningDashboardQueries } from '@/lib/lightning/lightning-dashboard-sync'
 import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'
-import { writeCommittedOnchainDashboard } from '@/lib/wallet/session/active-dashboard-values'
+import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { getOnchainWasmDescriptorScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain-rail-types'
@@ -513,40 +513,41 @@ export async function runFullScanDashboardWalletSync(options: {
  * orchestrated full scan + save for the active wallet.
  */
 export async function runInitialEsploraSync(): Promise<void> {
-  const { networkMode, activeWalletId, addressType, accountId } =
-    useWalletStore.getState()
+  const operationScope = committedOnchainOperationScope()
 
-  if (activeWalletId == null) {
-    writeCommittedOnchainDashboard({ initialSyncErrorMessage: null })
+  if (operationScope == null) {
     return
   }
 
-  const customUrl = await loadCustomEsploraUrl(networkMode)
-  const esploraUrl = getEsploraUrl(networkMode, customUrl)
+  const customUrl = await loadCustomEsploraUrl(operationScope.networkMode)
+  const esploraUrl = getEsploraUrl(operationScope.networkMode, customUrl)
 
   if (!esploraUrl) {
     const { getBalance, getTransactionList } = useCryptoStore.getState()
     const balance = await getBalance()
     const transactionList = await getTransactionList()
-    useWalletStore.getState().writeOnchainDashboard(
-      { walletId: activeWalletId, networkMode, addressType, accountId },
-      { balance, transactions: transactionList, initialSyncErrorMessage: null },
-    )
+    useWalletStore.getState().writeOnchainDashboard(operationScope, {
+      balance,
+      transactions: transactionList,
+      initialSyncErrorMessage: null,
+    })
     return
   }
 
   await orchestrateOnchainSyncThenSaveFromWalletUtils({
-    walletId: activeWalletId,
-    networkMode,
-    addressType,
-    accountId,
+    walletId: operationScope.walletId,
+    networkMode: operationScope.networkMode,
+    addressType: operationScope.addressType,
+    accountId: operationScope.accountId,
     syncKind: 'setupInitial',
     useFullScan: true,
     markFullScanDone: true,
     awaitCompletion: true,
     throwOnError: true,
   })
-  writeCommittedOnchainDashboard({ initialSyncErrorMessage: null })
+  useWalletStore.getState().writeOnchainDashboard(operationScope, {
+    initialSyncErrorMessage: null,
+  })
 }
 
 /**
@@ -554,14 +555,21 @@ export async function runInitialEsploraSync(): Promise<void> {
  * {@link runInitialEsploraSync}, shows toasts, and records the error again on failure.
  */
 export async function retryInitialEsploraSyncWithWalletStatus(): Promise<void> {
+  const operationScope = committedOnchainOperationScope()
   try {
-    writeCommittedOnchainDashboard({ initialSyncErrorMessage: null })
+    if (operationScope != null) {
+      useWalletStore.getState().writeOnchainDashboard(operationScope, {
+        initialSyncErrorMessage: null,
+      })
+    }
     await runInitialEsploraSync()
     toast.success('Initial sync complete')
   } catch (err) {
-    writeCommittedOnchainDashboard({
-      initialSyncErrorMessage: userFacingLifecycleErrorMessage(err, 'Initial sync failed'),
-    })
+    if (operationScope != null) {
+      useWalletStore.getState().writeOnchainDashboard(operationScope, {
+        initialSyncErrorMessage: userFacingLifecycleErrorMessage(err, 'Initial sync failed'),
+      })
+    }
     showInitialSyncFailureToast(err, () => {
       void retryInitialEsploraSyncWithWalletStatus()
     })

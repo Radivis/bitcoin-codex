@@ -96,6 +96,17 @@ export function revertOptimisticExitBalanceDeduction(
  * Prefer WASM balance after operator sync; patch only the exit-in-progress field if WASM lags.
  * Unilateral and collaborative both reduce spendable totals while the coins are still in gross.
  */
+export function writeReconciledExitBalance(
+  queryClient: QueryClient,
+  context: ExitBalanceOptimisticContext,
+  reconciled: ArkadeBalanceInfo,
+): void {
+  queryClient.setQueryData(context.balanceKey, reconciled)
+  useWalletStore.getState().writeArkadeDashboard(context.operationScope, {
+    balance: reconciled,
+  })
+}
+
 export function reconcileBalanceAfterExitOperation(
   fetched: ArkadeBalanceInfo,
   context: ExitBalanceOptimisticContext,

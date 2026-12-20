@@ -61,7 +61,7 @@ export function LightningDashboardBalance() {
             {model.showLightningLoadError ? (
               <RailLoadErrorBanner
                 rail="lightning"
-                loadPhase={model.lightningLoadSnapshot.loadPhase}
+                loadPhase={model.lightningRail.loadPhase}
                 errorMessage={model.lightningLoadSnapshot.errorMessage}
                 onRetry={() => {
                   void orchestrateLightningRetryLoad()
@@ -145,7 +145,7 @@ export function LightningDashboardBalance() {
                 <RailSyncErrorBanner
                   rail="lightning"
                   syncPhase={model.lightningSyncSnapshot.syncPhase}
-                  loadPhase={model.lightningLoadSnapshot.loadPhase}
+                  loadPhase={model.lightningRail.loadPhase}
                   errorMessage={model.lightningSyncSnapshot.errorMessage}
                   onRetry={() => model.lightningManualSync.mutate()}
                   isRetrying={isSyncing}
@@ -159,7 +159,7 @@ export function LightningDashboardBalance() {
                   isSyncPending={model.lightningManualSync.isPending}
                   railConfigured={model.lightningRail.loadPhase !== 'not-configured'}
                   syncErrorMessage={model.lightningSyncSnapshot.errorMessage}
-                  syncErrorDetailInBanner={model.lightningLoadSnapshot.loadPhase === 'loaded'}
+                  syncErrorDetailInBanner={model.lightningRail.loadPhase === 'loaded'}
                 />
               </>
             )}

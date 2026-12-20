@@ -4,6 +4,19 @@ import { AddressType } from '@/lib/wallet/wallet-domain-types'
 const getBalance = vi.fn()
 const getTransactionList = vi.fn()
 const writeOnchainDashboard = vi.fn()
+const wasmDescriptorScope = {
+  current: {
+    walletId: 1,
+    networkMode: 'signet' as const,
+    addressType: AddressType.Taproot,
+    accountId: 0,
+  } as {
+    walletId: number
+    networkMode: 'signet'
+    addressType: typeof AddressType.Taproot
+    accountId: number
+  } | null,
+}
 
 vi.mock('@/stores/cryptoStore', () => ({
   useCryptoStore: {
@@ -22,6 +35,10 @@ vi.mock('@/stores/walletStore', () => ({
   },
 }))
 
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
+  getOnchainWasmDescriptorScope: () => wasmDescriptorScope.current,
+}))
+
 import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'
 
 const operationScope = {
@@ -34,6 +51,12 @@ const operationScope = {
 describe('refreshWalletStoreFromLoadedBdk', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
     getBalance.mockResolvedValue({
       confirmedSats: 100,
       trustedPendingSats: 0,
@@ -75,5 +98,18 @@ describe('refreshWalletStoreFromLoadedBdk', () => {
         balance: expect.objectContaining({ totalSats: 100 }),
       }),
     )
+  })
+
+  it('refreshWalletStoreFromLoadedBdk skips write when WASM descriptor scope differs', async () => {
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+
+    await refreshWalletStoreFromLoadedBdk(operationScope)
+
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
   })
 })

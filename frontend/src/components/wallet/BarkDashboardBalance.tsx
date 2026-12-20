@@ -18,6 +18,8 @@ import { DashboardAdvancedActionsLink } from '@/components/wallet/DashboardAdvan
 import { RailSyncControl } from '@/components/wallet/RailSyncControl'
 import { RailSyncErrorBanner } from '@/components/wallet/RailSyncErrorBanner'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
+import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
+import { barkRailScopesEqual } from '@/lib/wallet/lifecycle/bark-rail-types'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
 import { useBarkManualSyncMutation } from '@/hooks/useRailManualSyncMutations'
 import {
@@ -45,6 +47,16 @@ export function BarkDashboardBalance() {
   const networkMode = useWalletStore(selectCommittedNetworkMode)
   const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const loadSnapshot = useBarkLoadLifecycleSnapshot()
+  const barkRailLoaded = useIsBarkRailLoaded()
+  const activeBarkScope = useDashboardStore((state) => state.activeDashboardScopes.bark)
+  const barkSnapshotMatchesActiveScope = barkRailScopesEqual(
+    loadSnapshot.railScope,
+    activeBarkScope,
+  )
+  const barkDashboardLoadPhase =
+    loadSnapshot.loadPhase === 'not-configured' || barkSnapshotMatchesActiveScope
+      ? loadSnapshot.loadPhase
+      : 'not-configured'
   const syncSnapshot = useBarkSyncLifecycleSnapshot()
   const barkManualSync = useBarkManualSyncMutation()
   const fiatAmount = useMainnetFiatAmountProps()
@@ -64,7 +76,7 @@ export function BarkDashboardBalance() {
     isBarkDashboardBalanceVisible({
       networkMode,
       isBarkEnabled,
-      loadPhase: loadSnapshot.loadPhase,
+      loadPhase: barkDashboardLoadPhase,
     }) || barkAppliesDuringSwitch
   if (!show) return null
 
@@ -74,14 +86,14 @@ export function BarkDashboardBalance() {
   const totalSats = spendableSats == null ? null : spendableSats + lockedSats
   const isSyncing = syncSnapshot.syncPhase === 'syncing' || barkManualSync.isPending
   const showEstablishingSession =
-    loadSnapshot.loadPhase === 'loading' && spendableSats == null
+    barkDashboardLoadPhase === 'loading' && spendableSats == null
   const showSyncPlaceholder =
-    loadSnapshot.loadPhase === 'loaded' && isSyncing && spendableSats == null
+    barkRailLoaded && isSyncing && spendableSats == null
 
   return (
     <DesignCard
       data-testid="dashboard-bark-balance-card"
-      data-rail-bark-load={loadSnapshot.loadPhase}
+      data-rail-bark-load={barkDashboardLoadPhase}
       data-rail-bark-sync={syncSnapshot.syncPhase}
     >
       <DesignCardHeader>
@@ -97,9 +109,9 @@ export function BarkDashboardBalance() {
             lastSyncedAt={syncSnapshot.lastSuccessfulSyncAt}
             onSync={() => barkManualSync.mutate()}
             isSyncPending={barkManualSync.isPending}
-            railConfigured={loadSnapshot.loadPhase === 'loaded'}
+            railConfigured={barkRailLoaded}
             syncErrorMessage={syncSnapshot.errorMessage}
-            syncErrorDetailInBanner={loadSnapshot.loadPhase === 'loaded'}
+            syncErrorDetailInBanner={barkRailLoaded}
           />
         </div>
       </DesignCardHeader>
@@ -112,7 +124,7 @@ export function BarkDashboardBalance() {
         ) : (
           <>
         <BarkNextRefreshHint />
-        {loadSnapshot.loadPhase === 'load-error' ? (
+        {barkDashboardLoadPhase === 'load-error' ? (
           <BarkSessionLoadError embedded errorMessage={loadSnapshot.errorMessage} />
         ) : null}
         {showEstablishingSession ? <BarkSessionLoading embedded /> : null}
@@ -125,7 +137,7 @@ export function BarkDashboardBalance() {
         <RailSyncErrorBanner
           rail="bark"
           syncPhase={syncSnapshot.syncPhase}
-          loadPhase={loadSnapshot.loadPhase}
+          loadPhase={barkDashboardLoadPhase}
           errorMessage={syncSnapshot.errorMessage}
           onRetry={() => barkManualSync.mutate()}
           isRetrying={isSyncing}

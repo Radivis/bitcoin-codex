@@ -218,10 +218,10 @@ function BalanceDesignCard({
                 {walletOnChainSectionLabel(networkMode)}
               </p>
             )}
-            {onchainLoadSnapshot.loadPhase === 'load-error' ? (
+            {onchainRail.loadPhase === 'load-error' ? (
               <RailLoadErrorBanner
                 rail="onchain"
-                loadPhase={onchainLoadSnapshot.loadPhase}
+                loadPhase={onchainRail.loadPhase}
                 errorMessage={onchainLoadSnapshot.errorMessage}
                 onRetry={() => {
                   void orchestrateOnchainRetryLoad()
@@ -322,7 +322,7 @@ function BalanceDesignCard({
                 <RailSyncErrorBanner
                   rail="onchain"
                   syncPhase={onchainRail.syncPhase}
-                  loadPhase={onchainLoadSnapshot.loadPhase}
+                  loadPhase={onchainRail.loadPhase}
                   errorMessage={onchainSyncSnapshot.errorMessage}
                   onRetry={() => onchainIncrementalSync.mutate()}
                   isRetrying={
@@ -338,7 +338,7 @@ function BalanceDesignCard({
                   isSyncPending={onchainIncrementalSync.isPending}
                   railConfigured={onchainRail.loadPhase !== 'not-configured'}
                   syncErrorMessage={onchainSyncSnapshot.errorMessage}
-                  syncErrorDetailInBanner={onchainLoadSnapshot.loadPhase === 'loaded'}
+                  syncErrorDetailInBanner={onchainRail.loadPhase === 'loaded'}
                   secondaryAction={
                   FULL_RESCAN_NETWORKS.includes(networkMode) ? (
                     <InfomodeWrapper

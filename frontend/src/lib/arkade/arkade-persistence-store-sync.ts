@@ -72,10 +72,29 @@ function writeArkadeDashboardState(
   })
 }
 
+async function openSessionMatchesOperationScope(
+  operationScope: ArkadeRailScope,
+): Promise<boolean> {
+  if (!isArkadeSupportedNetworkMode(operationScope.networkMode)) {
+    return false
+  }
+  return getArkadeWorker().hasOpenSession({
+    walletId: operationScope.walletId,
+    networkMode: operationScope.networkMode,
+    arkadeAccountId: operationScope.arkadeAccountId,
+  })
+}
+
 export async function publishArkadeDashboardFromOpenSession(
   operationScope: ArkadeRailScope,
 ): Promise<void> {
+  if (!(await openSessionMatchesOperationScope(operationScope))) {
+    return
+  }
   const dashboard = await getArkadeWorker().getPersistedDashboard()
+  if (!(await openSessionMatchesOperationScope(operationScope))) {
+    return
+  }
   writeArkadeDashboardState(operationScope, {
     balance: dashboard.balance,
     payments: dashboard.payments,
@@ -86,11 +105,17 @@ export async function publishArkadeDashboardFromOpenSession(
 export async function refreshArkadeStoreFromLoadedWasm(
   operationScope: ArkadeRailScope,
 ): Promise<void> {
+  if (!(await openSessionMatchesOperationScope(operationScope))) {
+    return
+  }
   const worker = getArkadeWorker()
   const [dashboard, receiveAddress] = await Promise.all([
     worker.getLiveDashboard(),
     worker.getAddress(),
   ])
+  if (!(await openSessionMatchesOperationScope(operationScope))) {
+    return
+  }
   writeArkadeDashboardState(operationScope, {
     balance: dashboard.balance,
     payments: dashboard.payments,

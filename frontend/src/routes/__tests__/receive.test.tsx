@@ -40,6 +40,13 @@ vi.mock('@/hooks/useOnchainDashboardQueries', () => ({
 
 let walletStoreState: Record<string, unknown> = {}
 const mockSetCurrentAddress = vi.fn()
+const mockWriteOnchainDashboard = vi.fn(
+  (_scope: unknown, patch: { currentAddress?: string | null }) => {
+    if (patch.currentAddress !== undefined) {
+      walletStoreState.currentAddress = patch.currentAddress
+    }
+  },
+)
 vi.mock('@/stores/walletStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/walletStore')>()
   const useWalletStoreMock = Object.assign(
@@ -148,14 +155,7 @@ describe('ReceivePage', () => {
       networkMode: 'testnet',
       loadedDescriptorWallet: null,
       setCurrentAddress: mockSetCurrentAddress,
-      writeOnchainDashboard: (
-        _scope: unknown,
-        patch: { currentAddress?: string | null },
-      ) => {
-        if (patch.currentAddress !== undefined) {
-          walletStoreState.currentAddress = patch.currentAddress
-        }
-      },
+      writeOnchainDashboard: mockWriteOnchainDashboard,
     }
     const onchainScope = {
       walletId: 1,
@@ -202,6 +202,54 @@ describe('ReceivePage', () => {
     await waitFor(() => {
       expect(mockGetNewAddress).toHaveBeenCalled()
     })
+  })
+
+  it('Receive writes the captured on-chain scope after getNewAddress if the active wallet changed', async () => {
+    walletStoreState.currentAddress = null
+    let resolveAddress: ((address: string) => void) | undefined
+    mockGetNewAddress.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveAddress = resolve
+        }),
+    )
+    renderWithProviders(<ReceivePage />)
+
+    await waitFor(() => {
+      expect(mockGetNewAddress).toHaveBeenCalled()
+    })
+
+    walletStoreState.activeWalletId = 2
+    walletStoreState.loadedDescriptorWallet = {
+      networkMode: 'testnet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 2,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
+    resolveAddress?.('tb1qoldwallet')
+
+    await waitFor(() => {
+      expect(mockWriteOnchainDashboard).toHaveBeenCalled()
+    })
+    expect(mockWriteOnchainDashboard).toHaveBeenCalledWith(
+      {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      { currentAddress: 'tb1qoldwallet' },
+    )
   })
 
   it('shows Mainnet demo warning modal and dismisses with OK', async () => {

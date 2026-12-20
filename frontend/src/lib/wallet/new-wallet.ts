@@ -25,7 +25,7 @@ import {
   startArkadeSessionForNewWallet,
   startBarkSessionForNewWallet,
 } from '@/lib/wallet/new-wallet-dashboard-session'
-import { writeCommittedOnchainDashboard } from '@/lib/wallet/session/active-dashboard-values'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 export type NewWalletRowInsert = {
   name: string
@@ -98,11 +98,16 @@ function activateNewWallet(walletId: number, firstAddress: string): void {
   startAutoLockTimer(() => void orchestrateLock())
 }
 
-function recordInitialSyncFailure(setupError: unknown): void {
+function recordInitialSyncFailure(
+  setupError: unknown,
+  operationScope: OnchainRailDescriptorScope,
+): void {
   const syncErrorMessage =
     sanitizeErrorMessageForUi(errorMessage(setupError) ?? String(setupError)) ||
     'Initial sync failed'
-  writeCommittedOnchainDashboard({ initialSyncErrorMessage: syncErrorMessage })
+  useWalletStore.getState().writeOnchainDashboard(operationScope, {
+    initialSyncErrorMessage: syncErrorMessage,
+  })
   showInitialSyncFailureToast(setupError, () => {
     void retryInitialEsploraSyncWithWalletStatus()
   })
@@ -111,17 +116,18 @@ function recordInitialSyncFailure(setupError: unknown): void {
 async function runInitialOnchainSetup(walletId: number): Promise<void> {
   const walletState = useWalletStore.getState()
   const { networkMode, addressType, accountId } = walletState
-  writeCommittedOnchainDashboard({ initialSyncErrorMessage: null })
+  const operationScope = { walletId, networkMode, addressType, accountId }
+  walletState.writeOnchainDashboard(operationScope, { initialSyncErrorMessage: null })
   try {
     await orchestrateOnchainSetupAfterPersist({
       walletId,
       networkMode,
       addressType,
       accountId,
-      onSyncError: recordInitialSyncFailure,
+      onSyncError: (setupError) => recordInitialSyncFailure(setupError, operationScope),
     })
   } catch (setupError: unknown) {
-    recordInitialSyncFailure(setupError)
+    recordInitialSyncFailure(setupError, operationScope)
   }
 }
 

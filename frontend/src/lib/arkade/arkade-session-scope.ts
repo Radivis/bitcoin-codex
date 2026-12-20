@@ -54,3 +54,24 @@ export function stampedPersistScopeStillMatchesOpenSession(
   }
   return arkadeOpenSessionMatchesSaveTarget(openSession, scopeAtStart)
 }
+
+export function arkadeLoadedSnapshotMatchesActiveWallet(params: {
+  loadPhase: string
+  railScope: ArkadeRailScope | null
+  walletId: number
+  networkMode: ArkadeRailScope['networkMode']
+  arkadeAccountId: string | null
+}): boolean {
+  if (
+    params.loadPhase !== 'loaded' ||
+    params.railScope == null ||
+    params.arkadeAccountId == null
+  ) {
+    return false
+  }
+  return arkadeRailScopesEqual(params.railScope, {
+    walletId: params.walletId,
+    networkMode: params.networkMode,
+    arkadeAccountId: params.arkadeAccountId,
+  })
+}

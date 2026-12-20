@@ -24,6 +24,11 @@ const arkadeLifecycleState = vi.hoisted(() => ({
   },
   load: {
     loadPhase: 'loaded' as const,
+    railScope: {
+      walletId: 1,
+      networkMode: 'mutinynet' as const,
+      arkadeAccountId: 'conn-1',
+    },
     errorMessage: null as string | null,
   },
   sync: {
@@ -206,6 +211,11 @@ describe('ArkadeDashboardBalance', () => {
     }
     arkadeLifecycleState.load = {
       loadPhase: 'loaded',
+      railScope: {
+        walletId: 1,
+        networkMode: 'mutinynet',
+        arkadeAccountId: 'conn-1',
+      },
       errorMessage: null,
     }
     arkadeLifecycleState.sync = {
@@ -223,6 +233,17 @@ describe('ArkadeDashboardBalance', () => {
     renderWithProviders(<ArkadeDashboardBalance />)
     expect(screen.getByTestId('dashboard-arkade-balance-card')).toBeInTheDocument()
     expect(screen.getByText('Arkade balance')).toBeInTheDocument()
+  })
+
+  it('Arkade dashboard rail is not configured when loaded snapshot belongs to another wallet', () => {
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: { walletId: 2, networkMode: 'mutinynet', arkadeAccountId: 'conn-2' },
+      bark: null,
+    })
+    renderWithProviders(<ArkadeDashboardBalance />)
+    expect(screen.queryByTestId('rail-sync-arkade')).not.toBeInTheDocument()
   })
 
   it('DASH-ARK-02 hides card on lab network', () => {

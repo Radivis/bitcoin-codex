@@ -27,7 +27,7 @@ import { useCryptoStore } from '@/stores/cryptoStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
 import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
-import { writeCommittedOnchainDashboard } from '@/lib/wallet/session/active-dashboard-values'
+import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { isLightningSupported } from '@/lib/lightning/lightning-utils'
 import { ReceiveModeToggle, type ReceiveMode } from '@/components/receive/ReceiveModeToggle'
@@ -107,9 +107,15 @@ export function ReceivePage() {
     }
 
     async function loadAddress() {
+      const operationScope = committedOnchainOperationScope()
       try {
         const address = await getNewAddress()
-        writeCommittedOnchainDashboard({ currentAddress: address })
+        if (operationScope == null) {
+          return
+        }
+        useWalletStore.getState().writeOnchainDashboard(operationScope, {
+          currentAddress: address,
+        })
       } catch {
         toast.error('Failed to generate address')
       }
@@ -148,14 +154,16 @@ export function ReceivePage() {
   })
 
   const revealNextAddress = useCallback(async () => {
+    const operationScope = committedOnchainOperationScope()
     try {
       const address = await getNewAddress()
-      writeCommittedOnchainDashboard({ currentAddress: address })
-
-      if (activeWalletId) {
+      if (operationScope != null) {
+        useWalletStore.getState().writeOnchainDashboard(operationScope, {
+          currentAddress: address,
+        })
         const changesetJson = await exportChangesetForPersistence()
         await updateWalletChangeset({
-          walletId: activeWalletId,
+          walletId: operationScope.walletId,
           changesetJson,
         })
       }
@@ -164,7 +172,7 @@ export function ReceivePage() {
     } catch {
       toast.error('Failed to generate new address')
     }
-  }, [getNewAddress, activeWalletId])
+  }, [getNewAddress])
 
   const handleGenerateClick = useCallback(async () => {
     try {

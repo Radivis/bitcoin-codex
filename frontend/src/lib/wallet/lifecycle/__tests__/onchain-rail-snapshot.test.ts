@@ -4,6 +4,17 @@ import { AddressType } from '@/stores/walletStore'
 const loadSnapshot = {
   loadPhase: 'loaded' as 'loaded' | 'loading' | 'not-configured' | 'load-error',
   networkMode: 'testnet' as 'testnet' | 'regtest' | 'lab' | null,
+  railScope: {
+    walletId: 1,
+    networkMode: 'testnet' as 'testnet' | 'regtest' | 'lab',
+    addressType: AddressType.Taproot,
+    accountId: 0,
+  } as {
+    walletId: number
+    networkMode: 'testnet' | 'regtest' | 'lab'
+    addressType: AddressType
+    accountId: number
+  } | null,
 }
 const syncSnapshot: {
   syncPhase: 'not-syncing' | 'syncing' | 'sync-error' | 'not-configured'
@@ -62,6 +73,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
   }
 })
 
+import { useDashboardStore } from '@/stores/dashboardStore'
 import {
   getLocalOnchainRailDescriptorScope,
   getOnchainRailSnapshot,
@@ -72,6 +84,23 @@ describe('onchain-rail-snapshot', () => {
   beforeEach(() => {
     loadSnapshot.loadPhase = 'loaded'
     loadSnapshot.networkMode = 'testnet'
+    loadSnapshot.railScope = {
+      walletId: 1,
+      networkMode: 'testnet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
     syncSnapshot.syncPhase = 'not-syncing'
     syncSnapshot.descriptorScope = {
       walletId: 1,
@@ -146,5 +175,25 @@ describe('onchain-rail-snapshot', () => {
     }
 
     expect(getOnchainRailSnapshot().syncPhase).toBe('not-syncing')
+  })
+
+  it('getOnchainRailSnapshot is not-configured when snapshot scope differs from active scope', () => {
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 2,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
+
+    expect(getOnchainRailSnapshot()).toEqual({
+      loadPhase: 'not-configured',
+      syncPhase: 'not-configured',
+      savePhase: 'not-configured',
+    })
   })
 })

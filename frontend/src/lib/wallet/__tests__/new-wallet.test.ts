@@ -294,4 +294,35 @@ describe('new wallet helpers', () => {
       expect.any(Function),
     )
   })
+
+  it('new-wallet sync failure writes the wallet that started setup after the active wallet changed', async () => {
+    const syncError = new Error('esplora down')
+    mockOrchestrateOnchainSetupAfterPersist.mockImplementation(async (params: {
+      onSyncError?: (err: unknown) => void
+    }) => {
+      walletStoreMock.activeWalletId = 99
+      params.onSyncError?.(syncError)
+    })
+    const insertWalletRow = vi.fn().mockResolvedValue(3)
+    const queryClient = new QueryClient()
+
+    await persistAndActivateNewWallet({
+      encryptedBlobs: encryptedBlobs(),
+      firstAddress: 'tb1sync',
+      markNoMnemonicBackup: false,
+      existingWalletNames: [],
+      insertWalletRow,
+      queryClient,
+    })
+
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      {
+        walletId: 3,
+        networkMode: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
+      { initialSyncErrorMessage: 'esplora down' },
+    )
+  })
 })

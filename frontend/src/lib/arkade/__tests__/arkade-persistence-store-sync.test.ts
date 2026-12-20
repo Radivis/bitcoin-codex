@@ -15,6 +15,14 @@ const getLiveDashboardMock = vi.hoisted(() =>
   }),
 )
 const getAddressMock = vi.hoisted(() => vi.fn().mockResolvedValue('tark1qreceive'))
+const getPersistedDashboardMock = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    balance: { confirmedSats: 47_000, totalSats: 47_000 },
+    payments: [],
+    receiveAddress: 'tark1qreceive',
+  }),
+)
+const hasOpenSessionMock = vi.hoisted(() => vi.fn().mockResolvedValue(true))
 
 const setQueryDataMock = vi.hoisted(() => vi.fn())
 const invalidateQueriesMock = vi.hoisted(() => vi.fn())
@@ -23,6 +31,8 @@ vi.mock('@/workers/arkade-factory', () => ({
   getArkadeWorker: () => ({
     getLiveDashboard: getLiveDashboardMock,
     getAddress: getAddressMock,
+    getPersistedDashboard: getPersistedDashboardMock,
+    hasOpenSession: hasOpenSessionMock,
   }),
 }))
 
@@ -33,7 +43,10 @@ vi.mock('@/lib/shared/app-query-client', () => ({
   },
 }))
 
-import { refreshArkadeStoreFromLoadedWasm } from '@/lib/arkade/arkade-persistence-store-sync'
+import {
+  publishArkadeDashboardFromOpenSession,
+  refreshArkadeStoreFromLoadedWasm,
+} from '@/lib/arkade/arkade-persistence-store-sync'
 import {
   arkadeAddressQueryKey,
   arkadeBalanceQueryKey,
@@ -45,6 +58,25 @@ import { useWalletStore } from '@/stores/walletStore'
 describe('refreshArkadeStoreFromLoadedWasm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    hasOpenSessionMock.mockResolvedValue(true)
+    getLiveDashboardMock.mockResolvedValue({
+      balance: { confirmedSats: 47_000, totalSats: 47_000 },
+      payments: [
+        {
+          direction: 'incoming',
+          amountSats: 5_000,
+          timestamp: 1_700_000_100,
+          txid: 'feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface',
+          memo: null,
+        },
+      ],
+    })
+    getAddressMock.mockResolvedValue('tark1qreceive')
+    getPersistedDashboardMock.mockResolvedValue({
+      balance: { confirmedSats: 47_000, totalSats: 47_000 },
+      payments: [],
+      receiveAddress: 'tark1qreceive',
+    })
     useWalletStore.getState().resetWallet()
     useWalletStore.setState({
       activeWalletId: 1,
@@ -129,5 +161,38 @@ describe('refreshArkadeStoreFromLoadedWasm', () => {
       totalSats: 47_000,
     })
     expect(readActiveArkadeDashboardValues().balance).toBeNull()
+  })
+
+  it('refreshArkadeStoreFromLoadedWasm skips write when open session does not match', async () => {
+    hasOpenSessionMock.mockResolvedValue(false)
+    const operationScope = {
+      walletId: 1,
+      networkMode: 'mutinynet' as const,
+      arkadeAccountId: 'conn-1',
+    }
+
+    await refreshArkadeStoreFromLoadedWasm(operationScope)
+
+    const { arkadeRailScopeKey } = await import('@/lib/wallet/lifecycle/arkade-rail-types')
+    expect(
+      useWalletStore.getState().arkadeDashboardByScope[arkadeRailScopeKey(operationScope)],
+    ).toBeUndefined()
+    expect(setQueryDataMock).not.toHaveBeenCalled()
+  })
+
+  it('publishArkadeDashboardFromOpenSession skips write when open session does not match', async () => {
+    hasOpenSessionMock.mockResolvedValue(false)
+    const operationScope = {
+      walletId: 1,
+      networkMode: 'mutinynet' as const,
+      arkadeAccountId: 'conn-1',
+    }
+
+    await publishArkadeDashboardFromOpenSession(operationScope)
+
+    const { arkadeRailScopeKey } = await import('@/lib/wallet/lifecycle/arkade-rail-types')
+    expect(
+      useWalletStore.getState().arkadeDashboardByScope[arkadeRailScopeKey(operationScope)],
+    ).toBeUndefined()
   })
 })

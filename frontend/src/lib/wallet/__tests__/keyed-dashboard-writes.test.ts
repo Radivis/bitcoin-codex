@@ -26,6 +26,10 @@ vi.mock('@/db/storage-adapter', () => ({
 
 import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'
 import { readActiveOnchainDashboardValues } from '@/lib/wallet/session/active-dashboard-values'
+import {
+  noteOnchainWasmDescriptorScope,
+  resetOnchainLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 
 const firstScope: OnchainRailDescriptorScope = {
   walletId: 1,
@@ -53,6 +57,8 @@ describe('keyed on-chain dashboard writes', () => {
     vi.clearAllMocks()
     useWalletStore.getState().resetWallet()
     useDashboardStore.getState().clearActiveDashboardScopes()
+    resetOnchainLoadLifecycleStateForTests()
+    noteOnchainWasmDescriptorScope(firstScope)
     getBalance.mockResolvedValue({
       confirmedSats: 100,
       trustedPendingSats: 0,

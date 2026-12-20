@@ -9,9 +9,18 @@ const writeOnchainDashboard = vi.fn()
 const walletState = {
   activeWalletId: 1 as number | null,
 }
+const wasmDescriptorScope = {
+  current: {
+    walletId: 1,
+    networkMode: 'signet' as 'signet' | 'lab',
+    addressType: 'taproot' as const,
+    accountId: 0,
+  },
+}
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   orchestrateOnchainLoad: (...args: unknown[]) => orchestrateOnchainLoad(...args),
+  getOnchainWasmDescriptorScope: () => wasmDescriptorScope.current,
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
@@ -64,6 +73,12 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
     getBalance.mockResolvedValue({ totalSats: 0 })
     getTransactionList.mockResolvedValue([])
     walletState.activeWalletId = 1
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'signet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
   })
 
   it('runs load then starts one setupInitial full scan without waiting for it', async () => {
@@ -100,6 +115,12 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
   })
 
   it('refreshes WASM balance/tx only when no Esplora URL (lab)', async () => {
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'lab',
+      addressType: 'taproot',
+      accountId: 0,
+    }
     await orchestrateOnchainSetupAfterPersist({
       ...setupParams,
       networkMode: 'lab',
@@ -114,6 +135,12 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
 
   it('writes lab balance under the setup operation scope', async () => {
     walletState.activeWalletId = 2
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'lab',
+      addressType: 'taproot',
+      accountId: 0,
+    }
 
     await orchestrateOnchainSetupAfterPersist({
       ...setupParams,

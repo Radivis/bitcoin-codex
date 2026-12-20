@@ -1,6 +1,8 @@
 import { getLightningLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
 import { getLightningSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
 import { getLightningSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
+import { lightningRailScopesEqual } from '@/lib/wallet/lifecycle/lightning-rail-types'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import type {
   LoadLifecyclePhase,
   SaveLifecyclePhase,
@@ -13,16 +15,26 @@ export type LightningRailSnapshot = {
   savePhase: SaveLifecyclePhase
 }
 
+const NOT_CONFIGURED_LIGHTNING_RAIL: LightningRailSnapshot = {
+  loadPhase: 'not-configured',
+  syncPhase: 'not-configured',
+  savePhase: 'not-configured',
+}
+
 export function getLightningRailSnapshot(): LightningRailSnapshot {
   const loadSnapshot = getLightningLoadLifecycleSnapshot()
   const { loadPhase } = loadSnapshot
 
   if (loadPhase === 'not-configured') {
-    return {
-      loadPhase: 'not-configured',
-      syncPhase: 'not-configured',
-      savePhase: 'not-configured',
-    }
+    return NOT_CONFIGURED_LIGHTNING_RAIL
+  }
+  if (
+    !lightningRailScopesEqual(
+      loadSnapshot.railScope,
+      useDashboardStore.getState().activeDashboardScopes.lightning,
+    )
+  ) {
+    return NOT_CONFIGURED_LIGHTNING_RAIL
   }
   if (loadPhase === 'load-error') {
     return {

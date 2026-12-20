@@ -52,7 +52,7 @@ import {
 } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import { useIsArkadeSessionReady } from '@/hooks/useArkadeLifecycleSnapshots'
 import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
-import { writeCommittedArkadeDashboard } from '@/lib/wallet/session/active-dashboard-values'
+import { committedArkadeOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import {
   openArkadeSessionForWallet,
 } from '@/lib/arkade/arkade-session-service'
@@ -97,6 +97,7 @@ import {
   applyOptimisticExitBalanceDeduction,
   reconcileBalanceAfterExitOperation,
   revertOptimisticExitBalanceDeduction,
+  writeReconciledExitBalance,
   type ExitBalanceOptimisticContext,
 } from '@/lib/arkade/arkade-exit-balance-optimistic'
 import {
@@ -109,7 +110,10 @@ import {
   isArkadeSupportedNetworkMode,
   type ArkadeSupportedNetworkMode,
 } from '@/lib/arkade/arkade-endpoints'
-import type { ArkadeWalletKey } from '@/lib/arkade/arkade-session-scope'
+import {
+  arkadeLoadedSnapshotMatchesActiveWallet,
+  type ArkadeWalletKey,
+} from '@/lib/arkade/arkade-session-scope'
 import {
   getCommittedNetworkMode,
   selectCommittedNetworkMode,
@@ -186,7 +190,16 @@ async function ensureArkadeSessionOpenForActiveWallet(): Promise<void> {
     await awaitArkadeLoadQuiescence()
     return
   }
-  if (getArkadeLoadLifecycleSnapshot().loadPhase === 'loaded') {
+  const loadSnapshot = getArkadeLoadLifecycleSnapshot()
+  if (
+    arkadeLoadedSnapshotMatchesActiveWallet({
+      loadPhase: loadSnapshot.loadPhase,
+      railScope: loadSnapshot.railScope,
+      walletId: activeWalletId,
+      networkMode,
+      arkadeAccountId: useWalletStore.getState().activeArkadeAccountId,
+    })
+  ) {
     return
   }
   if (isArkadeLoadFailedForNetwork(networkMode)) {
@@ -915,24 +928,26 @@ export function useArkadeSignerMigrationPartialResultQuery() {
 
 export function useArkadeSignerMigrationMutation() {
   const queryClient = useQueryClient()
-  const { networkMode, activeWalletId, activeArkadeAccountId } =
-    useArkadeQueryBase()
 
   return useMutation({
     mutationFn: async () => {
-      if (activeWalletId == null || activeArkadeAccountId == null) {
+      const operationScope = committedArkadeOperationScope()
+      if (
+        operationScope == null ||
+        !isArkadeSupportedNetworkMode(operationScope.networkMode)
+      ) {
         throw new Error('Arkade session is not ready')
       }
       const onRegistered = pendingBatchIntentOnRegisteredHandler(
         queryClient,
-        activeWalletId,
-        networkMode,
-        activeArkadeAccountId,
+        operationScope.walletId,
+        operationScope.networkMode,
+        operationScope.arkadeAccountId,
       )
       const migrationResult = await orchestrateArkadeSyncThenSave({
-        walletId: activeWalletId,
-        networkMode,
-        arkadeAccountId: activeArkadeAccountId,
+        walletId: operationScope.walletId,
+        networkMode: operationScope.networkMode,
+        arkadeAccountId: operationScope.arkadeAccountId,
         syncKind: 'signerMigration',
         awaitCompletion: true,
         throwOnError: true,
@@ -941,27 +956,32 @@ export function useArkadeSignerMigrationMutation() {
       if (migrationResult == null) {
         throw new Error('Signer migration did not return a result')
       }
-      return migrationResult
+      return {
+        migrationResult,
+        operationScope: {
+          walletId: operationScope.walletId,
+          networkMode: operationScope.networkMode,
+          arkadeAccountId: operationScope.arkadeAccountId,
+        },
+      }
     },
-    onSuccess: async (migrationResult) => {
+    onSuccess: async ({ migrationResult, operationScope }) => {
       if (migrationResult.settleTxids.length > 0) {
         settleInFlightRegisteredIntents()
         toast.success(pendingBatchIntentSucceededMessage('migrate'))
       } else {
         abandonInFlightRegisteredIntents()
       }
-      if (
-        activeWalletId == null ||
-        activeArkadeAccountId == null ||
-        !isArkadeSupportedNetworkMode(networkMode)
-      ) {
-        return
-      }
 
       const migrationHint = readActiveArkadeDashboardValues().signerMigrationHint
       const partialResultQueryKey =
         migrationHint != null
-          ? arkadeSignerMigrationPartialResultQueryKey({ walletId: activeWalletId, networkMode, arkadeAccountId: activeArkadeAccountId }, 
+          ? arkadeSignerMigrationPartialResultQueryKey(
+              {
+                walletId: operationScope.walletId,
+                networkMode: operationScope.networkMode,
+                arkadeAccountId: operationScope.arkadeAccountId,
+              },
               migrationHint.previousSignerPkHex,
             )
           : null
@@ -970,16 +990,18 @@ export function useArkadeSignerMigrationMutation() {
         if (partialResultQueryKey != null) {
           queryClient.removeQueries({ queryKey: partialResultQueryKey })
         }
-        writeCommittedArkadeDashboard({ signerMigrationHint: null })
+        useWalletStore.getState().writeArkadeDashboard(operationScope, {
+          signerMigrationHint: null,
+        })
       } else if (partialResultQueryKey != null) {
         queryClient.setQueryData(partialResultQueryKey, migrationResult)
       }
 
       await invalidateArkadeWalletDataQueries(
         queryClient,
-        activeWalletId,
-        networkMode,
-        activeArkadeAccountId,
+        operationScope.walletId,
+        operationScope.networkMode,
+        operationScope.arkadeAccountId,
       )
     },
   })
@@ -1338,8 +1360,7 @@ async function reconcileExitBalanceAfterMutation(
   }
   const fetched = await getArkadeWorker().getBalance()
   const reconciled = reconcileBalanceAfterExitOperation(fetched, context)
-  queryClient.setQueryData(context.balanceKey, reconciled)
-  writeCommittedArkadeDashboard({ balance: reconciled })
+  writeReconciledExitBalance(queryClient, context, reconciled)
 }
 
 export function useArkadeCompleteUnilateralExitMutation() {

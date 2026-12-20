@@ -118,6 +118,7 @@ import {
   detachInFlightOnchainSyncForWalletReplacement,
 } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import { getOnchainRailSnapshot } from '@/lib/wallet/lifecycle/onchain-rail-snapshot'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 const loadParams = {
   walletId: 1,
@@ -569,6 +570,17 @@ describe('onchain-load-lifecycle-orchestrator', () => {
       ...loadParams,
       networkMode: 'lab',
       clearLastSyncTime: false,
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 1,
+        networkMode: 'lab',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
     })
 
     expect(getOnchainRailSnapshot()).toEqual({
