@@ -5,7 +5,7 @@ import {
   sortArkadeVtxoOutpoints,
   type ArkadeVtxoOutpoint,
 } from '@/workers/arkade-api'
-import { arkadeWalletScopeKey, type ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import { arkadeRailScopeKey, type ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import type { PersistedUnilateralExitJob } from '@/lib/wallet/lifecycle/unilateral-exit-lifecycle-types'
 import { scheduleUnilateralExitJobSdkWrite } from '@/lib/wallet/lifecycle/unilateral-exit-frontend-sdk-persistence'
 
@@ -48,20 +48,20 @@ interface UnilateralExitLifecyclePersistenceState {
     networkMode: NetworkMode,
     arkadeAccountId: string,
   ) => PersistedUnilateralExitJob
-  isHydrated: (scope: ArkadeWalletScope) => boolean
-  markHydrated: (scope: ArkadeWalletScope) => void
-  hydrateJob: (scope: ArkadeWalletScope, job: PersistedUnilateralExitJob) => void
+  isHydrated: (scope: ArkadeRailScope) => boolean
+  markHydrated: (scope: ArkadeRailScope) => void
+  hydrateJob: (scope: ArkadeRailScope, job: PersistedUnilateralExitJob) => void
   setActiveJob: (
-    scope: ArkadeWalletScope,
+    scope: ArkadeRailScope,
     selectedLeafOutpoints: ArkadeVtxoOutpoint[],
   ) => void
   ensureActiveJob: (
-    scope: ArkadeWalletScope,
+    scope: ArkadeRailScope,
     selectedLeafOutpoints: ArkadeVtxoOutpoint[],
   ) => void
-  updateRelayWait: (scope: ArkadeWalletScope, sinceUnix: number | null) => void
-  clearJob: (scope: ArkadeWalletScope) => void
-  clearScope: (scope: ArkadeWalletScope) => void
+  updateRelayWait: (scope: ArkadeRailScope, sinceUnix: number | null) => void
+  clearJob: (scope: ArkadeRailScope) => void
+  clearScope: (scope: ArkadeRailScope) => void
 }
 
 function updateJob(
@@ -112,24 +112,24 @@ export const useUnilateralExitLifecyclePersistenceStore =
     hydratedByKey: {},
 
     getJob: (walletId, networkMode, arkadeAccountId) => {
-      const key = arkadeWalletScopeKey({ walletId, networkMode, arkadeAccountId })
+      const key = arkadeRailScopeKey({ walletId, networkMode, arkadeAccountId })
       return get().jobsByKey[key] ?? defaultPersistedJob()
     },
 
     isHydrated: (scope) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       return get().hydratedByKey[key] === true
     },
 
     markHydrated: (scope) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       set((state) => ({
         hydratedByKey: { ...state.hydratedByKey, [key]: true },
       }))
     },
 
     hydrateJob: (scope, job) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       set((state) => ({
         jobsByKey: { ...state.jobsByKey, [key]: job },
         hydratedByKey: { ...state.hydratedByKey, [key]: true },
@@ -137,13 +137,13 @@ export const useUnilateralExitLifecyclePersistenceStore =
     },
 
     setActiveJob: (scope, selectedLeafOutpoints) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       const sorted = sortArkadeVtxoOutpoints(selectedLeafOutpoints)
       set((state) => updateJob(state, key, () => newActivePersistedJob(sorted)))
     },
 
     ensureActiveJob: (scope, selectedLeafOutpoints) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       const sorted = sortArkadeVtxoOutpoints(selectedLeafOutpoints)
       set((state) => {
         const current = state.jobsByKey[key] ?? defaultPersistedJob()
@@ -155,7 +155,7 @@ export const useUnilateralExitLifecyclePersistenceStore =
     },
 
     updateRelayWait: (scope, sinceUnix) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       set((state) => {
         const current = state.jobsByKey[key] ?? emptyPersistedUnilateralExitJob
         if (current.currentStepRelayedSinceUnix === sinceUnix) {
@@ -169,12 +169,12 @@ export const useUnilateralExitLifecyclePersistenceStore =
     },
 
     clearJob: (scope) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       set((state) => updateJob(state, key, () => emptyPersistedUnilateralExitJob))
     },
 
     clearScope: (scope) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       set((state) => {
         const jobsByKey = { ...state.jobsByKey }
         const hydratedByKey = { ...state.hydratedByKey }
@@ -186,7 +186,7 @@ export const useUnilateralExitLifecyclePersistenceStore =
   }))
 
 export function getPersistedUnilateralExitJob(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
 ): PersistedUnilateralExitJob {
   return useUnilateralExitLifecyclePersistenceStore
     .getState()
@@ -194,7 +194,7 @@ export function getPersistedUnilateralExitJob(
 }
 
 export function persistActiveUnilateralExitJob(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   selectedLeafOutpoints: ArkadeVtxoOutpoint[],
 ): void {
   useUnilateralExitLifecyclePersistenceStore
@@ -204,7 +204,7 @@ export function persistActiveUnilateralExitJob(
 }
 
 export function ensurePersistedUnilateralExitJob(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   selectedLeafOutpoints: ArkadeVtxoOutpoint[],
 ): void {
   const before = getPersistedUnilateralExitJob(scope)
@@ -223,7 +223,7 @@ export function ensurePersistedUnilateralExitJob(
 }
 
 export function updatePersistedUnilateralExitRelayWait(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   sinceUnix: number | null,
 ): void {
   const current = getPersistedUnilateralExitJob(scope)
@@ -236,7 +236,7 @@ export function updatePersistedUnilateralExitRelayWait(
   scheduleUnilateralExitJobSdkWrite(scope)
 }
 
-export function clearPersistedUnilateralExitJob(scope: ArkadeWalletScope): void {
+export function clearPersistedUnilateralExitJob(scope: ArkadeRailScope): void {
   useUnilateralExitLifecyclePersistenceStore.getState().clearJob(scope)
   scheduleUnilateralExitJobSdkWrite(scope)
 }

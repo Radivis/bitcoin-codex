@@ -1,5 +1,5 @@
 import type { SendFeePresetLabel } from '@/lib/esplora/esplora-fee-estimates'
-import { arkadeWalletScopeKey, type ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import { arkadeRailScopeKey, type ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 
 export type UnilateralExitAutomationPausedReason =
   | 'feeCapExceeded'
@@ -29,7 +29,7 @@ export function defaultUnilateralExitAutomationPrefs(): UnilateralExitAutomation
 }
 
 export function unilateralExitAutomationPrefsKey(
-  scope: Pick<ArkadeWalletScope, 'walletId' | 'networkMode' | 'arkadeAccountId'>,
+  scope: Pick<ArkadeRailScope, 'walletId' | 'networkMode' | 'arkadeAccountId'>,
 ): string {
-  return arkadeWalletScopeKey(scope)
+  return arkadeRailScopeKey(scope)
 }

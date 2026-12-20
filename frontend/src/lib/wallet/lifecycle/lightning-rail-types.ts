@@ -10,3 +10,13 @@ export function lightningRailScopeKey(
 ): string {
   return `${scope.walletId}:${scope.networkMode}`
 }
+
+export function lightningRailScopesEqual(
+  left: LightningRailScope | null | undefined,
+  right: LightningRailScope | null | undefined,
+): boolean {
+  if (left == null || right == null) {
+    return false
+  }
+  return lightningRailScopeKey(left) === lightningRailScopeKey(right)
+}

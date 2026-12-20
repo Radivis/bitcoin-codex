@@ -1,11 +1,8 @@
 import type { ArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
-import type { NetworkMode } from '@/stores/walletStore'
-
-export type ArkadeWalletScope = {
-  walletId: number
-  networkMode: NetworkMode
-  arkadeAccountId: string
-}
+import {
+  arkadeRailScopesEqual,
+  type ArkadeRailScope,
+} from '@/lib/wallet/lifecycle/arkade-rail-types'
 
 /** One Arkade wallet on a network that has an operator. */
 export interface ArkadeWalletKey {
@@ -20,30 +17,14 @@ export const ARKADE_SESSION_SCOPE_MISMATCH_ERROR =
 export const ARKADE_PERSIST_SCOPE_CHANGED_ERROR =
   'Arkade persistence flush was skipped (session scope changed)'
 
-export function arkadeWalletScopeKey(
-  scope: Pick<ArkadeWalletScope, 'walletId' | 'networkMode' | 'arkadeAccountId'>,
-): string {
-  return `${scope.walletId}:${scope.networkMode}:${scope.arkadeAccountId}`
-}
-
-export function arkadeWalletScopesEqual(
-  left: ArkadeWalletScope | null | undefined,
-  right: ArkadeWalletScope | null | undefined,
-): boolean {
-  if (left == null || right == null) {
-    return false
-  }
-  return arkadeWalletScopeKey(left) === arkadeWalletScopeKey(right)
-}
-
 export function assertArkadeOpenSessionMatchesScope(
-  activeSession: ArkadeWalletScope | null,
-  requested: ArkadeWalletScope,
+  activeSession: ArkadeRailScope | null,
+  requested: ArkadeRailScope,
 ): void {
   if (activeSession == null) {
     throw new Error(ARKADE_SESSION_NOT_OPEN_ERROR)
   }
-  if (!arkadeWalletScopesEqual(activeSession, requested)) {
+  if (!arkadeRailScopesEqual(activeSession, requested)) {
     throw new Error(ARKADE_SESSION_SCOPE_MISMATCH_ERROR)
   }
 }
@@ -54,8 +35,8 @@ export function assertArkadeOpenSessionMatchesScope(
  * account into the new wallet throws "Unknown Arkade account".
  */
 export function arkadeOpenSessionMatchesSaveTarget(
-  activeSession: Pick<ArkadeWalletScope, 'walletId' | 'arkadeAccountId'> | null,
-  target: Pick<ArkadeWalletScope, 'walletId' | 'arkadeAccountId'>,
+  activeSession: Pick<ArkadeRailScope, 'walletId' | 'arkadeAccountId'> | null,
+  target: Pick<ArkadeRailScope, 'walletId' | 'arkadeAccountId'>,
 ): boolean {
   if (activeSession == null) {
     return false
@@ -71,8 +52,8 @@ export function arkadeOpenSessionMatchesSaveTarget(
  * A null stamp means the work began with no session and must not adopt a later one.
  */
 export function stampedPersistScopeStillMatchesOpenSession(
-  scopeAtStart: Pick<ArkadeWalletScope, 'walletId' | 'arkadeAccountId'> | null,
-  openSession: Pick<ArkadeWalletScope, 'walletId' | 'arkadeAccountId'> | null,
+  scopeAtStart: Pick<ArkadeRailScope, 'walletId' | 'arkadeAccountId'> | null,
+  openSession: Pick<ArkadeRailScope, 'walletId' | 'arkadeAccountId'> | null,
 ): boolean {
   if (scopeAtStart == null) {
     return false

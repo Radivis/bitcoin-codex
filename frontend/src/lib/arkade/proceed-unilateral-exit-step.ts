@@ -1,5 +1,5 @@
 import { awaitArkadeLoadQuiescence } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { persistBumperSidecarBestEffort } from '@/lib/wallet/persist-bumper-sidecar-after-sync'
 import { getArkadeWorker } from '@/workers/arkade-factory'
 import type { ArkadeVtxoOutpoint } from '@/workers/arkade-api'
@@ -16,7 +16,7 @@ export function assertArkadeSessionUnlocked(
 }
 
 export async function proceedUnilateralExitStepWithGuards(params: {
-  walletScope: ArkadeWalletScope
+  walletScope: ArkadeRailScope
   vtxoOutpoints: ArkadeVtxoOutpoint[]
   feeRateSatPerVb: number
 }) {

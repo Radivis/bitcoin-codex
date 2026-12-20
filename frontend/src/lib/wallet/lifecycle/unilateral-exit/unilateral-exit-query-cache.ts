@@ -4,12 +4,12 @@ import {
   arkadeUnilateralExitProgressQueryKey,
   arkadeUnilateralExitTopologyScopeKey,
 } from '@/lib/arkade/arkade-query-keys'
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import type { ArkadeUnilateralExitProgress, ArkadeVtxoOutpoint } from '@/workers/arkade-api'
 import { sortArkadeVtxoOutpoints } from '@/workers/arkade-api'
 
 export async function writeUnilateralExitProgressQueryCache(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   outpoints: ArkadeVtxoOutpoint[],
   progress: ArkadeUnilateralExitProgress,
 ): Promise<void> {
@@ -26,7 +26,7 @@ export async function writeUnilateralExitProgressQueryCache(
 }
 
 export async function invalidateUnilateralExitQueries(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   outpoints: ArkadeVtxoOutpoint[],
   progress?: ArkadeUnilateralExitProgress,
 ): Promise<void> {

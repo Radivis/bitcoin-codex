@@ -2,7 +2,10 @@ import { useWalletStore } from '@/stores/walletStore'
 import { getOnchainLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { getOnchainSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import { getOnchainSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
-import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import {
+  onchainRailDescriptorScopesEqual,
+  type OnchainRailDescriptorScope,
+} from '@/lib/wallet/lifecycle/onchain-rail-types'
 import type { OnchainRailSnapshot } from '@/lib/wallet/lifecycle/rail-lifecycle-types'
 
 export type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
@@ -93,14 +96,8 @@ export function getLocalOnchainRailDescriptorScope(): OnchainRailDescriptorScope
 export function localDescriptorScopeMatchesRemote(
   remoteScope: OnchainRailDescriptorScope,
 ): boolean {
-  const localScope = getLocalOnchainRailDescriptorScope()
-  if (localScope == null) {
-    return false
-  }
-  return (
-    localScope.walletId === remoteScope.walletId &&
-    localScope.networkMode === remoteScope.networkMode &&
-    localScope.addressType === remoteScope.addressType &&
-    localScope.accountId === remoteScope.accountId
+  return onchainRailDescriptorScopesEqual(
+    getLocalOnchainRailDescriptorScope(),
+    remoteScope,
   )
 }

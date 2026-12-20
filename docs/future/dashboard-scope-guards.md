@@ -7,6 +7,9 @@ Related:
 - On-chain scope: `OnchainRailDescriptorScope` in `frontend/src/lib/wallet/lifecycle/onchain-rail-types.ts`
 - Arkade scope: `ArkadeRailScope` in `frontend/src/lib/wallet/lifecycle/arkade-rail-types.ts` (same shape as `ArkadeWalletScope` in `frontend/src/lib/arkade/arkade-session-scope.ts`)
 - Lightning scope: `LightningRailScope` in `frontend/src/lib/wallet/lifecycle/lightning-rail-types.ts`
+- Bark scope: `BarkRailScope` in `frontend/src/lib/wallet/lifecycle/bark-rail-types.ts`
+- Active scopes: `dashboardStore` in `frontend/src/stores/dashboardStore.ts`
+- Publish helpers: `frontend/src/lib/wallet/session/active-dashboard-scopes.ts`
 - Closest existing compare: `localDescriptorScopeMatchesRemote` in `frontend/src/lib/wallet/lifecycle/onchain-rail-snapshot.ts`
 - Activation glue to replace: `releasePreviousWalletDashboardSession` in `frontend/src/lib/wallet/new-wallet-dashboard-session.ts`
 - Feature contract: [doc/features/wallet-lifecycle.yaml](../../doc/features/wallet-lifecycle.yaml)
@@ -59,7 +62,7 @@ Keep the three rail scopes. Do not add a fourth parallel type for Arkade.
 
 Equality is the existing key helpers (`onchainRailDescriptorScopeKey`, `arkadeRailScopeKey`, `lightningRailScopeKey`). A wallet-only compare is not enough: same wallet, different network or address type, is a different on-chain scope.
 
-The active UI scope is whatever the dashboard is allowed to show. It changes on create, import, wallet switch, descriptor switch, Arkade account change, and lock (active scope becomes none).
+The active UI scope is whatever the dashboard is allowed to show. It lives on `dashboardStore` as runtime-only state, beside the network-switch loading overlay. It changes on create, import, wallet switch, descriptor switch, Arkade account change, and lock (active scope becomes none). `publishIfActive*` reads that store. It does not keep a second copy.
 
 An operation scope is captured when load, sync, save, or a dashboard query starts. It does not get rewritten if `activeWalletId` changes later.
 
@@ -76,7 +79,7 @@ function publishIfActiveOnchainScope(
 ): boolean
 ```
 
-Same for Arkade and Lightning. It returns false and does not call `publish` when the operation scope is not the active UI scope. Callers do not throw: a mismatch is a dropped paint, not a save-error banner.
+Same for Arkade, Lightning, and Bark. It returns false and does not call `publish` when the operation scope is not the active UI scope on `dashboardStore`. Callers do not throw: a mismatch is a dropped paint, not a save-error banner.
 
 Persistence uses the operation scope only. A save whose session scope is not the operation scope returns without writing. It does not adopt the new active wallet. `arkadeOpenSessionMatchesSaveTarget` becomes “session scope equals operation scope”, including network, not a wallet-id pair checked at the call site.
 
@@ -92,7 +95,7 @@ Query keys are the scope key. `initialData` and `placeholderData: keepPreviousDa
 
 It does four things, in order:
 
-1. Set the active scope for each rail that changed. Rails that do not apply (Arkade off, Lightning with no connection) become none.
+1. Set the active scope on `dashboardStore` for each rail that changed. Rails that do not apply (Arkade off, Lightning with no connection, Bark off) become none.
 2. Clear singleton dashboard fields that are still unscoped, so the next paint cannot show the previous scope. This stays only until those fields are keyed by scope.
 3. Leave in-flight work running. Do not cancel it and do not await Esplora or the operator.
 4. Start load for the new scope the same way unlock does. The new load’s operation scope is the scope just committed.
@@ -107,7 +110,7 @@ Lock sets the active scope to none. Publishes while locked no-op. That replaces 
 
 Do this in slices. Each slice deletes the ad hoc check it replaces. Do not keep both.
 
-1. **Equality and active scope.** One module that holds the active on-chain, Arkade, and Lightning scopes and the `publishIfActive*` helpers. Point `localDescriptorScopeMatchesRemote` at it. Collapse `ArkadeWalletScope` into `ArkadeRailScope`.
+1. **Equality and active scope.** `dashboardStore` holds the active on-chain, Lightning, Arkade, and Bark scopes. One session module holds the `publishIfActive*` helpers and reads that store. Point `localDescriptorScopeMatchesRemote` at the shared equality helper. Collapse `ArkadeWalletScope` into `ArkadeRailScope`.
 2. **Publish sites.** `refreshWalletStoreFromLoadedBdk`, `syncActiveWalletAndUpdateState`, and `refreshArkadeStoreFromLoadedWasm` take a scope and publish through the helper. Delete `expectedWalletId` and `onchainSyncStillTargetsActiveWallet`.
 3. **Snapshots.** Put the scope on load snapshots (today Arkade load stores `networkMode` only). “Session ready” and `configure*ForLoadedRail` compare scopes. Delete `detach*IfDifferentWallet`, `abandonArkadeLoadIfActiveWalletChanged`, and `arkadeLoadedSessionMatchesWallet`.
 4. **Activation.** `releasePreviousWalletDashboardSession` becomes `commitActiveDashboardScope` from create, import, and wallet switch. New-wallet setup stops clearing caches by hand.

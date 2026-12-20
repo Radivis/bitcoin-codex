@@ -1,5 +1,5 @@
 import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import {
   UnilateralExitLifecyclePhase,
   persistedUnilateralExitJobExists,
@@ -15,14 +15,14 @@ export function buildArkadeWalletScope(
   walletId: number,
   networkMode: NetworkMode,
   arkadeAccountId: string,
-): ArkadeWalletScope | null {
+): ArkadeRailScope | null {
   if (!isArkadeSupportedNetworkMode(networkMode)) {
     return null
   }
   return { walletId, networkMode, arkadeAccountId }
 }
 
-export function resolveActiveArkadeWalletScope(): ArkadeWalletScope | null {
+export function resolveActiveArkadeWalletScope(): ArkadeRailScope | null {
   const walletState = useWalletStore.getState()
   if (
     walletState.activeWalletId == null ||

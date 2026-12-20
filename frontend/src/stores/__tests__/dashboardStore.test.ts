@@ -1,11 +1,80 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { AddressType } from '@/stores/walletStore'
 import {
   networkSwitchDashboardLoadingMessage,
   useDashboardStore,
 } from '@/stores/dashboardStore'
 
+const onchainScope = {
+  walletId: 1,
+  networkMode: 'signet' as const,
+  addressType: AddressType.Taproot,
+  accountId: 0,
+}
+
+const allScopes = {
+  onchain: onchainScope,
+  lightning: { walletId: 1, networkMode: 'signet' as const },
+  arkade: { walletId: 1, networkMode: 'signet' as const, arkadeAccountId: 'conn-1' },
+  bark: { walletId: 1, networkMode: 'signet' as const },
+}
+
+describe('dashboardStore active scopes', () => {
+  beforeEach(() => {
+    useDashboardStore.getState().clearActiveDashboardScopes()
+    useDashboardStore.setState({ networkSwitchLoading: null })
+  })
+
+  it('dashboardStore active scopes start as none', () => {
+    expect(useDashboardStore.getState().activeDashboardScopes).toEqual({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
+  })
+
+  it('setActiveDashboardScopes stores each rail on dashboardStore', () => {
+    useDashboardStore.getState().setActiveDashboardScopes(allScopes)
+
+    expect(useDashboardStore.getState().activeDashboardScopes).toEqual(allScopes)
+  })
+
+  it('setting active scopes does not clear network switch loading', () => {
+    const signal = new AbortController().signal
+    useDashboardStore.getState().beginNetworkSwitchLoading(signal, 'signet', true)
+    useDashboardStore.getState().setActiveDashboardScopes(allScopes)
+
+    expect(useDashboardStore.getState().networkSwitchLoading?.signal).toBe(signal)
+    expect(useDashboardStore.getState().activeDashboardScopes).toEqual(allScopes)
+  })
+
+  it('clearing network switch loading does not clear active scopes', () => {
+    const signal = new AbortController().signal
+    useDashboardStore.getState().setActiveDashboardScopes(allScopes)
+    useDashboardStore.getState().beginNetworkSwitchLoading(signal, 'signet', true)
+    useDashboardStore.getState().endNetworkSwitchLoading(signal)
+
+    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+    expect(useDashboardStore.getState().activeDashboardScopes).toEqual(allScopes)
+  })
+
+  it('clearActiveDashboardScopes sets every rail to none', () => {
+    useDashboardStore.getState().setActiveDashboardScopes(allScopes)
+    useDashboardStore.getState().clearActiveDashboardScopes()
+
+    expect(useDashboardStore.getState().activeDashboardScopes).toEqual({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
+  })
+})
+
 describe('dashboardStore network switch loading', () => {
   beforeEach(() => {
+    useDashboardStore.getState().clearActiveDashboardScopes()
     useDashboardStore.setState({ networkSwitchLoading: null })
   })
 

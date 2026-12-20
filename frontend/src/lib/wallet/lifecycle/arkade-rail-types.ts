@@ -18,6 +18,16 @@ export function arkadeRailScopeKey(
   return `${scope.walletId}:${scope.networkMode}:${scope.arkadeAccountId}`
 }
 
+export function arkadeRailScopesEqual(
+  left: ArkadeRailScope | null | undefined,
+  right: ArkadeRailScope | null | undefined,
+): boolean {
+  if (left == null || right == null) {
+    return false
+  }
+  return arkadeRailScopeKey(left) === arkadeRailScopeKey(right)
+}
+
 /** Desired Arkade scope has no account id; load resolves that later. */
 export function arkadeDesiredRailScopeKey(scope: ArkadeDesiredRailScope): string {
   return `${scope.walletId}:${scope.networkMode}`

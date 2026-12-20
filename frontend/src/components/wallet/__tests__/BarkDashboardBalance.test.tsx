@@ -133,6 +133,7 @@ function pendingOffboard(): BarkPendingAction {
 
 describe('BarkDashboardBalance', () => {
   beforeEach(() => {
+    useDashboardStore.getState().clearActiveDashboardScopes()
     useDashboardStore.setState({ networkSwitchLoading: null })
     pendingActions.current = []
     useBitcoinDisplayUnitStore.setState({ defaultBitcoinUnit: 'BTC' })

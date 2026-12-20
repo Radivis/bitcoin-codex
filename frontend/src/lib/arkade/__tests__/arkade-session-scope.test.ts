@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   ARKADE_SESSION_NOT_OPEN_ERROR,
   ARKADE_SESSION_SCOPE_MISMATCH_ERROR,
-  arkadeWalletScopesEqual,
   arkadeOpenSessionMatchesSaveTarget,
   assertArkadeOpenSessionMatchesScope,
   stampedPersistScopeStillMatchesOpenSession,
 } from '@/lib/arkade/arkade-session-scope'
+import { arkadeRailScopesEqual } from '@/lib/wallet/lifecycle/arkade-rail-types'
 
 const openSession = {
   walletId: 1,
@@ -14,24 +14,24 @@ const openSession = {
   arkadeAccountId: 'conn-1',
 }
 
-describe('arkadeWalletScopesEqual', () => {
-  it('returns false when either side is null', () => {
-    expect(arkadeWalletScopesEqual(null, openSession)).toBe(false)
-    expect(arkadeWalletScopesEqual(openSession, null)).toBe(false)
-    expect(arkadeWalletScopesEqual(null, null)).toBe(false)
+describe('arkadeRailScopesEqual', () => {
+  it('arkadeRailScopesEqual returns false when either side is null', () => {
+    expect(arkadeRailScopesEqual(null, openSession)).toBe(false)
+    expect(arkadeRailScopesEqual(openSession, null)).toBe(false)
+    expect(arkadeRailScopesEqual(null, null)).toBe(false)
   })
 
-  it('returns true for matching scopes', () => {
-    expect(arkadeWalletScopesEqual(openSession, { ...openSession })).toBe(true)
+  it('arkadeRailScopesEqual returns true for matching scopes', () => {
+    expect(arkadeRailScopesEqual(openSession, { ...openSession })).toBe(true)
   })
 
-  it('returns false when any field differs', () => {
-    expect(arkadeWalletScopesEqual(openSession, { ...openSession, walletId: 2 })).toBe(false)
+  it('arkadeRailScopesEqual returns false when any field differs', () => {
+    expect(arkadeRailScopesEqual(openSession, { ...openSession, walletId: 2 })).toBe(false)
     expect(
-      arkadeWalletScopesEqual(openSession, { ...openSession, networkMode: 'mutinynet' }),
+      arkadeRailScopesEqual(openSession, { ...openSession, networkMode: 'mutinynet' }),
     ).toBe(false)
     expect(
-      arkadeWalletScopesEqual(openSession, { ...openSession, arkadeAccountId: 'conn-2' }),
+      arkadeRailScopesEqual(openSession, { ...openSession, arkadeAccountId: 'conn-2' }),
     ).toBe(false)
   })
 })

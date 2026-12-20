@@ -12,7 +12,7 @@ import {
   hydrateUnilateralExitFrontendPersistenceFromSdk,
 } from '@/lib/wallet/lifecycle/unilateral-exit-frontend-sdk-persistence'
 import { getPersistedUnilateralExitJob } from '@/lib/wallet/lifecycle/unilateral-exit-lifecycle-persistence'
-import { arkadeWalletScopesEqual, type ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import { arkadeRailScopesEqual, type ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { useUnilateralExitControlStore } from '@/stores/unilateralExitControlStore'
 import type {
   UnilateralExitProceedStepParams,
@@ -256,20 +256,20 @@ export function resetUnilateralExitForArkadeSessionTeardown(): void {
 }
 
 function resetUnilateralExitActorIfWalletScopeChanged(
-  walletScope: ArkadeWalletScope,
+  walletScope: ArkadeRailScope,
 ): void {
   const current = getUnilateralExitActorSnapshot()
   if (unilateralExitSnapshotIsInState(current, UNILATERAL_EXIT_MACHINE_STATE.notConfigured)) {
     return
   }
-  if (arkadeWalletScopesEqual(current.context.walletScope, walletScope)) {
+  if (arkadeRailScopesEqual(current.context.walletScope, walletScope)) {
     return
   }
   resetUnilateralExitForArkadeSessionTeardown()
 }
 
 export async function configureUnilateralExitForLoadedWallet(
-  walletScope: ArkadeWalletScope,
+  walletScope: ArkadeRailScope,
 ): Promise<void> {
   resetUnilateralExitActorIfWalletScopeChanged(walletScope)
   await hydrateUnilateralExitFrontendPersistenceFromSdk(walletScope)
@@ -277,7 +277,7 @@ export async function configureUnilateralExitForLoadedWallet(
   const current = getUnilateralExitActorSnapshot()
   if (
     !unilateralExitSnapshotIsInState(current, UNILATERAL_EXIT_MACHINE_STATE.notConfigured) &&
-    arkadeWalletScopesEqual(current.context.walletScope, walletScope)
+    arkadeRailScopesEqual(current.context.walletScope, walletScope)
   ) {
     await hydrateVtxoExitChildrenFromWasm()
     return
@@ -296,11 +296,11 @@ export async function configureUnilateralExitForLoadedWallet(
 
 function actorAlreadyTrackingHydrateOutpoints(
   snapshot: UnilateralExitActorSnapshot,
-  walletScope: ArkadeWalletScope,
+  walletScope: ArkadeRailScope,
   outpoints: ArkadeVtxoOutpoint[],
 ): boolean {
   const outpointsMatch = arkadeVtxoOutpointListsEqual(snapshot.context.jobOutpoints, outpoints)
-  if (!arkadeWalletScopesEqual(snapshot.context.walletScope, walletScope) || !outpointsMatch) {
+  if (!arkadeRailScopesEqual(snapshot.context.walletScope, walletScope) || !outpointsMatch) {
     return false
   }
   if (
@@ -326,7 +326,7 @@ function actorAlreadyTrackingHydrateOutpoints(
 }
 
 async function dispatchHydrateOrStart(params: {
-  walletScope: ArkadeWalletScope
+  walletScope: ArkadeRailScope
   outpoints: ArkadeVtxoOutpoint[]
   reconcileInProgressSats: number
   reconcileInProgressOutpoints: ArkadeVtxoOutpoint[]
@@ -358,7 +358,7 @@ async function dispatchHydrateOrStart(params: {
 }
 
 export async function hydrateUnilateralExitFromPersistence(params: {
-  walletScope: ArkadeWalletScope
+  walletScope: ArkadeRailScope
   inProgressOutpoints: ArkadeVtxoOutpoint[]
   unilateralExitInProgressSats: number
 }): Promise<void> {
@@ -414,7 +414,7 @@ export async function startManualUnilateralExitAsync(
 }
 
 export function startAutomaticUnilateralExit(params: {
-  walletScope: ArkadeWalletScope
+  walletScope: ArkadeRailScope
   outpoints: ArkadeVtxoOutpoint[]
 }): UnilateralExitActorSnapshot {
   sendUnilateralExitEvent({
@@ -426,7 +426,7 @@ export function startAutomaticUnilateralExit(params: {
 }
 
 export async function startAutomaticUnilateralExitAsync(params: {
-  walletScope: ArkadeWalletScope
+  walletScope: ArkadeRailScope
   outpoints: ArkadeVtxoOutpoint[]
 }): Promise<UnilateralExitSettleOutcome> {
   startAutomaticUnilateralExit(params)
@@ -448,7 +448,7 @@ export function clearUnilateralExitJob(): void {
 }
 
 export async function abortUnilateralExitOrchestration(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   resolvedJobOutpoints?: ArkadeVtxoOutpoint[],
 ): Promise<void> {
   const snapshot = getUnilateralExitActorSnapshot()
@@ -477,7 +477,7 @@ export async function abortUnilateralExitOrchestration(
 }
 
 export function enableAutomaticUnilateralExit(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   defaultMaxFeeRateSatPerVbValue?: number,
 ): void {
   useUnilateralExitAutomationPrefsStore
@@ -486,12 +486,12 @@ export function enableAutomaticUnilateralExit(
   sendUnilateralExitEvent({ type: 'AUTOMATION_PREFS_CHANGED', automationEnabled: true })
 }
 
-export function disableAutomaticUnilateralExit(scope: ArkadeWalletScope): void {
+export function disableAutomaticUnilateralExit(scope: ArkadeRailScope): void {
   useUnilateralExitAutomationPrefsStore.getState().setEnabled(scope, false)
   sendUnilateralExitEvent({ type: 'AUTOMATION_PREFS_CHANGED', automationEnabled: false })
 }
 
-export function clearAutomaticUnilateralExitPause(scope: ArkadeWalletScope): void {
+export function clearAutomaticUnilateralExitPause(scope: ArkadeRailScope): void {
   sendUnilateralExitEvent({ type: 'RESUME' })
   if (
     useUnilateralExitAutomationPrefsStore
@@ -503,7 +503,7 @@ export function clearAutomaticUnilateralExitPause(scope: ArkadeWalletScope): voi
 }
 
 export function setAutomaticUnilateralExitFeePreset(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   feePresetLabel: SendFeePresetLabel,
 ): void {
   useUnilateralExitAutomationPrefsStore.getState().setFeePresetLabel(scope, feePresetLabel)
@@ -511,7 +511,7 @@ export function setAutomaticUnilateralExitFeePreset(
 }
 
 export function setAutomaticUnilateralExitMaxFeeRate(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   maxFeeRateSatPerVb: number,
 ): void {
   useUnilateralExitAutomationPrefsStore.getState().setMaxFeeRateSatPerVb(scope, maxFeeRateSatPerVb)

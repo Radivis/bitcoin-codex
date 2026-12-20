@@ -10,3 +10,13 @@ export function barkRailScopeKey(
 ): string {
   return `${scope.walletId}:${scope.networkMode}`
 }
+
+export function barkRailScopesEqual(
+  left: BarkRailScope | null | undefined,
+  right: BarkRailScope | null | undefined,
+): boolean {
+  if (left == null || right == null) {
+    return false
+  }
+  return barkRailScopeKey(left) === barkRailScopeKey(right)
+}

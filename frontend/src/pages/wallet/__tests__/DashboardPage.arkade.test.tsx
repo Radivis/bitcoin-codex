@@ -211,6 +211,7 @@ vi.mock('sonner', () => ({
 
 describe('DashboardPage Arkade contracts', () => {
   beforeEach(() => {
+    useDashboardStore.getState().clearActiveDashboardScopes()
     useDashboardStore.setState({ networkSwitchLoading: null })
     vi.clearAllMocks()
     walletStoreState = {

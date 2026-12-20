@@ -117,6 +117,25 @@ describe('onchain-rail-snapshot', () => {
     expect(localDescriptorScopeMatchesRemote({ ...scope!, walletId: 99 })).toBe(false)
   })
 
+  it('localDescriptorScopeMatchesRemote false when addressType differs', () => {
+    const scope = getLocalOnchainRailDescriptorScope()
+    expect(
+      localDescriptorScopeMatchesRemote({ ...scope!, addressType: AddressType.SegWit }),
+    ).toBe(false)
+  })
+
+  it('localDescriptorScopeMatchesRemote false when accountId differs', () => {
+    const scope = getLocalOnchainRailDescriptorScope()
+    expect(localDescriptorScopeMatchesRemote({ ...scope!, accountId: 1 })).toBe(false)
+  })
+
+  it('localDescriptorScopeMatchesRemote false when networkMode differs', () => {
+    const scope = getLocalOnchainRailDescriptorScope()
+    expect(
+      localDescriptorScopeMatchesRemote({ ...scope!, networkMode: 'regtest' }),
+    ).toBe(false)
+  })
+
   it('hides a sync-error that still describes the descriptor we left', () => {
     syncSnapshot.syncPhase = 'sync-error'
     walletStoreState.networkMode = 'regtest'

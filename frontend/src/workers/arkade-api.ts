@@ -2,9 +2,9 @@ import type { EncryptedBlobForDb } from '@/workers/crypto-api'
 import type { ArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
 import type { ArkadeAccountSummary } from '@/lib/arkade/arkade-payload-merge'
 import type { EncryptedWalletSecretsHost } from '@/lib/wallet/encrypted-wallet-secrets-host'
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 
-export type { ArkadeAccountSummary, ArkadeWalletScope }
+export type { ArkadeAccountSummary }
 
 export interface ArkadeOperatorSyncResult {
   keyDiscoveryWarning?: string
@@ -523,7 +523,7 @@ export interface ArkadeUnilateralExitLeafStatus {
 }
 
 export interface ArkadeProceedUnilateralExitStepParams {
-  walletScope: ArkadeWalletScope
+  walletScope: ArkadeRailScope
   vtxoOutpoints: ArkadeVtxoOutpoint[]
   feeRateSatPerVb: number
 }
@@ -752,22 +752,22 @@ export interface ArkadeService {
     params: ArkadeUnilateralExitProgressParams,
   ): Promise<ArkadeUnilateralExitJobViability>
   getUnilateralExitFrontendPersistence(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
   ): Promise<ArkadeUnilateralExitFrontendPersistence | null>
   setUnilateralExitFrontendPersistence(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
     bundle: ArkadeUnilateralExitFrontendPersistence,
   ): Promise<void>
   setUnilateralExitJob(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
     job: ArkadeUnilateralExitJobPersistence,
   ): Promise<void>
   setUnilateralExitAutomationPrefs(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
     prefs: ArkadeUnilateralExitAutomationPrefsPersistence,
   ): Promise<void>
   setUnilateralExitFailure(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
     failure: ArkadeUnilateralExitFailurePersistence | null,
   ): Promise<void>
 }

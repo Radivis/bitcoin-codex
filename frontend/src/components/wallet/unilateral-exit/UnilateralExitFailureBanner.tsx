@@ -5,7 +5,7 @@ import {
   clearPersistedUnilateralExitFailure,
   useUnilateralExitFailurePersistenceStore,
 } from '@/lib/wallet/lifecycle/unilateral-exit-failure-persistence'
-import type { ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
 import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
 
@@ -59,7 +59,7 @@ export function UnilateralExitFailureBanner() {
     return null
   }
 
-  const walletScope: ArkadeWalletScope = {
+  const walletScope: ArkadeRailScope = {
     walletId: activeWalletId!,
     networkMode,
     arkadeAccountId: activeArkadeAccountId!,

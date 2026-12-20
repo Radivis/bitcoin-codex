@@ -9,7 +9,7 @@ import {
   migratePersistedUnilateralExitJob,
   useUnilateralExitLifecyclePersistenceStore,
 } from '@/lib/wallet/lifecycle/unilateral-exit-lifecycle-persistence'
-import { arkadeWalletScopeKey, type ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import { arkadeRailScopeKey, type ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import type {
   PersistedUnilateralExitFailure,
   PersistedUnilateralExitJob,
@@ -230,9 +230,9 @@ async function rewriteOrRemoveSettingsMap(
 }
 
 export async function removeUnilateralExitSettingsScope(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
 ): Promise<void> {
-  const scopeKey = arkadeWalletScopeKey(scope)
+  const scopeKey = arkadeRailScopeKey(scope)
   await rewriteOrRemoveSettingsMap(
     UNILATERAL_EXIT_LIFECYCLE_SETTINGS_KEY,
     JOBS_BY_KEY,
@@ -246,12 +246,12 @@ export async function removeUnilateralExitSettingsScope(
   await rewriteOrRemoveSettingsMap(UNILATERAL_EXIT_FAILURE_SETTINGS_KEY, FAILURES_BY_KEY, scopeKey)
 }
 
-async function readSettingsOverlay(scope: ArkadeWalletScope): Promise<{
+async function readSettingsOverlay(scope: ArkadeRailScope): Promise<{
   settingsJob?: Parameters<typeof migratePersistedUnilateralExitJob>[0]
   settingsPrefs?: Partial<UnilateralExitAutomationPrefs>
   settingsFailure?: PersistedUnilateralExitFailure | null
 }> {
-  const scopeKey = arkadeWalletScopeKey(scope)
+  const scopeKey = arkadeRailScopeKey(scope)
   const [jobRaw, prefsRaw, failureRaw] = await Promise.all([
     sqliteStorage.getItem(UNILATERAL_EXIT_LIFECYCLE_SETTINGS_KEY),
     sqliteStorage.getItem(UNILATERAL_EXIT_AUTOMATION_PREFS_SETTINGS_KEY),
@@ -276,7 +276,7 @@ async function readSettingsOverlay(scope: ArkadeWalletScope): Promise<{
 }
 
 function applyFrontendBundleToMemory(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   bundle: ArkadeUnilateralExitFrontendPersistence,
 ): void {
   useUnilateralExitLifecyclePersistenceStore
@@ -291,28 +291,28 @@ function applyFrontendBundleToMemory(
 }
 
 export function clearUnilateralExitFrontendMemoryForScope(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
 ): void {
   useUnilateralExitLifecyclePersistenceStore.getState().clearScope(scope)
   useUnilateralExitAutomationPrefsStore.getState().clearScope(scope)
   useUnilateralExitFailurePersistenceStore.getState().clearScope(scope)
 }
 
-async function writeJobToSdk(scope: ArkadeWalletScope): Promise<void> {
+async function writeJobToSdk(scope: ArkadeRailScope): Promise<void> {
   const job = useUnilateralExitLifecyclePersistenceStore
     .getState()
     .getJob(scope.walletId, scope.networkMode, scope.arkadeAccountId)
   await getArkadeWorker().setUnilateralExitJob(scope, jobToSdkPersistence(job))
 }
 
-async function writePrefsToSdk(scope: ArkadeWalletScope): Promise<void> {
+async function writePrefsToSdk(scope: ArkadeRailScope): Promise<void> {
   const prefs = useUnilateralExitAutomationPrefsStore
     .getState()
     .getPrefs(scope.walletId, scope.networkMode, scope.arkadeAccountId)
   await getArkadeWorker().setUnilateralExitAutomationPrefs(scope, prefsToSdkPersistence(prefs))
 }
 
-async function writeFailureToSdk(scope: ArkadeWalletScope): Promise<void> {
+async function writeFailureToSdk(scope: ArkadeRailScope): Promise<void> {
   const failure = useUnilateralExitFailurePersistenceStore
     .getState()
     .getFailure(scope.walletId, scope.networkMode, scope.arkadeAccountId)
@@ -327,8 +327,8 @@ function scheduleSdkWrite(run: () => Promise<void>): void {
 
 const jobSdkWriteByScope = new Map<string, Promise<void>>()
 
-export function scheduleUnilateralExitJobSdkWrite(scope: ArkadeWalletScope): void {
-  const key = arkadeWalletScopeKey(scope)
+export function scheduleUnilateralExitJobSdkWrite(scope: ArkadeRailScope): void {
+  const key = arkadeRailScopeKey(scope)
   const previous = jobSdkWriteByScope.get(key) ?? Promise.resolve()
   const next = previous
     .catch(() => undefined)
@@ -339,16 +339,16 @@ export function scheduleUnilateralExitJobSdkWrite(scope: ArkadeWalletScope): voi
   jobSdkWriteByScope.set(key, next)
 }
 
-export function scheduleUnilateralExitPrefsSdkWrite(scope: ArkadeWalletScope): void {
+export function scheduleUnilateralExitPrefsSdkWrite(scope: ArkadeRailScope): void {
   scheduleSdkWrite(() => writePrefsToSdk(scope))
 }
 
-export function scheduleUnilateralExitFailureSdkWrite(scope: ArkadeWalletScope): void {
+export function scheduleUnilateralExitFailureSdkWrite(scope: ArkadeRailScope): void {
   scheduleSdkWrite(() => writeFailureToSdk(scope))
 }
 
 export async function hydrateUnilateralExitFrontendPersistenceFromSdk(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
 ): Promise<PersistedUnilateralExitJob> {
   const wasmBundle = await getArkadeWorker().getUnilateralExitFrontendPersistence(scope)
   const settingsOverlay = wasmBundle == null ? await readSettingsOverlay(scope) : {}
@@ -365,7 +365,7 @@ export async function hydrateUnilateralExitFrontendPersistenceFromSdk(
 }
 
 export function isUnilateralExitFrontendPersistenceHydrated(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
 ): boolean {
   return useUnilateralExitLifecyclePersistenceStore.getState().isHydrated(scope)
 }

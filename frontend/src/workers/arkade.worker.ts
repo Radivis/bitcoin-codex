@@ -12,6 +12,7 @@ import {
   assertArkadeOpenSessionMatchesScope,
   stampedPersistScopeStillMatchesOpenSession,
 } from '@/lib/arkade/arkade-session-scope'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { rethrowWasmArkadeErrorForComlink } from '@/lib/shared/wasm-arkade-error'
 import type { EncryptedWalletSecretsHost } from '@/lib/wallet/encrypted-wallet-secrets-host'
 import {
@@ -60,7 +61,6 @@ import type {
   ArkadeUnilateralExitJobPersistence,
   ArkadeUnilateralExitAutomationPrefsPersistence,
   ArkadeUnilateralExitFailurePersistence,
-  ArkadeWalletScope,
   ArkadeOperatorScheduledSession,
   ArkadeOperatorTrustStatus,
   ArkadeOffchainReceiveGap,
@@ -113,7 +113,7 @@ type SendPaymentInFlight = {
 
 let sendPaymentInFlight: SendPaymentInFlight | null = null
 
-function assertCallerMatchesOpenSession(walletScope: ArkadeWalletScope): void {
+function assertCallerMatchesOpenSession(walletScope: ArkadeRailScope): void {
   assertArkadeOpenSessionMatchesScope(activeSessionParams, walletScope)
 }
 
@@ -1122,7 +1122,7 @@ const arkadeService: ArkadeService = {
   },
 
   async getUnilateralExitFrontendPersistence(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
   ): Promise<ArkadeUnilateralExitFrontendPersistence | null> {
     assertCallerMatchesOpenSession(walletScope)
     const result = await invokeWasmArkade((wasmModule) =>
@@ -1135,7 +1135,7 @@ const arkadeService: ArkadeService = {
   },
 
   async setUnilateralExitFrontendPersistence(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
     bundle: ArkadeUnilateralExitFrontendPersistence,
   ): Promise<void> {
     assertCallerMatchesOpenSession(walletScope)
@@ -1146,7 +1146,7 @@ const arkadeService: ArkadeService = {
   },
 
   async setUnilateralExitJob(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
     job: ArkadeUnilateralExitJobPersistence,
   ): Promise<void> {
     assertCallerMatchesOpenSession(walletScope)
@@ -1155,7 +1155,7 @@ const arkadeService: ArkadeService = {
   },
 
   async setUnilateralExitAutomationPrefs(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
     prefs: ArkadeUnilateralExitAutomationPrefsPersistence,
   ): Promise<void> {
     assertCallerMatchesOpenSession(walletScope)
@@ -1166,7 +1166,7 @@ const arkadeService: ArkadeService = {
   },
 
   async setUnilateralExitFailure(
-    walletScope: ArkadeWalletScope,
+    walletScope: ArkadeRailScope,
     failure: ArkadeUnilateralExitFailurePersistence | null,
   ): Promise<void> {
     assertCallerMatchesOpenSession(walletScope)

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { NetworkMode } from '@/stores/walletStore'
 import type { ArkadeVtxoOutpoint } from '@/workers/arkade-api'
 import { sortArkadeVtxoOutpoints } from '@/workers/arkade-api'
-import { arkadeWalletScopeKey, type ArkadeWalletScope } from '@/lib/arkade/arkade-session-scope'
+import { arkadeRailScopeKey, type ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import type {
   PersistedUnilateralExitFailure,
   UnilateralExitFailureReasonCode,
@@ -17,12 +17,12 @@ interface UnilateralExitFailurePersistenceState {
     arkadeAccountId: string,
   ) => PersistedUnilateralExitFailure | null
   hydrateFailure: (
-    scope: ArkadeWalletScope,
+    scope: ArkadeRailScope,
     failure: PersistedUnilateralExitFailure | null,
   ) => void
-  persistFailure: (scope: ArkadeWalletScope, failure: PersistedUnilateralExitFailure) => void
-  clearFailure: (scope: ArkadeWalletScope) => void
-  clearScope: (scope: ArkadeWalletScope) => void
+  persistFailure: (scope: ArkadeRailScope, failure: PersistedUnilateralExitFailure) => void
+  clearFailure: (scope: ArkadeRailScope) => void
+  clearScope: (scope: ArkadeRailScope) => void
 }
 
 export const useUnilateralExitFailurePersistenceStore =
@@ -30,12 +30,12 @@ export const useUnilateralExitFailurePersistenceStore =
     failuresByKey: {},
 
     getFailure: (walletId, networkMode, arkadeAccountId) => {
-      const key = arkadeWalletScopeKey({ walletId, networkMode, arkadeAccountId })
+      const key = arkadeRailScopeKey({ walletId, networkMode, arkadeAccountId })
       return get().failuresByKey[key] ?? null
     },
 
     hydrateFailure: (scope, failure) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       set((state) => {
         const failuresByKey = { ...state.failuresByKey }
         if (failure == null) {
@@ -48,7 +48,7 @@ export const useUnilateralExitFailurePersistenceStore =
     },
 
     persistFailure: (scope, failure) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       const sortedOutpoints = sortArkadeVtxoOutpoints(failure.selectedLeafOutpoints)
       set((state) => ({
         failuresByKey: {
@@ -63,7 +63,7 @@ export const useUnilateralExitFailurePersistenceStore =
     },
 
     clearFailure: (scope) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       set((state) => {
         if (state.failuresByKey[key] == null) {
           return state
@@ -76,7 +76,7 @@ export const useUnilateralExitFailurePersistenceStore =
     },
 
     clearScope: (scope) => {
-      const key = arkadeWalletScopeKey(scope)
+      const key = arkadeRailScopeKey(scope)
       set((state) => {
         const failuresByKey = { ...state.failuresByKey }
         delete failuresByKey[key]
@@ -86,7 +86,7 @@ export const useUnilateralExitFailurePersistenceStore =
   }))
 
 export function getPersistedUnilateralExitFailure(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
 ): PersistedUnilateralExitFailure | null {
   return useUnilateralExitFailurePersistenceStore
     .getState()
@@ -94,13 +94,13 @@ export function getPersistedUnilateralExitFailure(
 }
 
 export function persistUnilateralExitFailureRecord(
-  scope: ArkadeWalletScope,
+  scope: ArkadeRailScope,
   failure: PersistedUnilateralExitFailure,
 ): void {
   useUnilateralExitFailurePersistenceStore.getState().persistFailure(scope, failure)
 }
 
-export function clearPersistedUnilateralExitFailure(scope: ArkadeWalletScope): void {
+export function clearPersistedUnilateralExitFailure(scope: ArkadeRailScope): void {
   useUnilateralExitFailurePersistenceStore.getState().clearFailure(scope)
 }
 
