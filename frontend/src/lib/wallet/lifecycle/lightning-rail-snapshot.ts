@@ -2,6 +2,7 @@ import { getLightningLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightn
 import { getLightningSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
 import { getLightningSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
 import { lightningRailScopesEqual } from '@/lib/wallet/lifecycle/lightning-rail-types'
+import { railPhaseForActiveScope } from '@/lib/wallet/lifecycle/rail-scope-equality'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import type {
   LoadLifecyclePhase,
@@ -44,12 +45,23 @@ export function getLightningRailSnapshot(): LightningRailSnapshot {
     }
   }
 
+  const activeScope = useDashboardStore.getState().activeDashboardScopes.lightning
   const syncSnapshot = getLightningSyncLifecycleSnapshot()
   const saveSnapshot = getLightningSaveLifecycleSnapshot()
 
   return {
     loadPhase,
-    syncPhase: syncSnapshot.syncPhase,
-    savePhase: saveSnapshot.savePhase,
+    syncPhase: railPhaseForActiveScope(
+      syncSnapshot.railScope,
+      activeScope,
+      syncSnapshot.syncPhase,
+      lightningRailScopesEqual,
+    ),
+    savePhase: railPhaseForActiveScope(
+      saveSnapshot.railScope,
+      activeScope,
+      saveSnapshot.savePhase,
+      lightningRailScopesEqual,
+    ),
   }
 }

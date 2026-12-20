@@ -28,7 +28,10 @@ import { invalidateLightningDashboardQueries } from '@/lib/lightning/lightning-d
 import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'
 import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
-import { getOnchainWasmDescriptorScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import {
+  getOnchainWasmDescriptorScope,
+  onchainWasmStillHoldsOperationScope,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { invalidateOnchainDashboardQueries } from '@/lib/wallet/onchain-dashboard-sync'
 import {
@@ -51,12 +54,16 @@ async function orchestrateOnchainSyncThenSaveFromWalletUtils(
 }
 
 /**
- * Update the changeset of the currently active descriptor wallet.
- * Keys by `loadedDescriptorWallet` when set (matches WASM); otherwise persisted triple.
+ * Persist a descriptor-wallet changeset.
+ * Uses the provided network / address type / account when all three are set;
+ * otherwise keys by `loadedDescriptorWallet`, then the committed store triple.
  */
 export async function updateWalletChangeset(params: {
   walletId: number
   changesetJson: string
+  networkMode?: NetworkMode
+  addressType?: AddressType
+  accountId?: number
   markFullScanDone?: boolean
   lastSuccessfulEsploraSyncAt?: string
 }): Promise<void> {
@@ -68,11 +75,20 @@ export async function updateWalletChangeset(params: {
   } = params
   const { loadedDescriptorWallet, networkMode, addressType, accountId } =
     useWalletStore.getState()
-  const descriptorContext = loadedDescriptorWallet ?? {
-    networkMode,
-    addressType,
-    accountId,
-  }
+  const descriptorContext =
+    params.networkMode != null &&
+    params.addressType != null &&
+    params.accountId != null
+      ? {
+          networkMode: params.networkMode,
+          addressType: params.addressType,
+          accountId: params.accountId,
+        }
+      : (loadedDescriptorWallet ?? {
+          networkMode,
+          addressType,
+          accountId,
+        })
   const network = toBitcoinNetwork(descriptorContext.networkMode)
   await updateDescriptorWalletChangeset({
     walletId,
@@ -526,6 +542,9 @@ export async function runInitialEsploraSync(): Promise<void> {
     const { getBalance, getTransactionList } = useCryptoStore.getState()
     const balance = await getBalance()
     const transactionList = await getTransactionList()
+    if (!onchainWasmStillHoldsOperationScope(operationScope)) {
+      return
+    }
     useWalletStore.getState().writeOnchainDashboard(operationScope, {
       balance,
       transactions: transactionList,

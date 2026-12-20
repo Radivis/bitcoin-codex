@@ -37,6 +37,18 @@ vi.mock('@/stores/walletStore', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   getOnchainWasmDescriptorScope: () => wasmDescriptorScope.current,
+  onchainWasmStillHoldsOperationScope: (
+    operationScope: NonNullable<typeof wasmDescriptorScope.current>,
+  ) => {
+    const wasmScope = wasmDescriptorScope.current
+    return (
+      wasmScope != null &&
+      wasmScope.walletId === operationScope.walletId &&
+      wasmScope.networkMode === operationScope.networkMode &&
+      wasmScope.addressType === operationScope.addressType &&
+      wasmScope.accountId === operationScope.accountId
+    )
+  },
 }))
 
 import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'

@@ -97,14 +97,20 @@ export function ArkadeDashboardBalance() {
           <RailSyncControl
             rail="arkade"
             syncLabel="Sync Arkade"
-            syncPhase={arkadeSyncSnapshot.syncPhase}
+            syncPhase={arkadeRail.syncPhase}
             lastSyncedAt={lastSuccessfulOperatorSyncAt ?? null}
             onSync={() => arkadeManualSync.mutate()}
             isSyncPending={arkadeManualSync.isPending}
             railConfigured={arkadeRailConfigured}
-            syncErrorMessage={arkadeSyncSnapshot.errorMessage}
+            syncErrorMessage={
+              arkadeRail.syncPhase === 'sync-error' ? arkadeSyncSnapshot.errorMessage : null
+            }
             syncErrorDetailInBanner={arkadeLoadedForActiveScope}
-            syncWarningMessages={arkadeSyncSnapshot.warningMessages}
+            syncWarningMessages={
+              arkadeRail.syncPhase === 'not-configured'
+                ? []
+                : arkadeSyncSnapshot.warningMessages
+            }
             syncWarningDetailInBanner={arkadeLoadedForActiveScope}
           />
         </div>
@@ -142,7 +148,7 @@ export function ArkadeDashboardBalance() {
           <>
             <RailSyncWarningBanner
               rail="arkade"
-              syncPhase={arkadeSyncSnapshot.syncPhase}
+              syncPhase={arkadeRail.syncPhase}
               loadPhase={arkadeRail.loadPhase}
               warningMessages={arkadeSyncSnapshot.warningMessages}
               onRetry={() => arkadeManualSync.mutate()}
@@ -152,7 +158,7 @@ export function ArkadeDashboardBalance() {
             />
             <RailSyncErrorBanner
               rail="arkade"
-              syncPhase={arkadeSyncSnapshot.syncPhase}
+              syncPhase={arkadeRail.syncPhase}
               loadPhase={arkadeRail.loadPhase}
               errorMessage={arkadeSyncSnapshot.errorMessage}
               onRetry={() => arkadeManualSync.mutate()}

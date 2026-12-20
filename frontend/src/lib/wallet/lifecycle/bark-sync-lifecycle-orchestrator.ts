@@ -7,7 +7,10 @@ import type { BarkNextRefreshObservation } from '@/lib/bark/bark-next-refresh-hi
 import type { BarkRefreshStatus } from '@/lib/bark/bark-refresh-status'
 import type { BarkSyncResult } from '@/workers/bark-api'
 import type { NetworkMode } from '@/stores/walletStore'
-import type { BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
+import {
+  barkRailScopesEqual,
+  type BarkRailScope,
+} from '@/lib/wallet/lifecycle/bark-rail-types'
 import { getBarkLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import type { LockLifecyclePhase } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
@@ -212,7 +215,13 @@ export async function orchestrateBarkSync(params: BarkSyncParams): Promise<void>
   }
 
   const loadSnapshot = getBarkLoadLifecycleSnapshot()
-  if (loadSnapshot.loadPhase !== 'loaded' || loadSnapshot.networkMode !== params.networkMode) {
+  if (
+    loadSnapshot.loadPhase !== 'loaded' ||
+    !barkRailScopesEqual(loadSnapshot.railScope, {
+      walletId: params.walletId,
+      networkMode: params.networkMode,
+    })
+  ) {
     if (throwOnError) {
       throw new Error('Bark session is not open')
     }

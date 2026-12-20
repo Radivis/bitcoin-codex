@@ -19,6 +19,10 @@ const loadSnapshot = vi.hoisted(() => ({
   current: {
     loadPhase: 'loaded' as 'loaded' | 'loading' | 'load-error' | 'not-configured',
     networkMode: 'signet' as const,
+    railScope: { walletId: 1, networkMode: 'signet' } as {
+      walletId: number
+      networkMode: 'signet'
+    } | null,
     errorMessage: null as string | null,
     receiveKeyIndex: 0 as number | null,
   },
@@ -75,6 +79,7 @@ describe('bark-sync-lifecycle-orchestrator', () => {
     loadSnapshot.current = {
       loadPhase: 'loaded',
       networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
       errorMessage: null,
       receiveKeyIndex: 0,
     }
@@ -90,6 +95,21 @@ describe('bark-sync-lifecycle-orchestrator', () => {
     workerMocks.readPendingEmergencyClaim.mockResolvedValue(null)
     workerMocks.progressEmergencyExits.mockResolvedValue({ requests: [] })
     workerMocks.readProceedAutomatically.mockResolvedValue(false)
+  })
+
+  it('Bark sync does not start when loaded snapshot belongs to another wallet', async () => {
+    loadSnapshot.current = {
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    }
+
+    await expect(
+      orchestrateBarkSync({ walletId: 2, networkMode: 'signet' }),
+    ).rejects.toThrow('Bark session is not open')
+    expect(workerMocks.sync).not.toHaveBeenCalled()
   })
 
   it('stores spendable sats after a successful sync', async () => {
@@ -341,6 +361,10 @@ describe('bark-sync-lifecycle-orchestrator', () => {
     forceResetBarkSyncLifecycleForTeardown()
     expect(getBarkSyncLifecycleSnapshot().nextRefresh).toBeNull()
 
+    loadSnapshot.current = {
+      ...loadSnapshot.current,
+      railScope: { walletId: 2, networkMode: 'signet' },
+    }
     await orchestrateBarkSync({ walletId: 2, networkMode: 'signet' })
     prepareBarkSyncForSessionOpen('signet')
     expect(getBarkSyncLifecycleSnapshot().nextRefresh).toBeNull()

@@ -514,6 +514,20 @@ describe('ArkadeDashboardBalance', () => {
     ).toBeTruthy()
   })
 
+  it('Arkade dashboard sync chrome ignores another wallet\'s sync error', () => {
+    walletStoreState.arkadeBalance = { confirmedSats: 1_000, totalSats: 1_000 }
+    balanceQueryMock.mockReturnValue({ isLoading: false, isError: false, data: undefined })
+    arkadeLifecycleState.rail.syncPhase = 'not-syncing'
+    arkadeLifecycleState.sync = {
+      syncPhase: 'sync-error',
+      errorMessage: 'previous wallet failed',
+      warningMessages: [],
+    }
+    renderWithProviders(<ArkadeDashboardBalance />)
+    expect(screen.queryByTestId('wallet-sync-error-banner-arkade')).not.toBeInTheDocument()
+    expect(screen.queryByText('previous wallet failed')).not.toBeInTheDocument()
+  })
+
   it('DASH-ARK-16 shows sync error banner when sync fails without balance data', () => {
     walletStoreState.arkadeBalance = { confirmedSats: 1_000, totalSats: 1_000 }
     balanceQueryMock.mockReturnValue({ isLoading: false, isError: false, data: undefined })

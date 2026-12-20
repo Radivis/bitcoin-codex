@@ -2,6 +2,7 @@ import { getArkadeLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-lo
 import { getArkadeSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-sync-lifecycle-orchestrator'
 import { getArkadeSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator'
 import { arkadeRailScopesEqual } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { railPhaseForActiveScope } from '@/lib/wallet/lifecycle/rail-scope-equality'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import type {
   LoadLifecyclePhase,
@@ -44,12 +45,23 @@ export function getArkadeRailSnapshot(): ArkadeRailSnapshot {
     }
   }
 
+  const activeScope = useDashboardStore.getState().activeDashboardScopes.arkade
   const syncSnapshot = getArkadeSyncLifecycleSnapshot()
   const saveSnapshot = getArkadeSaveLifecycleSnapshot()
 
   return {
     loadPhase,
-    syncPhase: syncSnapshot.syncPhase,
-    savePhase: saveSnapshot.savePhase,
+    syncPhase: railPhaseForActiveScope(
+      syncSnapshot.railScope,
+      activeScope,
+      syncSnapshot.syncPhase,
+      arkadeRailScopesEqual,
+    ),
+    savePhase: railPhaseForActiveScope(
+      saveSnapshot.railScope,
+      activeScope,
+      saveSnapshot.savePhase,
+      arkadeRailScopesEqual,
+    ),
   }
 }

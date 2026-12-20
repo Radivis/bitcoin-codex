@@ -28,6 +28,8 @@ import { useFeatureStore } from '@/stores/featureStore'
 import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
 import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
+import { onchainWasmStillHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { isLightningSupported } from '@/lib/lightning/lightning-utils'
 import { ReceiveModeToggle, type ReceiveMode } from '@/components/receive/ReceiveModeToggle'
@@ -54,6 +56,14 @@ import {
   type ReceiveGapConfirmKind,
 } from '@/lib/wallet/receive-gap-surface'
 import { walletReceivePageTitle } from '@/lib/wallet/wallet-lab-ui-copy'
+
+function capturedOnchainScopeHeldByWasm(
+  operationScope: OnchainRailDescriptorScope | null,
+): operationScope is OnchainRailDescriptorScope {
+  return (
+    operationScope != null && onchainWasmStillHoldsOperationScope(operationScope)
+  )
+}
 
 export function ReceivePage() {
   const navigate = useNavigate()
@@ -110,7 +120,7 @@ export function ReceivePage() {
       const operationScope = committedOnchainOperationScope()
       try {
         const address = await getNewAddress()
-        if (operationScope == null) {
+        if (!capturedOnchainScopeHeldByWasm(operationScope)) {
           return
         }
         useWalletStore.getState().writeOnchainDashboard(operationScope, {
@@ -157,16 +167,23 @@ export function ReceivePage() {
     const operationScope = committedOnchainOperationScope()
     try {
       const address = await getNewAddress()
-      if (operationScope != null) {
-        useWalletStore.getState().writeOnchainDashboard(operationScope, {
-          currentAddress: address,
-        })
-        const changesetJson = await exportChangesetForPersistence()
-        await updateWalletChangeset({
-          walletId: operationScope.walletId,
-          changesetJson,
-        })
+      if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+        return
       }
+      useWalletStore.getState().writeOnchainDashboard(operationScope, {
+        currentAddress: address,
+      })
+      const changesetJson = await exportChangesetForPersistence()
+      if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+        return
+      }
+      await updateWalletChangeset({
+        walletId: operationScope.walletId,
+        changesetJson,
+        networkMode: operationScope.networkMode,
+        addressType: operationScope.addressType,
+        accountId: operationScope.accountId,
+      })
 
       toast.success('New address generated')
     } catch {

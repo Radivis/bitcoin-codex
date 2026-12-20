@@ -5,6 +5,7 @@ import { AddressType } from '@/lib/wallet/wallet-domain-types'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
 
 const mockNavigate = vi.fn()
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -22,6 +23,19 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 const mockGetNewAddress = vi.fn()
 const mockGetExternalReceiveGap = vi.fn()
 const mockExportChangeset = vi.fn()
+const wasmDescriptorScope = vi.hoisted(() => ({
+  current: {
+    walletId: 1,
+    networkMode: 'testnet' as const,
+    addressType: 'taproot' as const,
+    accountId: 0,
+  } as {
+    walletId: number
+    networkMode: 'testnet'
+    addressType: 'taproot'
+    accountId: number
+  } | null,
+}))
 vi.mock('@/stores/cryptoStore', () => ({
   useCryptoStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
@@ -98,6 +112,26 @@ vi.mock('@/lib/wallet/wallet-utils', () => ({
   loadCustomEsploraUrl: vi.fn().mockResolvedValue(null),
 }))
 
+vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
+  exportChangesetForPersistence: (...args: unknown[]) => mockExportChangeset(...args),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator')
+  >()
+  const { onchainRailDescriptorScopesEqual } = await import(
+    '@/lib/wallet/lifecycle/onchain-rail-types'
+  )
+  return {
+    ...actual,
+    getOnchainWasmDescriptorScope: () => wasmDescriptorScope.current,
+    onchainWasmStillHoldsOperationScope: (
+      operationScope: Parameters<typeof actual.onchainWasmStillHoldsOperationScope>[0],
+    ) => onchainRailDescriptorScopesEqual(wasmDescriptorScope.current, operationScope),
+  }
+})
+
 vi.mock('qrcode.react', () => ({
   QRCodeSVG: ({ value }: { value: string }) => (
     <svg data-testid="qr-code" data-value={value} />
@@ -146,6 +180,12 @@ describe('ReceivePage', () => {
       receiveCount: 0,
       gap: 0,
     })
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
     walletStoreState = {
       activeWalletId: 1,
       walletStatus: 'unlocked',
@@ -250,6 +290,35 @@ describe('ReceivePage', () => {
       },
       { currentAddress: 'tb1qoldwallet' },
     )
+  })
+
+  it('Receive skips address write when WASM descriptor scope differs', async () => {
+    walletStoreState.currentAddress = null
+    let resolveAddress: ((address: string) => void) | undefined
+    mockGetNewAddress.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveAddress = resolve
+        }),
+    )
+    renderWithProviders(<ReceivePage />)
+
+    await waitFor(() => {
+      expect(mockGetNewAddress).toHaveBeenCalled()
+    })
+
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+    resolveAddress?.('tb1qnewwallet')
+
+    await waitFor(() => {
+      expect(mockGetNewAddress).toHaveBeenCalled()
+    })
+    expect(mockWriteOnchainDashboard).not.toHaveBeenCalled()
   })
 
   it('shows Mainnet demo warning modal and dismisses with OK', async () => {
@@ -606,6 +675,58 @@ describe('ReceivePage', () => {
 
     await waitFor(() => {
       expect(mockGetNewAddress).toHaveBeenCalled()
+    })
+  })
+
+  it('Receive generate skips persist when WASM descriptor scope differs', async () => {
+    const user = userEvent.setup()
+    let resolveAddress: ((address: string) => void) | undefined
+    mockGetNewAddress.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveAddress = resolve
+        }),
+    )
+    mockExportChangeset.mockResolvedValue('{"chain":{}}')
+    renderWithProviders(<ReceivePage />)
+
+    await user.click(screen.getByText('Generate New Address'))
+    await waitFor(() => {
+      expect(mockGetNewAddress).toHaveBeenCalled()
+    })
+
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+    resolveAddress?.('tb1qnewwallet')
+
+    await waitFor(() => {
+      expect(mockGetNewAddress).toHaveBeenCalled()
+    })
+    expect(mockWriteOnchainDashboard).not.toHaveBeenCalled()
+    expect(mockExportChangeset).not.toHaveBeenCalled()
+    expect(updateWalletChangeset).not.toHaveBeenCalled()
+  })
+
+  it('Receive generate persists the captured descriptor coordinates', async () => {
+    const user = userEvent.setup()
+    mockGetNewAddress.mockResolvedValue('tb1qnewaddress789')
+    mockExportChangeset.mockResolvedValue('{"chain":{}}')
+    renderWithProviders(<ReceivePage />)
+
+    await user.click(screen.getByText('Generate New Address'))
+
+    await waitFor(() => {
+      expect(updateWalletChangeset).toHaveBeenCalledWith({
+        walletId: 1,
+        changesetJson: '{"chain":{}}',
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      })
     })
   })
 

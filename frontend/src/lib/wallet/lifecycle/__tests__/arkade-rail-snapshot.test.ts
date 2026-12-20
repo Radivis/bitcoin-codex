@@ -92,4 +92,24 @@ describe('arkade-rail-snapshot', () => {
       savePhase: 'not-configured',
     })
   })
+
+  it('getArkadeRailSnapshot hides sync/save from another Arkade scope', () => {
+    vi.mocked(getArkadeSyncLifecycleSnapshot).mockReturnValue({
+      syncPhase: 'sync-error',
+      railScope: { walletId: 2, networkMode: 'mutinynet', arkadeAccountId: 'c2' },
+      errorMessage: 'previous wallet failed',
+      warningMessages: [],
+    })
+    vi.mocked(getArkadeSaveLifecycleSnapshot).mockReturnValue({
+      savePhase: 'saving',
+      errorMessage: null,
+      railScope: { walletId: 2, networkMode: 'mutinynet', arkadeAccountId: 'c2' },
+    })
+
+    expect(getArkadeRailSnapshot()).toEqual({
+      loadPhase: 'loaded',
+      syncPhase: 'not-configured',
+      savePhase: 'not-configured',
+    })
+  })
 })

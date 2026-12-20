@@ -1,19 +1,7 @@
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useWalletStore } from '@/stores/walletStore'
-import { getOnchainWasmDescriptorScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
-import {
-  onchainRailDescriptorScopesEqual,
-  type OnchainRailDescriptorScope,
-} from '@/lib/wallet/lifecycle/onchain-rail-types'
-
-function wasmStillHoldsOperationScope(
-  operationScope: OnchainRailDescriptorScope,
-): boolean {
-  return onchainRailDescriptorScopesEqual(
-    getOnchainWasmDescriptorScope(),
-    operationScope,
-  )
-}
+import { onchainWasmStillHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 /**
  * Read balance and tx list from the loaded BDK wallet in WASM into the
@@ -22,13 +10,13 @@ function wasmStillHoldsOperationScope(
 export async function refreshWalletStoreFromLoadedBdk(
   operationScope: OnchainRailDescriptorScope,
 ): Promise<void> {
-  if (!wasmStillHoldsOperationScope(operationScope)) {
+  if (!onchainWasmStillHoldsOperationScope(operationScope)) {
     return
   }
   const { getBalance, getTransactionList } = useCryptoStore.getState()
   const balance = await getBalance()
   const transactions = await getTransactionList()
-  if (!wasmStillHoldsOperationScope(operationScope)) {
+  if (!onchainWasmStillHoldsOperationScope(operationScope)) {
     return
   }
   useWalletStore.getState().writeOnchainDashboard(operationScope, {

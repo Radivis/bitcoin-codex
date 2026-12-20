@@ -89,4 +89,22 @@ describe('lightning-rail-snapshot', () => {
       savePhase: 'not-configured',
     })
   })
+
+  it('getLightningRailSnapshot hides sync/save from another Lightning scope', () => {
+    vi.mocked(getLightningSyncLifecycleSnapshot).mockReturnValue({
+      syncPhase: 'sync-error',
+      railScope: { walletId: 2, networkMode: 'signet' },
+    })
+    vi.mocked(getLightningSaveLifecycleSnapshot).mockReturnValue({
+      savePhase: 'saving',
+      errorMessage: null,
+      railScope: { walletId: 2, networkMode: 'signet' },
+    })
+
+    expect(getLightningRailSnapshot()).toEqual({
+      loadPhase: 'loaded',
+      syncPhase: 'not-configured',
+      savePhase: 'not-configured',
+    })
+  })
 })

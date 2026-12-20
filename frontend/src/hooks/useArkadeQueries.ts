@@ -111,9 +111,11 @@ import {
   type ArkadeSupportedNetworkMode,
 } from '@/lib/arkade/arkade-endpoints'
 import {
+  ARKADE_SESSION_SCOPE_MISMATCH_ERROR,
   arkadeLoadedSnapshotMatchesActiveWallet,
   type ArkadeWalletKey,
 } from '@/lib/arkade/arkade-session-scope'
+import { arkadeRailScopesEqual, type ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import {
   getCommittedNetworkMode,
   selectCommittedNetworkMode,
@@ -218,6 +220,37 @@ async function ensureArkadeSessionOpenForActiveWallet(): Promise<void> {
 async function withReadyArkadeWorker<T>(run: () => Promise<T>): Promise<T> {
   await ensureArkadeSessionOpenForActiveWallet()
   return run()
+}
+
+async function arkadeWorkerHasOpenSession(
+  operationScope: ArkadeRailScope,
+): Promise<boolean> {
+  if (!isArkadeSupportedNetworkMode(operationScope.networkMode)) {
+    return false
+  }
+  return getArkadeWorker().hasOpenSession({
+    walletId: operationScope.walletId,
+    networkMode: operationScope.networkMode,
+    arkadeAccountId: operationScope.arkadeAccountId,
+  })
+}
+
+async function assertArkadeWorkerHoldsOperationScope(
+  operationScope: ArkadeRailScope,
+): Promise<void> {
+  if (!(await arkadeWorkerHasOpenSession(operationScope))) {
+    throw new Error(ARKADE_SESSION_SCOPE_MISMATCH_ERROR)
+  }
+}
+
+async function ensureArkadeSessionOpenForCapturedScope(
+  operationScope: ArkadeRailScope,
+): Promise<void> {
+  if (!arkadeRailScopesEqual(committedArkadeOperationScope(), operationScope)) {
+    throw new Error(ARKADE_SESSION_SCOPE_MISMATCH_ERROR)
+  }
+  await ensureArkadeSessionOpenForActiveWallet()
+  await assertArkadeWorkerHoldsOperationScope(operationScope)
 }
 
 async function withReadyArkadeWorkerAndOptionalDelegate<T>(
@@ -408,44 +441,42 @@ export function useArkadeAddressQuery() {
 
 export function useArkadeNewAddressMutation() {
   const queryClient = useQueryClient()
-  const { networkMode, activeWalletId, activeArkadeAccountId } =
-    useArkadeQueryBase()
 
   return useMutation({
     mutationFn: async () => {
-      assertArkadeSessionUnlocked(activeWalletId)
-      const newAddress = await withReadyArkadeWorker(() => getArkadeWorker().getNewAddress())
+      const operationScope = committedArkadeOperationScope()
+      if (operationScope == null) {
+        throw new Error('Arkade session is not ready')
+      }
+      assertArkadeSessionUnlocked(operationScope.walletId)
+      await ensureArkadeSessionOpenForCapturedScope(operationScope)
+      const newAddress = await getArkadeWorker().getNewAddress()
+      await assertArkadeWorkerHoldsOperationScope(operationScope)
       await awaitInFlightWalletSecretsWrites()
-      return newAddress
+      return { newAddress, operationScope }
     },
-    onSuccess: async () => {
-      toast.success('New Arkade address generated')
-      if (activeWalletId == null || !isArkadeSupportedNetworkMode(networkMode)) {
+    onSuccess: async ({ operationScope }) => {
+      if (!(await arkadeWorkerHasOpenSession(operationScope))) {
         return
       }
-      const displayAddress = await withReadyArkadeWorker(() =>
-        getArkadeWorker().getAddress(),
-      )
+      const displayAddress = await getArkadeWorker().getAddress()
+      if (!(await arkadeWorkerHasOpenSession(operationScope))) {
+        return
+      }
+      toast.success('New Arkade address generated')
       const addressQueryKey = walletScopedQueryKey(
-        activeWalletId,
-        networkMode,
-        activeArkadeAccountId,
+        operationScope.walletId,
+        operationScope.networkMode,
+        operationScope.arkadeAccountId,
         arkadeAddressQueryKey,
         'address',
       )
       if (!addressQueryKey.includes(ARKADE_QUERY_DISABLED)) {
         queryClient.setQueryData(addressQueryKey, displayAddress)
       }
-      if (activeArkadeAccountId != null && isArkadeSupportedNetworkMode(networkMode)) {
-        useWalletStore.getState().writeArkadeDashboard(
-          {
-            walletId: activeWalletId,
-            networkMode,
-            arkadeAccountId: activeArkadeAccountId,
-          },
-          { receiveAddress: displayAddress },
-        )
-      }
+      useWalletStore.getState().writeArkadeDashboard(operationScope, {
+        receiveAddress: displayAddress,
+      })
     },
     onError: (err) => {
       toast.error(errorMessage(err))

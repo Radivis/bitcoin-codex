@@ -74,6 +74,15 @@ export function getOnchainWasmDescriptorScope(): OnchainRailDescriptorScope | nu
   return wasmDescriptorLoad?.scope ?? null
 }
 
+export function onchainWasmStillHoldsOperationScope(
+  operationScope: OnchainRailDescriptorScope,
+): boolean {
+  return onchainRailDescriptorScopesEqual(
+    getOnchainWasmDescriptorScope(),
+    operationScope,
+  )
+}
+
 export function noteOnchainWasmDescriptorScope(scope: OnchainRailDescriptorScope): void {
   wasmDescriptorLoad = { scope, loadPhase: 'loaded' }
 }

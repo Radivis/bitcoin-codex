@@ -21,6 +21,17 @@ const wasmDescriptorScope = {
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   orchestrateOnchainLoad: (...args: unknown[]) => orchestrateOnchainLoad(...args),
   getOnchainWasmDescriptorScope: () => wasmDescriptorScope.current,
+  onchainWasmStillHoldsOperationScope: (
+    operationScope: typeof wasmDescriptorScope.current,
+  ) => {
+    const wasmScope = wasmDescriptorScope.current
+    return (
+      wasmScope.walletId === operationScope.walletId &&
+      wasmScope.networkMode === operationScope.networkMode &&
+      wasmScope.addressType === operationScope.addressType &&
+      wasmScope.accountId === operationScope.accountId
+    )
+  },
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
