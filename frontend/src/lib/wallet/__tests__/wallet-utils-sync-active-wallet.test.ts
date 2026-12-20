@@ -4,12 +4,21 @@ const syncWallet = vi.fn()
 const fullScanWallet = vi.fn()
 const getBalance = vi.fn()
 const getTransactionList = vi.fn()
-const setBalance = vi.fn()
-const setTransactions = vi.fn()
+const writeOnchainDashboard = vi.fn()
 const settingsRows = vi.hoisted(() => new Map<string, string>())
+const wasmDescriptorScope = vi.hoisted(() => ({
+  current: {
+    walletId: 1,
+    networkMode: 'regtest' as 'regtest' | 'mainnet',
+    addressType: 'taproot' as const,
+    accountId: 0,
+  },
+}))
 const walletState = {
   activeWalletId: 1 as number | null,
   networkMode: 'regtest' as 'regtest' | 'mainnet',
+  addressType: 'taproot' as const,
+  accountId: 0,
 }
 
 vi.mock('sonner', () => ({
@@ -36,11 +45,22 @@ vi.mock('@/stores/walletStore', () => ({
     getState: () => ({
       activeWalletId: walletState.activeWalletId,
       networkMode: walletState.networkMode,
-      setBalance,
-      setTransactions,
+      addressType: walletState.addressType,
+      accountId: walletState.accountId,
+      writeOnchainDashboard,
     }),
   },
 }))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    getOnchainWasmDescriptorScope: () => wasmDescriptorScope.current,
+  }
+})
 
 vi.mock('@/db/database', () => ({
   ensureSchemaAndDataMigrated: vi.fn().mockResolvedValue(undefined),
@@ -80,6 +100,12 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
     getTransactionList.mockResolvedValue([])
     walletState.activeWalletId = 1
     walletState.networkMode = 'regtest'
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'regtest',
+      addressType: 'taproot',
+      accountId: 0,
+    }
     fullScanWallet.mockResolvedValue(undefined)
     vi.mocked(toast.loading).mockReturnValue('scan-toast' as unknown as string & number)
   })
@@ -99,7 +125,10 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
     await syncActiveWalletAndUpdateState('regtest')
 
     expect(syncWallet).toHaveBeenCalledTimes(2)
-    expect(setBalance).toHaveBeenCalledWith(settledBalance)
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 1 }),
+      expect.objectContaining({ balance: settledBalance }),
+    )
   })
 
   it('does not run follow-up sync when first pass already has confirmed balance', async () => {
@@ -110,9 +139,14 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
     expect(syncWallet).toHaveBeenCalledTimes(1)
   })
 
-  it('does not toast Wallet synced when the active wallet changed during a full scan', async () => {
+  it('does not toast Wallet synced when the loaded WASM wallet changed during a full scan', async () => {
     fullScanWallet.mockImplementation(async () => {
-      walletState.activeWalletId = 2
+      wasmDescriptorScope.current = {
+        walletId: 2,
+        networkMode: 'regtest',
+        addressType: 'taproot',
+        accountId: 0,
+      }
     })
     getBalance.mockResolvedValue(settledBalance)
 
@@ -120,7 +154,7 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
 
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.dismiss).toHaveBeenCalledWith('scan-toast')
-    expect(setBalance).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
   })
 
   it('an older full scan does not close the newer scan toast', async () => {
@@ -146,12 +180,22 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
     const newerScan = syncActiveWalletAndUpdateState('regtest', { useFullScan: true, walletId: 1 })
     await vi.waitFor(() => expect(fullScanWallet).toHaveBeenCalledTimes(2))
 
-    walletState.activeWalletId = 2
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'regtest',
+      addressType: 'taproot',
+      accountId: 0,
+    }
     releaseOlderScan()
     await olderScan
     expect(toast.dismiss).not.toHaveBeenCalled()
 
-    walletState.activeWalletId = 1
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'regtest',
+      addressType: 'taproot',
+      accountId: 0,
+    }
     releaseNewerScan()
     await newerScan
     expect(toast.success).toHaveBeenCalledWith('Wallet synced', { id: 'scan-toast' })
@@ -159,6 +203,12 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
 
   it('does not scan the fallback after the full scan was abandoned', async () => {
     walletState.networkMode = 'mainnet'
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'mainnet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
     settingsRows.set('esplora_fallback_enabled_mainnet', '1')
     fullScanWallet.mockImplementation(async () => {
       dismissAbandonedBlockchainScan()
@@ -169,12 +219,18 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
       syncActiveWalletAndUpdateState('mainnet', { useFullScan: true, walletId: 1 }),
     ).rejects.toThrow('On-chain scan cancelled')
     expect(fullScanWallet).toHaveBeenCalledTimes(1)
-    expect(setBalance).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
   })
 
   it('retries a 429 from the fallback full scan once', async () => {
     vi.useFakeTimers()
     walletState.networkMode = 'mainnet'
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'mainnet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
     settingsRows.set('esplora_fallback_enabled_mainnet', '1')
     getBalance.mockResolvedValue(settledBalance)
     fullScanWallet
@@ -205,6 +261,9 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
     )
     expect(fullScanWallet.mock.calls[1]?.[0]).toBe(fallbackUrl)
     expect(fullScanWallet.mock.calls[2]?.[0]).toBe(fallbackUrl)
-    expect(setBalance).toHaveBeenCalledWith(settledBalance)
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 1 }),
+      expect.objectContaining({ balance: settledBalance }),
+    )
   })
 })

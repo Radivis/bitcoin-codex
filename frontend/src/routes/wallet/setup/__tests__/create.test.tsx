@@ -45,6 +45,7 @@ const walletStoreState = {
   setBalance: mockSetBalance,
   setTransactions: mockSetTransactions,
   setLastSyncTime: mockSetLastSyncTime,
+  writeOnchainDashboard: vi.fn(),
   commitLoadedDescriptorWallet: mockCommitLoadedDescriptorWallet,
   setInitialSyncErrorMessage: mockSetImportInitialSyncErrorMessage,
   clearArkadeDashboardState: vi.fn(),
@@ -59,6 +60,9 @@ vi.mock('@/stores/walletStore', () => ({
       getState: () => walletStoreState,
     },
   ),
+  getCommittedNetworkMode: () => walletStoreState.networkMode,
+  getCommittedAddressType: () => walletStoreState.addressType,
+  getCommittedAccountId: () => walletStoreState.accountId,
 }))
 
 vi.mock('@/stores/sessionStore', () => ({
@@ -405,9 +409,7 @@ describe('CreateWalletPage', () => {
       expect.objectContaining({ name: 'Main Wallet' }),
     )
     expect(dbMocks.mockMutateAsync.mock.calls[0]?.[0]?.name).not.toMatch(/Wallet \d+/)
-    expect(mockSetBalance).toHaveBeenCalledWith(null)
-    expect(mockSetTransactions).toHaveBeenCalledWith([])
-    expect(mockSetLastSyncTime).toHaveBeenCalledWith(null)
+    expect(walletStoreState.writeOnchainDashboard).toHaveBeenCalled()
     expect(dbMocks.mockSetWalletNoMnemonicBackupFlag).toHaveBeenCalled()
     expect(screen.queryByText('Step 2/3')).not.toBeInTheDocument()
   })

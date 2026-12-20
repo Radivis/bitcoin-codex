@@ -38,6 +38,7 @@ vi.mock('@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator', () => ({
 }))
 
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import {
   ARKADE_DASHBOARD_QUERY_KEY,
   removeArkadeDashboardSyncQueries,
@@ -49,15 +50,29 @@ describe('resolveArkadeOperatorSyncMetadata', () => {
     vi.clearAllMocks()
     arkadeSyncPhaseRef.syncPhase = 'not-syncing'
     arkadeSavePhaseRef.savePhase = 'not-saving'
+    const arkadeScope = {
+      walletId: 1,
+      networkMode: 'mutinynet' as const,
+      arkadeAccountId: 'conn-1',
+    }
     useWalletStore.setState({
       networkMode: 'mutinynet',
       activeWalletId: 1,
       walletStatus: 'unlocked',
       activeArkadeAccountId: 'conn-1',
+      arkadeDashboardByScope: {},
+    })
+    useWalletStore.getState().writeArkadeDashboard(arkadeScope, {
+      balance: { confirmedSats: 1000, totalSats: 1000 },
+      payments: [],
+      receiveAddress: 'tark1qtest',
       lastOperatorSyncTime: null,
-      arkadeBalance: { confirmedSats: 1000, totalSats: 1000 },
-      arkadePayments: [],
-      arkadeReceiveAddress: 'tark1qtest',
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: arkadeScope,
+      bark: null,
     })
   })
 
@@ -67,7 +82,10 @@ describe('resolveArkadeOperatorSyncMetadata', () => {
       id: 'conn-1',
       lastSuccessfulOperatorSyncAt: isoTimestamp,
     })
-    useWalletStore.setState({ lastOperatorSyncTime: new Date() })
+    useWalletStore.getState().writeArkadeDashboard(
+      { walletId: 1, networkMode: 'mutinynet', arkadeAccountId: 'conn-1' },
+      { lastOperatorSyncTime: new Date() },
+    )
     const result = await resolveArkadeOperatorSyncMetadata()
     expect(result.isStaleArkade).toBe(false)
     expect(result.lastSuccessfulOperatorSyncAt).toBe(isoTimestamp)

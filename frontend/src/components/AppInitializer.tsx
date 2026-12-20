@@ -20,6 +20,7 @@ import {
   syncLockLifecycleWithActiveWallet,
 } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { requestProductNoticeSync } from '@/lib/inbox/request-product-notice-sync'
+import { startTemporaryActiveDashboardScopeWriter } from '@/lib/wallet/session/sync-active-dashboard-scopes'
 
 interface AppInitializerProps {
   children: ReactNode
@@ -48,6 +49,8 @@ export function AppInitializer({ children }: AppInitializerProps) {
     runSegwitAddressesStrictMigrationAfterHydration()
     void requestProductNoticeSync()
   }, [])
+
+  useEffect(() => startTemporaryActiveDashboardScopeWriter(), [])
 
   useEffect(() => {
     if (networkMode !== 'lab') return

@@ -2,11 +2,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useWalletStore } from '@/stores/walletStore'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useSendStore } from '@/stores/sendStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import { runWithOptionalEsploraFallback } from '@/lib/esplora/esplora-fallback'
-import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
+import { persistCapturedOnchainChangeset } from '@/lib/wallet/persist-captured-onchain-changeset'
+import { requireOnchainWasmHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import { walletLabOwner } from '@/lib/lab/lab-owner'
 import { labBitcoinAddressesEqual } from '@/lib/lab/lab-utils'
 import { getLabWorker, initLabWorkerWithState } from '@/workers/lab-factory'
@@ -18,7 +21,6 @@ import { errorMessage } from '@/lib/shared/utils'
 import { formatAmountInputFromSats } from '@/lib/wallet/bitcoin-dust'
 import { onchainDustPrepareWarningLines } from '@/lib/wallet/send/onchain-dust-prepare-messages'
 import { reviewUtxoToOutpoint } from '@/lib/wallet/manual-utxo-selection'
-import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 
 /**
  * Mutation to prepare a PSBT (mainnet/testnet/signet/regtest).
@@ -70,7 +72,8 @@ export function useBroadcastTransactionMutation() {
       if (!psbt) throw new Error('No PSBT to broadcast')
 
       const { signAndExtractTransaction, broadcastTransaction } = useCryptoStore.getState()
-      const activeWalletId = useWalletStore.getState().activeWalletId
+      const operationScope = committedOnchainOperationScope()
+      requireOnchainWasmHoldsOperationScope(operationScope)
 
       const rawTxHex = await signAndExtractTransaction(psbt)
 
@@ -78,23 +81,18 @@ export function useBroadcastTransactionMutation() {
         broadcastTransaction(rawTxHex, esploraUrl),
       )
 
-      if (activeWalletId) {
-        const changesetJson = await exportChangesetForPersistence()
-        await updateWalletChangeset({
-          walletId: activeWalletId,
-          changesetJson,
-        })
+      if (operationScope != null) {
+        await persistCapturedOnchainChangeset(operationScope)
       }
 
-      if (activeWalletId != null && networkMode !== 'lab') {
-        const { addressType, accountId } = useWalletStore.getState()
+      if (operationScope != null && operationScope.networkMode !== 'lab') {
         void import('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator').then(
           ({ orchestrateOnchainSyncThenSave }) =>
             orchestrateOnchainSyncThenSave({
-              walletId: activeWalletId,
-              networkMode,
-              addressType,
-              accountId,
+              walletId: operationScope.walletId,
+              networkMode: operationScope.networkMode,
+              addressType: operationScope.addressType,
+              accountId: operationScope.accountId,
               syncKind: 'postBroadcast',
               useFullScan: false,
               markFullScanDone: false,
@@ -125,7 +123,7 @@ export function useLabSendMutation() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const currentAddress = useActiveOnchainDashboardValues().currentAddress
   const getLabChangeAddress = useCryptoStore((cryptoState) => cryptoState.getLabChangeAddress)
   const buildAndSignLabTransaction = useCryptoStore((cryptoState) => cryptoState.buildAndSignLabTransaction)
   const reset = useSendStore((sendState) => sendState.reset)

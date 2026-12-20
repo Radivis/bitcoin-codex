@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
+import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { useOnchainFeeRateSelection } from '@/hooks/useOnchainFeeRateSelection'
 import { effectiveBarkEmergencyExitMaxFeeRate } from '@/lib/bark/bark-emergency-exit-automated-fee'
 import {
@@ -94,11 +95,12 @@ export function useBarkEmergencyExitPersistedState() {
   const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const feeSelection = useOnchainFeeRateSelection(networkMode)
   const loadSnapshot = useBarkLoadLifecycleSnapshot()
+  const barkRailLoaded = useIsBarkRailLoaded()
   const queryClient = useQueryClient()
   const enabled = sessionQueryEnabled({
     isBarkEnabled,
     networkMode,
-    loadPhase: loadSnapshot.loadPhase,
+    loadPhase: barkRailLoaded ? 'loaded' : loadSnapshot.loadPhase,
     walletId: activeWalletId,
   })
 

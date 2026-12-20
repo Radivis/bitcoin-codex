@@ -7,7 +7,13 @@ import type { BarkNextRefreshObservation } from '@/lib/bark/bark-next-refresh-hi
 import type { BarkRefreshStatus } from '@/lib/bark/bark-refresh-status'
 import type { BarkSyncResult } from '@/workers/bark-api'
 import type { NetworkMode } from '@/stores/walletStore'
+import {
+  barkRailScopeKey,
+  barkRailScopesEqual,
+  type BarkRailScope,
+} from '@/lib/wallet/lifecycle/bark-rail-types'
 import { getBarkLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
+import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import type { LockLifecyclePhase } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
 import type { SyncLifecyclePhase } from '@/lib/wallet/lifecycle/rail-lifecycle-types'
 import { shouldSkipRailLifecycleResetForLockPhase } from '@/lib/wallet/lifecycle/rail-lifecycle-lock-phase'
@@ -36,6 +42,7 @@ const awaitUnlessBarkSyncIsTornDown = barkSyncTeardown.awaitUnlessTornDown
 export type BarkSyncLifecycleSnapshot = {
   syncPhase: SyncLifecyclePhase
   networkMode: NetworkMode | null
+  railScope: import('@/lib/wallet/lifecycle/bark-rail-types').BarkRailScope | null
   errorMessage: string | null
   /** Spendable sats from the last successful sync in this unlocked session. */
   spendableSats: number | null
@@ -66,6 +73,7 @@ function idleBarkSyncSnapshot(): BarkSyncLifecycleSnapshot {
   return {
     syncPhase: 'not-configured',
     networkMode: null,
+    railScope: null,
     errorMessage: null,
     spendableSats: null,
     lockedSats: null,
@@ -82,6 +90,7 @@ function observeNextRefresh(synced: BarkSyncResult): BarkNextRefreshObservation 
 }
 
 let snapshot: BarkSyncLifecycleSnapshot = idleBarkSyncSnapshot()
+const barkSyncSnapshotsByScope: Record<string, BarkSyncLifecycleSnapshot> = {}
 let sessionGeneration = 0
 const listeners = new Set<(next: BarkSyncLifecycleSnapshot) => void>()
 const inFlightSyncTracker = createInFlightLifecycleTracker()
@@ -95,6 +104,9 @@ function notifyListeners(): void {
 
 function setSnapshot(next: BarkSyncLifecycleSnapshot): void {
   snapshot = next
+  if (next.railScope != null) {
+    barkSyncSnapshotsByScope[barkRailScopeKey(next.railScope)] = next
+  }
   notifyListeners()
 }
 
@@ -102,7 +114,22 @@ function bumpSessionGeneration(): void {
   sessionGeneration += 1
 }
 
-export function getBarkSyncLifecycleSnapshot(): BarkSyncLifecycleSnapshot {
+export function getBarkSyncLifecycleSnapshot(
+  scope?: { walletId: number; networkMode: NetworkMode },
+): BarkSyncLifecycleSnapshot {
+  if (scope != null) {
+    return {
+      ...(barkSyncSnapshotsByScope[barkRailScopeKey(scope)] ??
+        idleBarkSyncSnapshot()),
+    }
+  }
+  const activeBarkScope = getActiveBarkDashboardScope()
+  if (activeBarkScope != null) {
+    return {
+      ...(barkSyncSnapshotsByScope[barkRailScopeKey(activeBarkScope)] ??
+        idleBarkSyncSnapshot()),
+    }
+  }
   return { ...snapshot }
 }
 
@@ -128,16 +155,9 @@ export function forceResetBarkSyncLifecycleForTeardown(): void {
   bumpSessionGeneration()
   inFlightSyncTracker.clearCurrent()
   useBarkExitChainNoticeStore.getState().hideNotice()
-  setSnapshot(idleBarkSyncSnapshot())
-}
-
-/**
- * Hides the previous wallet's balance immediately.
- * In-flight sync still finishes, but a generation change stops it from publishing.
- */
-export function discardShownBarkBalanceForSessionChange(): void {
-  bumpSessionGeneration()
-  useBarkExitChainNoticeStore.getState().hideNotice()
+  for (const scopeKey of Object.keys(barkSyncSnapshotsByScope)) {
+    delete barkSyncSnapshotsByScope[scopeKey]
+  }
   setSnapshot(idleBarkSyncSnapshot())
 }
 
@@ -162,6 +182,7 @@ export function prepareBarkSyncForSessionOpen(networkMode: NetworkMode): void {
   setSnapshot({
     syncPhase: 'not-syncing',
     networkMode,
+    railScope: snapshot.railScope,
     errorMessage: null,
     spendableSats: null,
     lockedSats: null,
@@ -179,7 +200,7 @@ export function rememberBarkPersistedSyncTime(lastSuccessfulSyncAt: string | nul
 }
 
 function syncKey(params: BarkSyncParams): string {
-  return `${params.walletId}:${params.networkMode}`
+  return barkRailScopeKey(params)
 }
 
 export async function orchestrateBarkSync(params: BarkSyncParams): Promise<void> {
@@ -194,7 +215,13 @@ export async function orchestrateBarkSync(params: BarkSyncParams): Promise<void>
   }
 
   const loadSnapshot = getBarkLoadLifecycleSnapshot()
-  if (loadSnapshot.loadPhase !== 'loaded' || loadSnapshot.networkMode !== params.networkMode) {
+  if (
+    loadSnapshot.loadPhase !== 'loaded' ||
+    !barkRailScopesEqual(loadSnapshot.railScope, {
+      walletId: params.walletId,
+      networkMode: params.networkMode,
+    })
+  ) {
     if (throwOnError) {
       throw new Error('Bark session is not open')
     }
@@ -220,10 +247,18 @@ export async function orchestrateBarkSync(params: BarkSyncParams): Promise<void>
     if (generation !== sessionGeneration || teardownSignal.aborted) {
       return
     }
-    const previous = getBarkSyncLifecycleSnapshot()
+    const previous = getBarkSyncLifecycleSnapshot({
+      walletId: params.walletId,
+      networkMode: params.networkMode,
+    })
+    const operationScope = {
+      walletId: params.walletId,
+      networkMode: params.networkMode as import('@/lib/wallet/wallet-domain-types').BarkRailNetwork,
+    }
     setSnapshot({
       syncPhase: 'syncing',
       networkMode: params.networkMode,
+      railScope: operationScope,
       errorMessage: null,
       spendableSats: previous.spendableSats,
       lockedSats: previous.lockedSats,
@@ -251,6 +286,7 @@ export async function orchestrateBarkSync(params: BarkSyncParams): Promise<void>
       setSnapshot({
         syncPhase: 'not-syncing',
         networkMode: params.networkMode,
+        railScope: operationScope,
         errorMessage: null,
         spendableSats: balance.spendableSats,
         lockedSats: balance.lockedSats,
@@ -277,11 +313,15 @@ export async function orchestrateBarkSync(params: BarkSyncParams): Promise<void>
       if (isBarkSyncTornDownError(error) || generation !== sessionGeneration) {
         return
       }
-      const kept = getBarkSyncLifecycleSnapshot()
+      const kept = getBarkSyncLifecycleSnapshot({
+        walletId: params.walletId,
+        networkMode: params.networkMode,
+      })
       const errorMessage = await barkSyncErrorMessageWithServerNotice(params.networkMode, error)
       setSnapshot({
         syncPhase: 'sync-error',
         networkMode: params.networkMode,
+        railScope: operationScope,
         errorMessage,
         spendableSats: kept.spendableSats,
         lockedSats: kept.lockedSats,
@@ -312,14 +352,18 @@ export function orchestrateBarkPostLoadSync(params: {
 }
 
 /** Replaces the shown spendable amount after a send that already synced. */
-export function recordBarkSpendableAfterSend(result: {
-  spendableSats: number
-  lastSuccessfulSyncAt: string
-}): void {
-  const current = getBarkSyncLifecycleSnapshot()
+export function recordBarkSpendableAfterSend(
+  result: {
+    spendableSats: number
+    lastSuccessfulSyncAt: string
+  },
+  operationScope: BarkRailScope,
+): void {
+  const current = getBarkSyncLifecycleSnapshot(operationScope)
   setSnapshot({
     syncPhase: 'not-syncing',
-    networkMode: current.networkMode,
+    networkMode: operationScope.networkMode,
+    railScope: operationScope,
     errorMessage: null,
     spendableSats: result.spendableSats,
     lockedSats: current.lockedSats,
@@ -338,8 +382,11 @@ export async function commitBarkArkoorSend<T extends {
   spendableSats: number
   lastSuccessfulSyncAt: string
 }>(send: () => Promise<T>): Promise<T> {
+  const operationScope = getBarkSyncLifecycleSnapshot().railScope
   const result = await send()
-  recordBarkSpendableAfterSend(result)
+  if (operationScope != null) {
+    recordBarkSpendableAfterSend(result, operationScope)
+  }
   return result
 }
 
@@ -347,6 +394,9 @@ export async function commitBarkArkoorSend<T extends {
 export function resetBarkSyncLifecycleStateForTests(): void {
   abandonBarkSyncAwaitOnTeardown()
   snapshot = idleBarkSyncSnapshot()
+  for (const scopeKey of Object.keys(barkSyncSnapshotsByScope)) {
+    delete barkSyncSnapshotsByScope[scopeKey]
+  }
   sessionGeneration = 0
   inFlightSyncTracker.clearCurrent()
   listeners.clear()

@@ -10,7 +10,7 @@ import {
   orchestrateArkadeSave,
 } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator'
 import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
-import { arkadeRailScopeKey } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { arkadeRailScopeKey, arkadeRailScopesEqual } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import type { LockLifecyclePhase } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
 import {
   awaitDifferentInFlightWork,
@@ -299,6 +299,7 @@ function scheduleBackgroundWorkAfterUserFacingSync(
 
 async function handleBackgroundFullVtxoReconcileFinished(
   outcome: BackgroundFullVtxoReconcileOutcome,
+  scope: ArkadeRailScope,
 ): Promise<void> {
   if (outcome.blockedByAutonomousMode) {
     return
@@ -326,12 +327,8 @@ async function handleBackgroundFullVtxoReconcileFinished(
   if (!outcome.operatorTrustPending) {
     clearBackgroundReconcileWarning()
   }
-  const scope = getArkadeSyncLifecycleSnapshot().railScope
-  if (scope == null) {
-    return
-  }
   try {
-    await refreshArkadeStoreFromLoadedWasm(scope.arkadeAccountId, scope.walletId)
+    await refreshArkadeStoreFromLoadedWasm(scope)
     if (outcome.operatorTrustPending) {
       await invalidateOperatorTrustQueriesForScope(scope)
     }
@@ -347,10 +344,10 @@ async function handleBackgroundFullVtxoReconcileFinished(
   }
 }
 
-function ensureBackgroundFullReconcileFollowUp(): void {
+function ensureBackgroundFullReconcileFollowUp(scope: ArkadeRailScope): void {
   getArkadeWorker().setOnBackgroundFullReconcileFinished(
     proxy((outcome: BackgroundFullVtxoReconcileOutcome) =>
-      handleBackgroundFullVtxoReconcileFinished(outcome),
+      handleBackgroundFullVtxoReconcileFinished(outcome, scope),
     ),
   )
 }
@@ -358,7 +355,7 @@ function ensureBackgroundFullReconcileFollowUp(): void {
 async function refreshLiveDashboardAfterOperatorAttempt(
   scope: ArkadeRailScope,
 ): Promise<void> {
-  await refreshArkadeStoreFromLoadedWasm(scope.arkadeAccountId, scope.walletId)
+  await refreshArkadeStoreFromLoadedWasm(scope)
 }
 
 async function runArkadeOperatorSyncBody(
@@ -367,7 +364,7 @@ async function runArkadeOperatorSyncBody(
   syncKind: ArkadeSyncKind,
   teardownSignal: AbortSignal,
 ): Promise<ArkadeOperatorSyncResult> {
-  ensureBackgroundFullReconcileFollowUp()
+  ensureBackgroundFullReconcileFollowUp(scope)
   const worker = getArkadeWorker()
   let syncResult: ArkadeOperatorSyncResult
   try {
@@ -438,19 +435,6 @@ export function forceResetArkadeSyncLifecycleForTeardown(): void {
   })
 }
 
-export function detachArkadeSyncSnapshotIfDifferentWallet(nextWalletId: number): void {
-  const scopeWalletId = snapshot.railScope?.walletId
-  if (scopeWalletId == null || scopeWalletId === nextWalletId) {
-    return
-  }
-  setSnapshot({
-    syncPhase: 'not-configured',
-    railScope: null,
-    errorMessage: null,
-    warningMessages: [],
-  })
-}
-
 function arkadeSyncTargetsActiveWallet(walletId: number): boolean {
   return useWalletStore.getState().activeWalletId === walletId
 }
@@ -470,7 +454,7 @@ function clearArkadeSyncSnapshotIfItBelongsToWallet(walletId: number): void {
 export function configureArkadeSyncForLoadedRail(scope: ArkadeRailScope): void {
   const configuredForThisWallet =
     snapshot.syncPhase !== 'not-configured' &&
-    snapshot.railScope?.walletId === scope.walletId
+    arkadeRailScopesEqual(snapshot.railScope, scope)
   if (configuredForThisWallet) {
     return
   }

@@ -309,7 +309,10 @@ export async function orchestrateLightningPostLoadSync(
       const { collectLightningDashboardSyncPatches } = await import(
         '@/lib/lightning/lightning-dashboard-sync'
       )
-      return collectLightningDashboardSyncPatches()
+      return collectLightningDashboardSyncPatches({
+        walletId: params.walletId,
+        networkMode: params.networkMode,
+      })
     },
     onSyncError: params.onSyncError,
     awaitCompletion,

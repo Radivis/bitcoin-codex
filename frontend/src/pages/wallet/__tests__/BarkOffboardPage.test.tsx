@@ -8,6 +8,8 @@ import { renderWithProviders } from '@/test-utils/test-providers'
 import { useFiatDenominationStore } from '@/stores/fiatDenominationStore'
 import { useBitcoinDisplayUnitStore } from '@/stores/bitcoinDisplayUnitStore'
 import type { NetworkMode } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { onchainDashboardMapForScope } from '@/test-utils/keyed-dashboard-fixture'
 import type { BarkPendingAction } from '@/workers/bark-api'
 
 const walletStoreState = vi.hoisted(() => ({
@@ -15,6 +17,7 @@ const walletStoreState = vi.hoisted(() => ({
   activeWalletId: 1 as number | null,
   currentAddress: 'tb1qcurrent' as string | null,
   loadedDescriptorWallet: { networkMode: 'signet' as NetworkMode },
+  onchainDashboardByScope: {} as Record<string, unknown>,
 }))
 
 const featureState = vi.hoisted(() => ({
@@ -147,6 +150,21 @@ describe('BarkOffboardPage', () => {
     walletStoreState.networkMode = 'signet'
     walletStoreState.currentAddress = 'tb1qcurrent'
     walletStoreState.loadedDescriptorWallet = { networkMode: 'signet' }
+    const onchainScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
+    walletStoreState.onchainDashboardByScope = onchainDashboardMapForScope(onchainScope, {
+      currentAddress: walletStoreState.currentAddress,
+    })
     loadSnapshot.current = {
       loadPhase: 'loaded',
       networkMode: 'signet',
@@ -272,6 +290,15 @@ describe('BarkOffboardPage', () => {
     walletStoreState.networkMode = 'mainnet'
     walletStoreState.loadedDescriptorWallet = { networkMode: 'mainnet' }
     walletStoreState.currentAddress = 'bc1qcurrent'
+    walletStoreState.onchainDashboardByScope = onchainDashboardMapForScope(
+      {
+        walletId: 1,
+        networkMode: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
+      { currentAddress: 'bc1qcurrent' },
+    )
     loadSnapshot.current.networkMode = 'mainnet'
     useFiatDenominationStore.setState({ fiatDenominationMode: true, defaultFiatCurrency: 'USD' })
     fiatRatesQueryMock.mockReturnValue({

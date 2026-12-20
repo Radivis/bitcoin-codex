@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
+import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
 import { keepBarkQueryDataForSameWallet } from '@/lib/bark/bark-wallet-queries'
 import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
@@ -20,11 +21,12 @@ export function useBarkPendingActionsQuery() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const loadSnapshot = useBarkLoadLifecycleSnapshot()
+  const barkRailLoaded = useIsBarkRailLoaded()
   const syncSnapshot = useBarkSyncLifecycleSnapshot()
   const sessionReady =
     isBarkEnabled &&
     isBarkActiveForNetworkMode(networkMode) &&
-    loadSnapshot.loadPhase === 'loaded' &&
+    barkRailLoaded &&
     loadSnapshot.networkMode === networkMode &&
     activeWalletId != null
   const walletFreeForList = syncSnapshot.syncPhase !== 'syncing'

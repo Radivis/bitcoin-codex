@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
+import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
@@ -14,10 +15,11 @@ export function useBarkHistoryQuery() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const loadSnapshot = useBarkLoadLifecycleSnapshot()
+  const barkRailLoaded = useIsBarkRailLoaded()
   const sessionReady =
     isBarkEnabled &&
     isBarkActiveForNetworkMode(networkMode) &&
-    loadSnapshot.loadPhase === 'loaded' &&
+    barkRailLoaded &&
     loadSnapshot.networkMode === networkMode &&
     activeWalletId != null
 

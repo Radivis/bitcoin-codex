@@ -25,6 +25,7 @@ import {
   startArkadeSessionForNewWallet,
   startBarkSessionForNewWallet,
 } from '@/lib/wallet/new-wallet-dashboard-session'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 export type NewWalletRowInsert = {
   name: string
@@ -72,36 +73,41 @@ export async function prepareNewWalletEncryption(
   return toBitcoinNetwork(networkMode)
 }
 
-function clearStaleDashboardState(): void {
-  const walletState = useWalletStore.getState()
-  walletState.setBalance(null)
-  walletState.setTransactions([])
-  walletState.setLastSyncTime(null)
-  walletState.setCurrentAddress(null)
-}
-
 function activateNewWallet(walletId: number, firstAddress: string): void {
   const walletState = useWalletStore.getState()
-  releasePreviousWalletDashboardSession(walletId)
+  releasePreviousWalletDashboardSession()
   walletState.clearArkadeDashboardState()
   walletState.setActiveWallet(walletId)
-  walletState.setCurrentAddress(firstAddress)
   walletState.commitLoadedDescriptorWallet({
     networkMode: walletState.networkMode,
     addressType: walletState.addressType,
     accountId: walletState.accountId,
   })
+  walletState.writeOnchainDashboard(
+    {
+      walletId,
+      networkMode: walletState.networkMode,
+      addressType: walletState.addressType,
+      accountId: walletState.accountId,
+    },
+    { currentAddress: firstAddress },
+  )
   walletState.setWalletStatus('unlocked')
   startArkadeSessionForNewWallet(walletId, walletState.networkMode)
   startBarkSessionForNewWallet(walletId, walletState.networkMode)
   startAutoLockTimer(() => void orchestrateLock())
 }
 
-function recordInitialSyncFailure(setupError: unknown): void {
+function recordInitialSyncFailure(
+  setupError: unknown,
+  operationScope: OnchainRailDescriptorScope,
+): void {
   const syncErrorMessage =
     sanitizeErrorMessageForUi(errorMessage(setupError) ?? String(setupError)) ||
     'Initial sync failed'
-  useWalletStore.getState().setInitialSyncErrorMessage(syncErrorMessage)
+  useWalletStore.getState().writeOnchainDashboard(operationScope, {
+    initialSyncErrorMessage: syncErrorMessage,
+  })
   showInitialSyncFailureToast(setupError, () => {
     void retryInitialEsploraSyncWithWalletStatus()
   })
@@ -110,17 +116,18 @@ function recordInitialSyncFailure(setupError: unknown): void {
 async function runInitialOnchainSetup(walletId: number): Promise<void> {
   const walletState = useWalletStore.getState()
   const { networkMode, addressType, accountId } = walletState
-  useWalletStore.getState().setInitialSyncErrorMessage(null)
+  const operationScope = { walletId, networkMode, addressType, accountId }
+  walletState.writeOnchainDashboard(operationScope, { initialSyncErrorMessage: null })
   try {
     await orchestrateOnchainSetupAfterPersist({
       walletId,
       networkMode,
       addressType,
       accountId,
-      onSyncError: recordInitialSyncFailure,
+      onSyncError: (setupError) => recordInitialSyncFailure(setupError, operationScope),
     })
   } catch (setupError: unknown) {
-    recordInitialSyncFailure(setupError)
+    recordInitialSyncFailure(setupError, operationScope)
   }
 }
 
@@ -166,7 +173,6 @@ export async function persistAndActivateNewWallet(
 
   await closeArkadeSessionForWalletSwitch()
   await closeBarkSessionForWalletChange()
-  clearStaleDashboardState()
   activateNewWallet(walletId, firstAddress)
   await runInitialOnchainSetup(walletId)
   return walletId

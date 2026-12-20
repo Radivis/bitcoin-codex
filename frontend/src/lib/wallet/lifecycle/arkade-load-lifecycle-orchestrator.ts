@@ -55,6 +55,7 @@ export type { ArkadeLoadLifecycleSnapshot, ArkadeLoadParams } from '@/lib/wallet
 let snapshot: ArkadeLoadLifecycleSnapshot = {
   loadPhase: 'not-configured',
   networkMode: null,
+  railScope: null,
   errorMessage: null,
 }
 
@@ -209,40 +210,14 @@ function failArkadeSessionStart(networkMode: ArkadeSupportedNetworkMode, error: 
   setSnapshot({
     loadPhase: 'load-error',
     networkMode,
+    railScope: snapshot.railScope,
     errorMessage: userFacingLifecycleErrorMessage(error, LIFECYCLE_LOAD_ERROR_FALLBACK),
   })
   throw error
 }
 
-/** True when the loaded Arkade rail belongs to this wallet, not a previous session. */
-export function arkadeLoadedSessionMatchesWallet(walletId: number): boolean {
-  return snapshot.loadPhase === 'loaded' && lastLoadParams?.walletId === walletId
-}
-
-/**
- * Forget a loaded Arkade snapshot that belongs to another wallet.
- * In-flight load work is left running so it can notice the wallet change and stop.
- */
-export function detachArkadeLoadSnapshotIfDifferentWallet(nextWalletId: number): void {
-  if (snapshot.loadPhase === 'not-configured') {
-    return
-  }
-  if (lastLoadParams?.walletId === nextWalletId) {
-    return
-  }
-  lastOpenedSessionKey = null
-  lastLoadedAccountId = null
-  setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
-}
-
-function abandonArkadeLoadIfActiveWalletChanged(walletId: number): boolean {
-  if (useWalletStore.getState().activeWalletId === walletId) {
-    return false
-  }
-  if (snapshot.loadPhase === 'loading' && lastLoadParams?.walletId === walletId) {
-    setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
-  }
-  return true
+function arkadeLoadStillOwnsSnapshot(walletId: number, networkMode: NetworkMode): boolean {
+  return lastLoadParams?.walletId === walletId && lastLoadParams?.networkMode === networkMode
 }
 
 export function getArkadeLoadLifecycleSnapshot(): ArkadeLoadLifecycleSnapshot {
@@ -278,7 +253,7 @@ export function forceResetArkadeLoadLifecycleForTeardown(): void {
   lastOpenedSessionKey = null
   lastLoadedAccountId = null
   inFlightLoadTracker.clearCurrent()
-  setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+  setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
 }
 
 export function syncArkadeLoadLifecycleWithLockPhase(lockPhase: LockLifecyclePhase): void {
@@ -292,7 +267,7 @@ export function syncArkadeLoadLifecycleWithLockPhase(lockPhase: LockLifecyclePha
   }
   lastOpenedSessionKey = null
   lastLoadedAccountId = null
-  setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+  setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
 }
 
 export async function orchestrateArkadeLoad(params: ArkadeLoadParams): Promise<void> {
@@ -301,12 +276,12 @@ export async function orchestrateArkadeLoad(params: ArkadeLoadParams): Promise<v
   if (!isArkadeActiveForNetworkMode(networkMode)) {
     const { closeArkadeSession } = await import('@/lib/arkade/arkade-session-service')
     await closeArkadeSession()
-    setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+    setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
     return
   }
 
   if (!isArkadeSupportedNetworkMode(networkMode)) {
-    setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+    setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
     return
   }
 
@@ -326,12 +301,15 @@ export async function orchestrateArkadeLoad(params: ArkadeLoadParams): Promise<v
   if (afterDifferentWork != null) {
     return afterDifferentWork
   }
-  if (abandonArkadeLoadIfActiveWalletChanged(walletId)) {
-    return
-  }
 
   lastLoadParams = persistedParams
-  setSnapshot({ loadPhase: 'loading', networkMode, errorMessage: null })
+  const snapshotBeforeLoad = getArkadeLoadLifecycleSnapshot()
+  setSnapshot({
+    loadPhase: 'loading',
+    networkMode,
+    railScope: lastLoadedAccountId == null ? null : { walletId, networkMode, arkadeAccountId: lastLoadedAccountId },
+    errorMessage: null,
+  })
 
   return inFlightLoadTracker.begin(key, async () => {
     const generation = loadGeneration
@@ -356,11 +334,20 @@ export async function orchestrateArkadeLoad(params: ArkadeLoadParams): Promise<v
       if (sessionStartTimedOut) {
         failArkadeSessionStart(networkMode, new SessionStartTimeoutError('Arkade'))
       }
-      if (!isStillCurrent() || abandonArkadeLoadIfActiveWalletChanged(walletId)) {
+      if (!isStillCurrent() || !arkadeLoadStillOwnsSnapshot(walletId, networkMode)) {
+        return
+      }
+      if (arkadeAccountId === '') {
+        setSnapshot(snapshotBeforeLoad)
         return
       }
       lastLoadedAccountId = arkadeAccountId
-      setSnapshot({ loadPhase: 'loaded', networkMode, errorMessage: null })
+      setSnapshot({
+        loadPhase: 'loaded',
+        networkMode,
+        railScope: { walletId, networkMode, arkadeAccountId },
+        errorMessage: null,
+      })
       configureArkadeSyncForLoadedRail({
         walletId,
         networkMode,
@@ -387,9 +374,12 @@ export async function orchestrateArkadeLoad(params: ArkadeLoadParams): Promise<v
       if (arkadeLoadWasSuperseded(generation)) {
         return
       }
-      const activeWalletChanged = abandonArkadeLoadIfActiveWalletChanged(walletId)
       terminateArkadeWorker()
-      if (activeWalletChanged) {
+      if (!arkadeLoadStillOwnsSnapshot(walletId, networkMode)) {
+        throw error
+      }
+      if (useWalletStore.getState().activeWalletId !== walletId) {
+        setSnapshot(snapshotBeforeLoad)
         throw error
       }
       failArkadeSessionStart(networkMode, error)
@@ -412,7 +402,7 @@ export async function orchestrateArkadeRetryLoad(): Promise<void> {
 export function resetArkadeLoadLifecycleStateForTests(): void {
   loadGeneration = 0
   clearArkadeSessionStartTimeout()
-  snapshot = { loadPhase: 'not-configured', networkMode: null, errorMessage: null }
+  snapshot = { loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null }
   inFlightLoadTracker.clearCurrent()
   lastLoadParams = null
   lastOpenedSessionKey = null

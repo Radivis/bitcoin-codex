@@ -13,6 +13,10 @@ import {
   type NetworkMode,
 } from '@/stores/walletStore'
 import {
+  useActiveOnchainDashboardValues,
+} from '@/hooks/useActiveDashboardValues'
+import { writeCommittedOnchainDashboard } from '@/lib/wallet/session/active-dashboard-values'
+import {
   hasNetworkConnectedWallet,
   useLightningStore,
 } from '@/stores/lightningStore'
@@ -87,10 +91,7 @@ import {
 
 function InitialSyncErrorBanner() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const message = useWalletStore((walletState) => walletState.initialSyncErrorMessage)
-  const setInitialSyncErrorMessage = useWalletStore(
-    (walletState) => walletState.setInitialSyncErrorMessage,
-  )
+  const message = useActiveOnchainDashboardValues().initialSyncErrorMessage
   const onchainSyncPhase = useOnchainSyncLifecycleSnapshot().syncPhase
   const isOnchainSyncing = onchainSyncPhase === 'syncing'
 
@@ -113,7 +114,7 @@ function InitialSyncErrorBanner() {
       }}
       secondaryAction={{
         label: 'Dismiss',
-        onClick: () => setInitialSyncErrorMessage(null),
+        onClick: () => writeCommittedOnchainDashboard({ initialSyncErrorMessage: null }),
         disabled: isOnchainSyncing,
       }}
     />
@@ -129,7 +130,7 @@ function BalanceDesignCard({
   hasCompanionRailBalance: boolean
 }) {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const balance = useWalletStore((walletState) => walletState.balance)
+  const balance = useActiveOnchainDashboardValues().balance
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const onchainEsploraSyncQuery = useOnchainEsploraSyncMetadataQuery()
   const onchainRail = useOnchainRailSnapshot()
@@ -217,10 +218,10 @@ function BalanceDesignCard({
                 {walletOnChainSectionLabel(networkMode)}
               </p>
             )}
-            {onchainLoadSnapshot.loadPhase === 'load-error' ? (
+            {onchainRail.loadPhase === 'load-error' ? (
               <RailLoadErrorBanner
                 rail="onchain"
-                loadPhase={onchainLoadSnapshot.loadPhase}
+                loadPhase={onchainRail.loadPhase}
                 errorMessage={onchainLoadSnapshot.errorMessage}
                 onRetry={() => {
                   void orchestrateOnchainRetryLoad()
@@ -321,7 +322,7 @@ function BalanceDesignCard({
                 <RailSyncErrorBanner
                   rail="onchain"
                   syncPhase={onchainRail.syncPhase}
-                  loadPhase={onchainLoadSnapshot.loadPhase}
+                  loadPhase={onchainRail.loadPhase}
                   errorMessage={onchainSyncSnapshot.errorMessage}
                   onRetry={() => onchainIncrementalSync.mutate()}
                   isRetrying={
@@ -337,7 +338,7 @@ function BalanceDesignCard({
                   isSyncPending={onchainIncrementalSync.isPending}
                   railConfigured={onchainRail.loadPhase !== 'not-configured'}
                   syncErrorMessage={onchainSyncSnapshot.errorMessage}
-                  syncErrorDetailInBanner={onchainLoadSnapshot.loadPhase === 'loaded'}
+                  syncErrorDetailInBanner={onchainRail.loadPhase === 'loaded'}
                   secondaryAction={
                   FULL_RESCAN_NETWORKS.includes(networkMode) ? (
                     <InfomodeWrapper
@@ -395,7 +396,7 @@ function useHasCompanionRailBalance(): boolean {
 
 function RecentTransactions() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const transactions = useWalletStore((walletState) => walletState.transactions)
+  const transactions = useActiveOnchainDashboardValues().transactions
   const localTipHeightQuery = useOnchainLocalTipHeightQuery()
   const localTipHeight = localTipHeightQuery.data ?? null
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)

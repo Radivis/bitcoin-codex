@@ -5,14 +5,33 @@ const orchestrateOnchainSyncThenSave = vi.fn()
 const loadCustomEsploraUrl = vi.fn()
 const getBalance = vi.fn()
 const getTransactionList = vi.fn()
-const setBalance = vi.fn()
-const setTransactions = vi.fn()
+const writeOnchainDashboard = vi.fn()
 const walletState = {
   activeWalletId: 1 as number | null,
+}
+const wasmDescriptorScope = {
+  current: {
+    walletId: 1,
+    networkMode: 'signet' as 'signet' | 'lab',
+    addressType: 'taproot' as const,
+    accountId: 0,
+  },
 }
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   orchestrateOnchainLoad: (...args: unknown[]) => orchestrateOnchainLoad(...args),
+  getOnchainWasmDescriptorScope: () => wasmDescriptorScope.current,
+  onchainWasmStillHoldsOperationScope: (
+    operationScope: typeof wasmDescriptorScope.current,
+  ) => {
+    const wasmScope = wasmDescriptorScope.current
+    return (
+      wasmScope.walletId === operationScope.walletId &&
+      wasmScope.networkMode === operationScope.networkMode &&
+      wasmScope.addressType === operationScope.addressType &&
+      wasmScope.accountId === operationScope.accountId
+    )
+  },
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
@@ -42,8 +61,7 @@ vi.mock('@/stores/walletStore', () => ({
   useWalletStore: {
     getState: () => ({
       activeWalletId: walletState.activeWalletId,
-      setBalance,
-      setTransactions,
+      writeOnchainDashboard,
     }),
   },
 }))
@@ -66,6 +84,12 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
     getBalance.mockResolvedValue({ totalSats: 0 })
     getTransactionList.mockResolvedValue([])
     walletState.activeWalletId = 1
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'signet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
   })
 
   it('runs load then starts one setupInitial full scan without waiting for it', async () => {
@@ -102,6 +126,12 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
   })
 
   it('refreshes WASM balance/tx only when no Esplora URL (lab)', async () => {
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'lab',
+      addressType: 'taproot',
+      accountId: 0,
+    }
     await orchestrateOnchainSetupAfterPersist({
       ...setupParams,
       networkMode: 'lab',
@@ -111,19 +141,26 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
     expect(orchestrateOnchainSyncThenSave).not.toHaveBeenCalled()
     expect(getBalance).toHaveBeenCalled()
     expect(getTransactionList).toHaveBeenCalled()
-    expect(setBalance).toHaveBeenCalled()
-    expect(setTransactions).toHaveBeenCalled()
+    expect(writeOnchainDashboard).toHaveBeenCalled()
   })
 
-  it('does not write lab balance when the active wallet changed', async () => {
+  it('writes lab balance under the setup operation scope', async () => {
     walletState.activeWalletId = 2
+    wasmDescriptorScope.current = {
+      walletId: 1,
+      networkMode: 'lab',
+      addressType: 'taproot',
+      accountId: 0,
+    }
 
     await orchestrateOnchainSetupAfterPersist({
       ...setupParams,
       networkMode: 'lab',
     })
 
-    expect(setBalance).not.toHaveBeenCalled()
-    expect(setTransactions).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 1, networkMode: 'lab' }),
+      expect.anything(),
+    )
   })
 })

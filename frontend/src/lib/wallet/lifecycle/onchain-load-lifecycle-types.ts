@@ -5,6 +5,7 @@ export type OnchainLoadLifecycleSnapshot = {
   loadPhase: LoadLifecyclePhase
   /** Set when the rail leaves not-configured; used for lab sync stub derivation. */
   networkMode: NetworkMode | null
+  railScope: import('@/lib/wallet/lifecycle/onchain-rail-types').OnchainRailDescriptorScope | null
   errorMessage: string | null
 }
 

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useWalletStore } from '@/stores/walletStore'
 import { useIsOnchainRailLoaded } from '@/hooks/useOnchainLifecycleSnapshots'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import {
   getActiveDescriptorWalletKey,
   onchainEsploraSyncMetadataQueryKey,
@@ -9,7 +10,7 @@ import {
 
 export function useOnchainEsploraSyncMetadataQuery() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const lastSyncTime = useWalletStore((walletState) => walletState.lastSyncTime)
+  const lastSyncTime = useActiveOnchainDashboardValues().lastSyncTime
   const descriptorWalletKey = getActiveDescriptorWalletKey()
   const onchainRailLoaded = useIsOnchainRailLoaded()
 

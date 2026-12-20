@@ -18,6 +18,7 @@ import {
   DesignCardDescription,
 } from '@/components/design/DesignCard'
 import { PageHeader } from '@/components/PageHeader'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
 import { useMainnetFiatAmountProps } from '@/hooks/useMainnetFiatAmountProps'
@@ -43,7 +44,7 @@ const CONFIRMATION_NOTE =
 
 export function BarkOffboardPage() {
   const networkMode = useWalletStore(selectCommittedNetworkMode)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const currentAddress = useActiveOnchainDashboardValues().currentAddress
   const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const loadSnapshot = useBarkLoadLifecycleSnapshot()
   const spendableSats = useBarkSyncLifecycleSnapshot().spendableSats

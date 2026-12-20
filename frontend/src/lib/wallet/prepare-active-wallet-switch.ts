@@ -34,7 +34,7 @@ export async function prepareActiveWalletSwitch(walletId: number): Promise<void>
   await awaitInFlightWalletSecretsWrites()
   await leaveArkadeSessionForWalletSwitch()
   await closeBarkSessionForWalletChange()
-  releasePreviousWalletDashboardSession(walletId)
+  releasePreviousWalletDashboardSession()
   useLightningStore.getState().purgeLightningConnectionsFromMemory()
   removeLightningConnectionsHydrationQueries()
   syncAllRailLifecyclesWithLockPhase('locked')

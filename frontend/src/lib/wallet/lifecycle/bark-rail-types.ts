@@ -1,5 +1,6 @@
 import { railScopesEqual } from '@/lib/wallet/lifecycle/rail-scope-equality'
 import type { BarkRailNetwork } from '@/lib/wallet/wallet-domain-types'
+import type { NetworkMode } from '@/stores/walletStore'
 
 export type BarkRailScope = {
   walletId: number
@@ -7,7 +8,7 @@ export type BarkRailScope = {
 }
 
 export function barkRailScopeKey(
-  scope: Pick<BarkRailScope, 'walletId' | 'networkMode'>,
+  scope: { walletId: number; networkMode: NetworkMode },
 ): string {
   return `${scope.walletId}:${scope.networkMode}`
 }

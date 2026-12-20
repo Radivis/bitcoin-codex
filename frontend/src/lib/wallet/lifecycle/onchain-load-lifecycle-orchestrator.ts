@@ -3,6 +3,7 @@ import { useCryptoStore } from '@/stores/cryptoStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import {
   onchainRailDescriptorScopeKey,
+  onchainRailDescriptorScopesEqual,
   type OnchainRailDescriptorScope,
 } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { signingContextForWalletLoad } from '@/lib/wallet/active-wallet-signing-load-params'
@@ -51,6 +52,7 @@ export function getOnchainLoadHydrationForPostUnlock(): OnchainLoadHydration | n
 let snapshot: OnchainLoadLifecycleSnapshot = {
   loadPhase: 'not-configured',
   networkMode: null,
+  railScope: null,
   errorMessage: null,
 }
 
@@ -60,8 +62,9 @@ const inFlightLoadTracker = createInFlightLifecycleTracker()
 let lastLoadParams: OnchainLoadParams | null = null
 /**
  * Descriptor in WASM and whether its load phase finished.
- * `loaded` is a wallet a switch may persist. `loading` is a destination whose
- * load was superseded before it finished, so its changeset must not be written.
+ * `loaded` is a wallet a switch may persist or spend. `loading` is a destination
+ * already in WASM whose load has not finished, so it must not be read, persisted,
+ * or spent as that descriptor.
  */
 let wasmDescriptorLoad: {
   scope: OnchainRailDescriptorScope
@@ -72,13 +75,32 @@ export function getOnchainWasmDescriptorScope(): OnchainRailDescriptorScope | nu
   return wasmDescriptorLoad?.scope ?? null
 }
 
+export function onchainWasmStillHoldsOperationScope(
+  operationScope: OnchainRailDescriptorScope,
+): boolean {
+  return onchainWasmDescriptorIsLoaded(operationScope)
+}
+
+export function requireOnchainWasmHoldsOperationScope(
+  operationScope: OnchainRailDescriptorScope | null,
+): asserts operationScope is OnchainRailDescriptorScope {
+  if (operationScope == null || !onchainWasmStillHoldsOperationScope(operationScope)) {
+    throw new Error('On-chain WASM wallet changed')
+  }
+}
+
 export function noteOnchainWasmDescriptorScope(scope: OnchainRailDescriptorScope): void {
   wasmDescriptorLoad = { scope, loadPhase: 'loaded' }
 }
 
+/** Record a destination that is in WASM before its load phase finishes. */
+export function noteOnchainWasmDescriptorLoading(scope: OnchainRailDescriptorScope): void {
+  wasmDescriptorLoad = { scope, loadPhase: 'loading' }
+}
+
 /** Remember a destination load that did not finish. Do not persist it. */
 export function wrapUpAbortedOnchainSwitchLoad(scope: OnchainRailDescriptorScope): void {
-  wasmDescriptorLoad = { scope, loadPhase: 'loading' }
+  noteOnchainWasmDescriptorLoading(scope)
 }
 
 /**
@@ -115,11 +137,26 @@ export function outgoingChangesetPersistScope(
   return initialScope
 }
 
-function onchainLoadTargetsActiveWallet(walletId: number): boolean {
-  return useWalletStore.getState().activeWalletId === walletId
+function onchainLoadTargetsActiveDescriptor(
+  params: Pick<OnchainLoadParams, 'walletId' | 'networkMode' | 'addressType' | 'accountId'>,
+): boolean {
+  if (useWalletStore.getState().activeWalletId !== params.walletId) {
+    return false
+  }
+  if (lastLoadParams == null) {
+    return false
+  }
+  // Destination loads run while the store still holds the previous committed
+  // network and address type. The latest requested load is the active target.
+  return onchainRailDescriptorScopesEqual(
+    descriptorScopeFromLoad(lastLoadParams),
+    descriptorScopeFromLoad(params),
+  )
 }
 
-function descriptorScopeFromLoad(params: OnchainLoadParams): OnchainRailDescriptorScope {
+function descriptorScopeFromLoad(
+  params: Pick<OnchainLoadParams, 'walletId' | 'networkMode' | 'addressType' | 'accountId'>,
+): OnchainRailDescriptorScope {
   return {
     walletId: params.walletId,
     networkMode: params.networkMode,
@@ -143,6 +180,7 @@ function resetOnchainLoadSnapshot(): void {
   setSnapshot({
     loadPhase: 'not-configured',
     networkMode: null,
+    railScope: null,
     errorMessage: null,
   })
 }
@@ -151,6 +189,7 @@ function publishLoadedOnchainSnapshot(params: OnchainLoadParams): void {
   setSnapshot({
     loadPhase: 'loaded',
     networkMode: params.networkMode,
+    railScope: descriptorScopeFromLoad(params),
     errorMessage: null,
   })
   if (params.networkMode === 'lab') {
@@ -178,19 +217,32 @@ function settleAbortedOnchainLoad(params: OnchainLoadParams): void {
   resetOnchainLoadSnapshot()
 }
 
-function abandonOnchainLoadIfActiveWalletChanged(walletId: number): boolean {
-  if (onchainLoadTargetsActiveWallet(walletId)) {
+function abandonOnchainLoadIfActiveDescriptorChanged(params: OnchainLoadParams): boolean {
+  if (onchainLoadTargetsActiveDescriptor(params)) {
     return false
   }
-  if (snapshot.loadPhase === 'loading' && lastLoadParams?.walletId === walletId) {
+  if (
+    snapshot.loadPhase === 'loading' &&
+    lastLoadParams != null &&
+    onchainRailDescriptorScopesEqual(
+      descriptorScopeFromLoad(lastLoadParams),
+      descriptorScopeFromLoad(params),
+    )
+  ) {
     resetOnchainLoadSnapshot()
   }
   return true
 }
 
-function isOnchainLoadFailedForNetwork(networkMode: OnchainLoadParams['networkMode']): boolean {
+function isOnchainLoadFailedForScope(params: OnchainLoadParams): boolean {
   const current = getOnchainLoadLifecycleSnapshot()
-  return current.loadPhase === 'load-error' && current.networkMode === networkMode
+  if (current.loadPhase !== 'load-error') {
+    return false
+  }
+  if (current.railScope == null) {
+    return current.networkMode === params.networkMode
+  }
+  return onchainRailDescriptorScopesEqual(current.railScope, descriptorScopeFromLoad(params))
 }
 
 function loadKey(params: OnchainLoadParams): string {
@@ -217,7 +269,7 @@ async function runWasmLoad(
   const clearLastSyncTime = params.clearLastSyncTime ?? false
 
   await waitForCryptoWorkerHealthy()
-  if (!onchainLoadTargetsActiveWallet(walletId)) {
+  if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }
   const network = toBitcoinNetwork(networkMode)
@@ -227,17 +279,16 @@ async function runWasmLoad(
     targetAddressType: addressType,
     targetAccountId: accountId,
   })
-  if (!onchainLoadTargetsActiveWallet(walletId)) {
+  if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }
 
   const { loadWallet, getCurrentAddress } = useCryptoStore.getState()
-  const walletStateBeforeLoad = useWalletStore.getState()
-  walletStateBeforeLoad.setCurrentAddress(null)
-  walletStateBeforeLoad.setBalance(null)
-  walletStateBeforeLoad.setTransactions([])
   if (clearLastSyncTime) {
-    walletStateBeforeLoad.setLastSyncTime(null)
+    useWalletStore.getState().writeOnchainDashboard(
+      { walletId, networkMode, addressType, accountId },
+      { lastSyncTime: null },
+    )
   }
 
   const signingContext = await signingContextForWalletLoad({ walletId, addressType, accountId })
@@ -252,7 +303,8 @@ async function runWasmLoad(
     ...signingContext,
   })
   onDestinationLoadedIntoWasm()
-  if (!onchainLoadTargetsActiveWallet(walletId)) {
+  noteOnchainWasmDescriptorLoading({ walletId, networkMode, addressType, accountId })
+  if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }
   lastOnchainLoadHydration = {
@@ -261,7 +313,7 @@ async function runWasmLoad(
   }
 
   const address = await getCurrentAddress()
-  if (!onchainLoadTargetsActiveWallet(walletId)) {
+  if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }
   if (params.signal?.aborted) {
@@ -270,7 +322,10 @@ async function runWasmLoad(
   }
   const loadedWalletState = useWalletStore.getState()
   noteOnchainWasmDescriptorScope({ walletId, networkMode, addressType, accountId })
-  loadedWalletState.setCurrentAddress(address)
+  loadedWalletState.writeOnchainDashboard(
+    { walletId, networkMode, addressType, accountId },
+    { currentAddress: address },
+  )
   loadedWalletState.commitLoadedDescriptorWallet({
     networkMode,
     addressType,
@@ -279,8 +334,8 @@ async function runWasmLoad(
   loadedWalletState.setWalletStatus('unlocked')
 
   if (networkMode !== 'lab') {
-    await refreshWalletStoreFromLoadedBdk(walletId)
-    if (!onchainLoadTargetsActiveWallet(walletId)) {
+    await refreshWalletStoreFromLoadedBdk({ walletId, networkMode, addressType, accountId })
+    if (!onchainLoadTargetsActiveDescriptor(params)) {
       return
     }
     invalidateOnchainDashboardQueries()
@@ -324,20 +379,8 @@ export function syncOnchainLoadLifecycleWithLockPhase(lockPhase: LockLifecyclePh
   ) {
     return
   }
-  setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+  setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
   lastOnchainLoadHydration = null
-}
-
-/** Drop a load snapshot that still describes a wallet the user has left. */
-export function detachOnchainLoadSnapshotIfDifferentWallet(nextWalletId: number): void {
-  if (snapshot.loadPhase === 'not-configured') {
-    return
-  }
-  if (lastLoadParams?.walletId === nextWalletId) {
-    return
-  }
-  lastOnchainLoadHydration = null
-  resetOnchainLoadSnapshot()
 }
 
 export async function awaitOnchainLoadQuiescence(): Promise<void> {
@@ -352,7 +395,7 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
   const current = getOnchainLoadLifecycleSnapshot()
   if (
     current.loadPhase === 'loaded' &&
-    current.networkMode === params.networkMode &&
+    onchainRailDescriptorScopesEqual(current.railScope, descriptorScopeFromLoad(params)) &&
     inFlightLoadTracker.getCurrent() == null
   ) {
     return
@@ -361,7 +404,12 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
     return
   }
 
-  setSnapshot({ loadPhase: 'loaded', networkMode: params.networkMode, errorMessage: null })
+  setSnapshot({
+    loadPhase: 'loaded',
+    networkMode: params.networkMode,
+    railScope: descriptorScopeFromLoad(params),
+    errorMessage: null,
+  })
   if (params.networkMode !== 'lab') {
     configureOnchainSyncForLoadedRail({
       walletId: params.walletId,
@@ -373,7 +421,7 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
 }
 
 export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise<void> {
-  if (isOnchainLoadFailedForNetwork(params.networkMode) && !params.allowRetryFromError) {
+  if (isOnchainLoadFailedForScope(params) && !params.allowRetryFromError) {
     return
   }
 
@@ -398,13 +446,14 @@ export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise
     setSnapshot({
       loadPhase: 'loading',
       networkMode: params.networkMode,
+      railScope: descriptorScopeFromLoad(params),
       errorMessage: null,
     })
     try {
       await runWasmLoad(params, () => {
         destinationLoadedIntoWasm = true
       })
-      if (abandonOnchainLoadIfActiveWalletChanged(params.walletId)) {
+      if (abandonOnchainLoadIfActiveDescriptorChanged(params)) {
         resetOnchainLoadSnapshot()
         return
       }
@@ -421,12 +470,13 @@ export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise
         settleAbortedOnchainLoad(params)
         return
       }
-      if (abandonOnchainLoadIfActiveWalletChanged(params.walletId)) {
+      if (abandonOnchainLoadIfActiveDescriptorChanged(params)) {
         throw error
       }
       setSnapshot({
         loadPhase: 'load-error',
         networkMode: params.networkMode,
+        railScope: descriptorScopeFromLoad(params),
         errorMessage: userFacingLifecycleErrorMessage(error, LIFECYCLE_LOAD_ERROR_FALLBACK),
       })
       throw error
@@ -443,7 +493,7 @@ export async function orchestrateOnchainRetryLoad(): Promise<void> {
 
 /** @internal Test-only reset */
 export function resetOnchainLoadLifecycleStateForTests(): void {
-  snapshot = { loadPhase: 'not-configured', networkMode: null, errorMessage: null }
+  snapshot = { loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null }
   inFlightLoadTracker.clearCurrent()
   lastLoadParams = null
   lastOnchainLoadHydration = null

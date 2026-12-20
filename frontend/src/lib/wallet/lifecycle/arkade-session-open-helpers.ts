@@ -63,12 +63,23 @@ export async function tryReuseExistingArkadeSession(params: {
     if (useWalletStore.getState().activeWalletId !== params.walletId) {
       return null
     }
-    await publishArkadeDashboardFromOpenSession(params.account.id, params.walletId)
+    await publishArkadeDashboardFromOpenSession({
+      walletId: params.walletId,
+      networkMode: params.networkMode,
+      arkadeAccountId: params.account.id,
+    })
     if (useWalletStore.getState().activeWalletId !== params.walletId) {
       return null
     }
     useWalletStore.getState().setActiveArkadeAccountId(params.account.id)
-    useWalletStore.getState().setLastOperatorSyncTime(null)
+    useWalletStore.getState().writeArkadeDashboard(
+      {
+        walletId: params.walletId,
+        networkMode: params.networkMode,
+        arkadeAccountId: params.account.id,
+      },
+      { lastOperatorSyncTime: null },
+    )
     return params.account.id
   } catch {
     params.sessionReuseState.setLastOpenedSessionKey(null)
@@ -156,16 +167,30 @@ export async function hydrateArkadeDashboardAfterSessionOpen(params: {
   if (params.abandonIf?.() || useWalletStore.getState().activeWalletId !== params.walletId) {
     return
   }
-  useWalletStore.getState().setLastOperatorSyncTime(null)
-  await publishArkadeDashboardFromOpenSession(params.arkadeAccountId, params.walletId)
+  useWalletStore.getState().writeArkadeDashboard(
+    {
+      walletId: params.walletId,
+      networkMode: params.networkMode,
+      arkadeAccountId: params.arkadeAccountId,
+    },
+    { lastOperatorSyncTime: null },
+  )
+  await publishArkadeDashboardFromOpenSession({
+    walletId: params.walletId,
+    networkMode: params.networkMode,
+    arkadeAccountId: params.arkadeAccountId,
+  })
   if (params.abandonIf?.() || useWalletStore.getState().activeWalletId !== params.walletId) {
     return
   }
-  if (params.signerMigrationHint != null) {
-    useWalletStore.getState().setArkadeSignerMigrationHint(params.signerMigrationHint)
-  } else {
-    useWalletStore.getState().setArkadeSignerMigrationHint(null)
-  }
+  useWalletStore.getState().writeArkadeDashboard(
+    {
+      walletId: params.walletId,
+      networkMode: params.networkMode,
+      arkadeAccountId: params.arkadeAccountId,
+    },
+    { signerMigrationHint: params.signerMigrationHint ?? null },
+  )
   useWalletStore.getState().setActiveArkadeAccountId(params.arkadeAccountId)
   params.sessionReuseState.setLastOpenedSessionKey(
     arkadeSessionKey(params.walletId, params.networkMode, params.arkadeAccountId),

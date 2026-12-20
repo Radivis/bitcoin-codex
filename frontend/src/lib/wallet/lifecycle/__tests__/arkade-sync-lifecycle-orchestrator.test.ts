@@ -233,7 +233,11 @@ describe('arkade-sync-lifecycle-orchestrator', () => {
     syncWithOperator.mockRejectedValue(new Error('operator down'))
 
     await expect(orchestrateArkadeSyncThenSave(syncParams)).rejects.toThrow('operator down')
-    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith('conn-1', 1)
+    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
     expect(getArkadeSyncLifecycleSnapshot()).toEqual({
       syncPhase: 'sync-error',
       railScope: {
@@ -461,7 +465,11 @@ describe('arkade-sync-lifecycle-orchestrator', () => {
     })
 
     expect(callOrder).toEqual(['migrate', 'save', 'sync'])
-    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith('conn-1', 1)
+    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
   })
 
   it('coalesced signerMigration returns migration result to all callers', async () => {
@@ -667,6 +675,41 @@ describe('arkade-sync-lifecycle-orchestrator', () => {
     expect(getArkadeSyncLifecycleSnapshot().warningMessages).toEqual(['keys still stale'])
   })
 
+  it('background Arkade reconcile refreshes the session scope that started the work', async () => {
+    await orchestrateArkadeSyncThenSave(syncParams)
+    const onFinished = setOnBackgroundFullReconcileFinished.mock.lastCall?.[0] as
+      | ((outcome: { ok: boolean }) => Promise<void>)
+      | undefined
+
+    configureArkadeSyncForLoadedRail({
+      walletId: 2,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-2',
+    })
+    useWalletStore.setState({ activeWalletId: 2 })
+    await orchestrateArkadeSyncThenSave({
+      walletId: 2,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-2',
+      syncKind: 'manual',
+    })
+    refreshArkadeStoreFromLoadedWasm.mockClear()
+    orchestrateArkadeSave.mockClear()
+
+    await onFinished?.({ ok: true })
+
+    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
+    expect(orchestrateArkadeSave).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
+  })
+
   it('operator-trust-pending background reconcile keeps the reconcile warning and still saves', async () => {
     await orchestrateArkadeSyncThenSave(syncParams)
     const onFinished = setOnBackgroundFullReconcileFinished.mock.lastCall?.[0] as
@@ -686,7 +729,11 @@ describe('arkade-sync-lifecycle-orchestrator', () => {
     await onFinished?.({ ok: true, operatorTrustPending: true })
 
     expect(getArkadeSyncLifecycleSnapshot().warningMessages).toEqual(['reconcile failed'])
-    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith('conn-1', 1)
+    expect(refreshArkadeStoreFromLoadedWasm).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'mutinynet',
+      arkadeAccountId: 'conn-1',
+    })
     expect(orchestrateArkadeSave).toHaveBeenCalled()
   })
 

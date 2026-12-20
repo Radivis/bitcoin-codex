@@ -8,3 +8,15 @@ export function railScopesEqual<TScope>(
   }
   return scopeKey(left) === scopeKey(right)
 }
+
+export function railPhaseForActiveScope<TScope, TPhase extends string>(
+  snapshotScope: TScope | null | undefined,
+  activeScope: TScope | null | undefined,
+  phase: TPhase,
+  scopesEqual: (
+    left: TScope | null | undefined,
+    right: TScope | null | undefined,
+  ) => boolean,
+): TPhase | 'not-configured' {
+  return scopesEqual(snapshotScope, activeScope) ? phase : 'not-configured'
+}

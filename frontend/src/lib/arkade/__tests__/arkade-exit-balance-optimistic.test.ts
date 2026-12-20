@@ -1,11 +1,23 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
+
+vi.mock('@/db/storage-adapter', () => ({
+  sqliteStorage: {
+    getItem: async () => null,
+    setItem: async () => undefined,
+    removeItem: async () => undefined,
+  },
+}))
 import {
   applyOptimisticExitBalanceDeduction,
   reconcileBalanceAfterExitOperation,
   revertOptimisticExitBalanceDeduction,
+  writeReconciledExitBalance,
 } from '@/lib/arkade/arkade-exit-balance-optimistic'
 import { arkadeBalanceQueryKey } from '@/lib/arkade/arkade-query-keys'
+import { arkadeRailScopeKey } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { useWalletStore } from '@/stores/walletStore'
 
 const walletId = 1
 const networkMode = 'mutinynet' as const
@@ -148,5 +160,47 @@ describe('arkade-exit-balance-optimistic', () => {
     expect(reconciled.confirmedSats).toBe(19_397)
     expect(reconciled.offchainSpendableSats).toBe(19_397)
     expect(reconciled.unilateralExitInProgressSats).toBe(180_603)
+  })
+
+  it('reconcile exit balance writes the mutation operation scope after getBalance', () => {
+    useWalletStore.getState().resetWallet()
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: { walletId: 2, networkMode: 'mutinynet', arkadeAccountId: 'conn-2' },
+      bark: null,
+    })
+    const queryClient = new QueryClient()
+    const context = {
+      balanceKey: arkadeBalanceQueryKey({ walletId, networkMode, arkadeAccountId }),
+      previousBalance: {
+        confirmedSats: 200_000,
+        totalSats: 200_000,
+      },
+      deductedSats: 10_000,
+      exitField: 'unilateralExitInProgressSats' as const,
+      operationScope: { walletId, networkMode, arkadeAccountId },
+    }
+    const reconciled = {
+      confirmedSats: 190_000,
+      totalSats: 190_000,
+    }
+
+    writeReconciledExitBalance(queryClient, context, reconciled)
+
+    expect(
+      useWalletStore.getState().arkadeDashboardByScope[
+        arkadeRailScopeKey(context.operationScope)
+      ]?.balance,
+    ).toEqual(reconciled)
+    expect(
+      useWalletStore.getState().arkadeDashboardByScope[
+        arkadeRailScopeKey({
+          walletId: 2,
+          networkMode: 'mutinynet',
+          arkadeAccountId: 'conn-2',
+        })
+      ],
+    ).toBeUndefined()
   })
 })

@@ -25,6 +25,10 @@ const loadSnapshot = vi.hoisted(() => ({
   current: {
     loadPhase: 'loaded' as 'loaded' | 'loading' | 'load-error' | 'not-configured',
     networkMode: 'signet' as NetworkMode | null,
+    railScope: { walletId: 1, networkMode: 'signet' as const } as {
+      walletId: number
+      networkMode: 'signet'
+    } | null,
     errorMessage: null as string | null,
     receiveKeyIndex: 0 as number | null,
   },
@@ -142,9 +146,16 @@ describe('BarkDashboardBalance', () => {
     featureState.isBarkEnabled = true
     walletStoreState.networkMode = 'signet'
     walletStoreState.loadedDescriptorWallet = { networkMode: 'signet' }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
     loadSnapshot.current = {
       loadPhase: 'loaded',
       networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
       errorMessage: null,
       receiveKeyIndex: 0,
     }

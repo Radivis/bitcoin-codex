@@ -4,6 +4,7 @@ import type { LoadLifecyclePhase } from '@/lib/wallet/lifecycle/rail-lifecycle-t
 export type ArkadeLoadLifecycleSnapshot = {
   loadPhase: LoadLifecyclePhase
   networkMode: NetworkMode | null
+  railScope: import('@/lib/wallet/lifecycle/arkade-rail-types').ArkadeRailScope | null
   errorMessage: string | null
 }
 

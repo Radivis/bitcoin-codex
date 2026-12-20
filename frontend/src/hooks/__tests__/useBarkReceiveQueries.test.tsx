@@ -10,6 +10,7 @@ import {
 import { createTestQueryClient } from '@/test-utils/test-providers'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import {
   getBarkLoadLifecycleSnapshot,
   replaceBarkLoadLifecycleSnapshotForTests,
@@ -38,6 +39,12 @@ describe('useBarkReceiveAddressQuery', () => {
     resetBarkLoadLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
     useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
     workerMocks.peekReceiveAddress.mockReset()
     workerMocks.receivePaymentCount.mockReset()
     workerMocks.revealNextReceiveAddress.mockReset()
@@ -50,6 +57,7 @@ describe('useBarkReceiveAddressQuery', () => {
     replaceBarkLoadLifecycleSnapshotForTests({
       loadPhase: 'loaded',
       networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
       errorMessage: null,
       receiveKeyIndex: 2,
     })
@@ -73,6 +81,7 @@ describe('useBarkReceiveAddressQuery', () => {
     replaceBarkLoadLifecycleSnapshotForTests({
       loadPhase: 'loaded',
       networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
       errorMessage: null,
       receiveKeyIndex: null,
     })
@@ -87,6 +96,12 @@ describe('useBarkReceivePaymentCountQuery', () => {
     resetBarkLoadLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
     useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
     workerMocks.peekReceiveAddress.mockReset()
     workerMocks.receivePaymentCount.mockReset()
     workerMocks.peekReceiveAddress.mockResolvedValue('tark1qqpeek')
@@ -94,6 +109,7 @@ describe('useBarkReceivePaymentCountQuery', () => {
     replaceBarkLoadLifecycleSnapshotForTests({
       loadPhase: 'loaded',
       networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
       errorMessage: null,
       receiveKeyIndex: 2,
     })
@@ -115,6 +131,7 @@ describe('useBarkReceivePaymentCountQuery', () => {
     replaceBarkLoadLifecycleSnapshotForTests({
       loadPhase: 'loaded',
       networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
       errorMessage: null,
       receiveKeyIndex: null,
     })
@@ -128,6 +145,12 @@ describe('useBarkRevealReceiveAddressMutation', () => {
     resetBarkLoadLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
     useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
     workerMocks.revealNextReceiveAddress.mockReset()
     workerMocks.revealNextReceiveAddress.mockResolvedValue({
       address: 'tark1qqnext',
@@ -136,6 +159,7 @@ describe('useBarkRevealReceiveAddressMutation', () => {
     replaceBarkLoadLifecycleSnapshotForTests({
       loadPhase: 'loaded',
       networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
       errorMessage: null,
       receiveKeyIndex: 0,
     })

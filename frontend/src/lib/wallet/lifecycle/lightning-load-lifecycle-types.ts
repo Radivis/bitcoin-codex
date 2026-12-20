@@ -4,6 +4,7 @@ import type { LoadLifecyclePhase } from '@/lib/wallet/lifecycle/rail-lifecycle-t
 export type LightningLoadLifecycleSnapshot = {
   loadPhase: LoadLifecyclePhase
   networkMode: NetworkMode | null
+  railScope: import('@/lib/wallet/lifecycle/lightning-rail-types').LightningRailScope | null
   errorMessage: string | null
 }
 

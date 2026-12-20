@@ -22,6 +22,11 @@ export type ExitBalanceOptimisticContext = {
   previousBalance: ArkadeBalanceInfo | undefined
   deductedSats: number
   exitField: 'unilateralExitInProgressSats' | 'offboardInProgressSats'
+  operationScope: {
+    walletId: number
+    networkMode: ArkadeSupportedNetworkMode
+    arkadeAccountId: string
+  }
 }
 
 function applyExitDeductionToBalance(
@@ -60,11 +65,10 @@ export function applyOptimisticExitBalanceDeduction(
       exitField,
     )
     queryClient.setQueryData(balanceKey, optimisticBalance)
-    useWalletStore.getState().setArkadeDashboardState({
-      balance: optimisticBalance,
-      payments: useWalletStore.getState().arkadePayments,
-      receiveAddress: useWalletStore.getState().arkadeReceiveAddress ?? '',
-    })
+    useWalletStore.getState().writeArkadeDashboard(
+      { walletId, networkMode, arkadeAccountId },
+      { balance: optimisticBalance },
+    )
   }
 
   return {
@@ -72,6 +76,7 @@ export function applyOptimisticExitBalanceDeduction(
     previousBalance,
     deductedSats,
     exitField,
+    operationScope: { walletId, networkMode, arkadeAccountId },
   }
 }
 
@@ -81,10 +86,8 @@ export function revertOptimisticExitBalanceDeduction(
 ): void {
   if (context.previousBalance != null) {
     queryClient.setQueryData(context.balanceKey, context.previousBalance)
-    useWalletStore.getState().setArkadeDashboardState({
+    useWalletStore.getState().writeArkadeDashboard(context.operationScope, {
       balance: context.previousBalance,
-      payments: useWalletStore.getState().arkadePayments,
-      receiveAddress: useWalletStore.getState().arkadeReceiveAddress ?? '',
     })
   }
 }
@@ -93,6 +96,17 @@ export function revertOptimisticExitBalanceDeduction(
  * Prefer WASM balance after operator sync; patch only the exit-in-progress field if WASM lags.
  * Unilateral and collaborative both reduce spendable totals while the coins are still in gross.
  */
+export function writeReconciledExitBalance(
+  queryClient: QueryClient,
+  context: ExitBalanceOptimisticContext,
+  reconciled: ArkadeBalanceInfo,
+): void {
+  queryClient.setQueryData(context.balanceKey, reconciled)
+  useWalletStore.getState().writeArkadeDashboard(context.operationScope, {
+    balance: reconciled,
+  })
+}
+
 export function reconcileBalanceAfterExitOperation(
   fetched: ArkadeBalanceInfo,
   context: ExitBalanceOptimisticContext,

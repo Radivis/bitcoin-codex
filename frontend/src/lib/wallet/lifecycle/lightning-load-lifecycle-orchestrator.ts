@@ -30,6 +30,7 @@ export type { LightningLoadLifecycleSnapshot, LightningLoadParams } from '@/lib/
 let snapshot: LightningLoadLifecycleSnapshot = {
   loadPhase: 'not-configured',
   networkMode: null,
+  railScope: null,
   errorMessage: null,
 }
 
@@ -90,14 +91,14 @@ export function syncLightningLoadLifecycleWithLockPhase(lockPhase: LockLifecycle
   ) {
     return
   }
-  setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+  setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
 }
 
 export async function orchestrateLightningLoad(params: LightningLoadParams): Promise<void> {
   const { walletId, networkMode } = params
 
   if (!isLightningLoadConfigured(params)) {
-    setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+    setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
     return
   }
 
@@ -120,17 +121,27 @@ export async function orchestrateLightningLoad(params: LightningLoadParams): Pro
   }
 
   return inFlightLoadTracker.begin(key, async () => {
-    setSnapshot({ loadPhase: 'loading', networkMode, errorMessage: null })
+    setSnapshot({
+      loadPhase: 'loading',
+      networkMode,
+      railScope: { walletId, networkMode },
+      errorMessage: null,
+    })
     try {
       const connections = await loadLightningConnectionsForWallet({ walletId })
       useLightningStore.getState().replaceConnectionsForWallet(walletId, connections)
 
       if (connections.length === 0) {
-        setSnapshot({ loadPhase: 'not-configured', networkMode: null, errorMessage: null })
+        setSnapshot({ loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null })
         return
       }
 
-      setSnapshot({ loadPhase: 'loaded', networkMode, errorMessage: null })
+      setSnapshot({
+        loadPhase: 'loaded',
+        networkMode,
+        railScope: { walletId, networkMode },
+        errorMessage: null,
+      })
 
       const railScope = { walletId, networkMode }
       configureLightningSyncForLoadedRail(railScope)
@@ -145,6 +156,7 @@ export async function orchestrateLightningLoad(params: LightningLoadParams): Pro
       setSnapshot({
         loadPhase: 'load-error',
         networkMode,
+        railScope: { walletId, networkMode },
         errorMessage: userFacingLifecycleErrorMessage(error, LIFECYCLE_LOAD_ERROR_FALLBACK),
       })
       throw error
@@ -172,7 +184,7 @@ export async function reloadLightningRailAfterConnectionsChanged(
 
 /** @internal Test-only reset */
 export function resetLightningLoadLifecycleStateForTests(): void {
-  snapshot = { loadPhase: 'not-configured', networkMode: null, errorMessage: null }
+  snapshot = { loadPhase: 'not-configured', networkMode: null, railScope: null, errorMessage: null }
   inFlightLoadTracker.clearCurrent()
   lastLoadParams = null
   listeners.clear()

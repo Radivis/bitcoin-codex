@@ -481,6 +481,7 @@ export function createDefaultWalletStoreState(): Record<string, unknown> {
     setBalance: vi.fn(),
     setTransactions: vi.fn(),
     setLastSyncTime: vi.fn(),
+    writeOnchainDashboard: vi.fn(),
     lockWallet: mockLockWallet,
   }
 }

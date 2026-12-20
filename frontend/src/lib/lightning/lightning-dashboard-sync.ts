@@ -11,7 +11,11 @@ import {
   getLightningConnectionBalance,
   listLightningConnectionPayments,
 } from '@/lib/lightning/lightning-nwc-calls'
-import { getMatchingLightningConnectionsForDashboard } from '@/lib/lightning/lightning-connection-utils'
+import {
+  getMatchingLightningConnectionsForDashboard,
+  getMatchingLightningConnectionsForScope,
+} from '@/lib/lightning/lightning-connection-utils'
+import type { LightningRailScope } from '@/lib/wallet/lifecycle/lightning-rail-types'
 import { runWithLightningConnectionSync } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
 import { appQueryClient } from '@/lib/shared/app-query-client'
 import { ensureSchemaAndDataMigrated } from '@/db/database'
@@ -91,14 +95,24 @@ function maxIsoTimestamp(a: string | undefined, b: string | undefined): string |
   return a > b ? a : b
 }
 
-async function readSnapshotMapForActiveWallet(): Promise<
-  Map<string, NwcConnectionSnapshot>
-> {
-  const walletId = useWalletStore.getState().activeWalletId
+async function readSnapshotMapForWallet(
+  walletId: number | null,
+): Promise<Map<string, NwcConnectionSnapshot>> {
   if (walletId == null) {
     return new Map()
   }
   return readNwcSnapshotMap(walletId)
+}
+
+function lightningFetchScope(operationScope?: LightningRailScope): {
+  walletId: number | null
+  networkMode: LightningRailScope['networkMode']
+} {
+  if (operationScope != null) {
+    return operationScope
+  }
+  const { activeWalletId, networkMode } = useWalletStore.getState()
+  return { walletId: activeWalletId, networkMode }
 }
 
 /**
@@ -106,21 +120,22 @@ async function readSnapshotMapForActiveWallet(): Promise<
  * active wallet and current network. Dedupes by `payment_hash` (first connection
  * wins). On failure, merges stored payments from encrypted wallet secrets when available.
  */
-export async function fetchLightningPaymentsForActiveWallet(): Promise<
-  LightningHistoryFetchResult
-> {
+export async function fetchLightningPaymentsForActiveWallet(
+  operationScope?: LightningRailScope,
+): Promise<LightningHistoryFetchResult> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { payments: [], patches: [] }
   }
 
-  const matches = getMatchingLightningConnectionsForDashboard()
+  const fetchScope = lightningFetchScope(operationScope)
+  const matches = getMatchingLightningConnectionsForScope(fetchScope)
   if (matches.length === 0) {
     return { payments: [], patches: [] }
   }
 
   await ensureSchemaAndDataMigrated()
 
-  const snapshotById = await readSnapshotMapForActiveWallet()
+  const snapshotById = await readSnapshotMapForWallet(fetchScope.walletId)
 
   const byHash = new Map<string, LightningPaymentWithWallet>()
   let listPaymentsFailureCount = 0
@@ -211,15 +226,18 @@ export function invalidateLightningSyncMetadataQueries(): void {
  * failing wallet does not drop the rest. Persists successful reads into encrypted
  * wallet secrets and falls back to snapshots when NWC fails.
  */
-export async function fetchLightningBalancesForDashboard(): Promise<LightningBalancesFetchResult> {
-  const matches = getMatchingLightningConnectionsForDashboard()
+export async function fetchLightningBalancesForDashboard(
+  operationScope?: LightningRailScope,
+): Promise<LightningBalancesFetchResult> {
+  const fetchScope = lightningFetchScope(operationScope)
+  const matches = getMatchingLightningConnectionsForScope(fetchScope)
   if (matches.length === 0) {
     return { lightningBalanceRows: [], totalSats: 0, patches: [] }
   }
 
   await ensureSchemaAndDataMigrated()
 
-  const snapshotById = await readSnapshotMapForActiveWallet()
+  const snapshotById = await readSnapshotMapForWallet(fetchScope.walletId)
 
   const settled = await Promise.allSettled(
     matches.map(async (lightningConnection) => {
@@ -316,10 +334,12 @@ function mergeNwcSnapshotPatches(patches: NwcSnapshotPatch[]): NwcSnapshotPatch[
 }
 
 /** Runs dashboard history + balance NWC fetches and returns merged snapshot patches (no persist). */
-export async function collectLightningDashboardSyncPatches(): Promise<NwcSnapshotPatch[]> {
+export async function collectLightningDashboardSyncPatches(
+  operationScope?: LightningRailScope,
+): Promise<NwcSnapshotPatch[]> {
   const [historyResult, balancesResult] = await Promise.all([
-    fetchLightningPaymentsForActiveWallet(),
-    fetchLightningBalancesForDashboard(),
+    fetchLightningPaymentsForActiveWallet(operationScope),
+    fetchLightningBalancesForDashboard(operationScope),
   ])
   return mergeNwcSnapshotPatches([
     ...historyResult.patches,
@@ -350,7 +370,9 @@ export async function resolveLightningSyncMetadata(): Promise<LightningSyncMetad
     return { lastSyncedAt: null }
   }
 
-  const snapshotMap = await readSnapshotMapForActiveWallet()
+  const snapshotMap = await readSnapshotMapForWallet(
+    useWalletStore.getState().activeWalletId,
+  )
   let lastSyncedAt: string | undefined
   for (const connection of matches) {
     const connectionSnapshot = snapshotMap.get(connection.id)

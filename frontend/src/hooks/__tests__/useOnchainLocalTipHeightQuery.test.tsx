@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, type ReactNode } from '@tanstack/reac
 
 import { bdkChangesetJson } from '@/test-utils/bdk-changeset-json-fixtures'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import type { TransactionDetails } from '@/workers/crypto-types'
 
 const exportChangeset = vi.hoisted(() => vi.fn())
@@ -39,10 +40,27 @@ function createWrapper() {
 describe('useOnchainLocalTipHeightQuery', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    const onchainScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
     useWalletStore.setState({
       networkMode: 'signet',
       activeWalletId: 1,
+      addressType: 'taproot',
+      accountId: 0,
+      onchainDashboardByScope: {},
+    })
+    useWalletStore.getState().writeOnchainDashboard(onchainScope, {
       transactions: [confirmedTransaction],
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: null,
     })
     exportChangeset.mockResolvedValue(bdkChangesetJson({ blockHeights: [150] }))
   })
@@ -92,7 +110,15 @@ describe('useOnchainLocalTipHeightQuery', () => {
 
     exportChangeset.mockResolvedValue(bdkChangesetJson({ blockHeights: [180] }))
     act(() => {
-      useWalletStore.setState({ transactions: [{ ...confirmedTransaction }] })
+      useWalletStore.getState().writeOnchainDashboard(
+        {
+          walletId: 1,
+          networkMode: 'signet',
+          addressType: 'taproot',
+          accountId: 0,
+        },
+        { transactions: [{ ...confirmedTransaction }] },
+      )
     })
 
     await waitFor(() => {

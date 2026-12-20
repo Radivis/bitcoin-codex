@@ -35,7 +35,7 @@ export async function orchestrateOnchainSetupAfterPersist(
   const esploraUrl = getEsploraUrl(networkMode, customUrl)
 
   if (!esploraUrl || networkMode === 'lab') {
-    await refreshWalletStoreFromLoadedBdk(walletId)
+    await refreshWalletStoreFromLoadedBdk({ walletId, networkMode, addressType, accountId })
     return
   }
 

@@ -25,13 +25,13 @@ const orchestrateOnchainSave = vi.hoisted(() => vi.fn().mockResolvedValue(undefi
 const loadWallet = vi.fn()
 const getCurrentAddress = vi.fn()
 const setWalletStatus = vi.fn()
-const setBalance = vi.fn()
-const setTransactions = vi.fn()
-const setCurrentAddress = vi.fn()
-const setLastSyncTime = vi.fn()
+const writeOnchainDashboard = vi.fn()
 const commitLoadedDescriptorWallet = vi.fn()
 const walletState = {
   activeWalletId: 1 as number | null,
+  networkMode: 'testnet' as const,
+  addressType: AddressType.Taproot,
+  accountId: 0,
 }
 
 vi.mock('@/workers/crypto-factory', () => ({
@@ -77,11 +77,11 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
     useWalletStore: {
       getState: () => ({
         activeWalletId: walletState.activeWalletId,
+        networkMode: walletState.networkMode,
+        addressType: walletState.addressType,
+        accountId: walletState.accountId,
         setWalletStatus,
-        setBalance,
-        setTransactions,
-        setCurrentAddress,
-        setLastSyncTime,
+        writeOnchainDashboard,
         commitLoadedDescriptorWallet,
       }),
     },
@@ -107,24 +107,26 @@ vi.mock('@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator', () => ({
 }))
 
 import {
-  detachOnchainLoadSnapshotIfDifferentWallet,
   getOnchainLoadHydrationForPostUnlock,
   getOnchainLoadLifecycleSnapshot,
   getOnchainWasmDescriptorScope,
   markOnchainRailLoadedAfterExternalHydration,
   noteOnchainWasmDescriptorScope,
+  onchainWasmStillHoldsOperationScope,
   orchestrateOnchainLoad,
   orchestrateOnchainRetryLoad,
   outgoingChangesetPersistScope,
   resetOnchainLoadLifecycleStateForTests,
   subscribeOnchainLoadLifecycle,
   syncOnchainLoadLifecycleWithLockPhase,
+  wrapUpAbortedOnchainSwitchLoad,
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import {
   configureOnchainSyncForLoadedRail,
   detachInFlightOnchainSyncForWalletReplacement,
 } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import { getOnchainRailSnapshot } from '@/lib/wallet/lifecycle/onchain-rail-snapshot'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 const loadParams = {
   walletId: 1,
@@ -152,12 +154,16 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     refreshWalletStoreFromLoadedBdk.mockResolvedValue(undefined)
     startAutoLockTimer.mockReturnValue(undefined)
     walletState.activeWalletId = 1
+    walletState.networkMode = 'testnet'
+    walletState.addressType = AddressType.Taproot
+    walletState.accountId = 0
   })
 
   it('initial snapshot is all not-configured', () => {
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'not-configured',
       networkMode: null,
+      railScope: null,
       errorMessage: null,
     })
     expect(getOnchainRailSnapshot()).toEqual({
@@ -177,6 +183,12 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'loaded',
       networkMode: 'testnet',
+      railScope: {
+        walletId: loadParams.walletId,
+        networkMode: 'testnet',
+        addressType: loadParams.addressType,
+        accountId: loadParams.accountId,
+      },
       errorMessage: null,
     })
   })
@@ -203,7 +215,10 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(refreshWalletStoreFromLoadedBdk).toHaveBeenCalled()
     expect(invalidateOnchainDashboardQueries).toHaveBeenCalled()
     expect(setWalletStatus).toHaveBeenCalledWith('unlocked')
-    expect(setLastSyncTime).toHaveBeenCalledWith(null)
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 1 }),
+      { lastSyncTime: null },
+    )
     expect(startAutoLockTimer).toHaveBeenCalled()
   })
 
@@ -216,6 +231,38 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(detach.mock.invocationCallOrder[0]).toBeLessThan(
       withPersistedChainMismatchRetry.mock.invocationCallOrder[0],
     )
+  })
+
+  it('unfinished WASM destination is not held as the operation scope', () => {
+    const unfinishedDestination = {
+      walletId: 1,
+      networkMode: 'testnet' as const,
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    wrapUpAbortedOnchainSwitchLoad(unfinishedDestination)
+
+    expect(getOnchainWasmDescriptorScope()).toEqual(unfinishedDestination)
+    expect(onchainWasmStillHoldsOperationScope(unfinishedDestination)).toBe(false)
+  })
+
+  it('load does not keep the previous WASM scope after loadWallet', async () => {
+    const previousScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    noteOnchainWasmDescriptorScope(previousScope)
+    let previousHeldDuringAddressRead = true
+    getCurrentAddress.mockImplementation(async () => {
+      previousHeldDuringAddressRead = onchainWasmStillHoldsOperationScope(previousScope)
+      return 'tb1qtest'
+    })
+
+    await orchestrateOnchainLoad(loadParams)
+
+    expect(previousHeldDuringAddressRead).toBe(false)
   })
 
   it('does not persist a destination load that was aborted before it finished', async () => {
@@ -291,6 +338,12 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'loaded',
       networkMode: 'lab',
+      railScope: {
+        walletId: loadParams.walletId,
+        networkMode: 'lab',
+        addressType: loadParams.addressType,
+        accountId: loadParams.accountId,
+      },
       errorMessage: null,
     })
     expect(configureOnchainSyncForLoadedRail).not.toHaveBeenCalled()
@@ -450,6 +503,57 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(commitLoadedDescriptorWallet).toHaveBeenCalledTimes(1)
   })
 
+  it('on-chain load does not commit after descriptor switch on the same wallet', async () => {
+    let releaseTaprootLoad: () => void = () => {}
+    let markTaprootLoadStarted: () => void = () => {}
+    const taprootLoadStarted = new Promise<void>((resolve) => {
+      markTaprootLoadStarted = resolve
+    })
+    let loadAttempt = 0
+    withPersistedChainMismatchRetry.mockImplementation(async (operation, params) => {
+      loadAttempt += 1
+      if (loadAttempt === 1) {
+        markTaprootLoadStarted()
+        await new Promise<void>((resolve) => {
+          releaseTaprootLoad = resolve
+        })
+      }
+      await operation(params)
+      return { result: true, usedEmptyChainFallback: false }
+    })
+
+    const taprootLoad = orchestrateOnchainLoad(loadParams)
+    await taprootLoadStarted
+
+    const segwitLoad = orchestrateOnchainLoad({
+      ...loadParams,
+      addressType: AddressType.SegWit,
+    })
+    releaseTaprootLoad()
+    await taprootLoad
+    await segwitLoad
+
+    expect(commitLoadedDescriptorWallet).toHaveBeenCalledTimes(1)
+    expect(commitLoadedDescriptorWallet).toHaveBeenCalledWith({
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 0,
+    })
+    expect(refreshWalletStoreFromLoadedBdk).toHaveBeenCalledTimes(1)
+    expect(refreshWalletStoreFromLoadedBdk).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 0,
+    })
+    expect(getOnchainLoadLifecycleSnapshot().railScope).toEqual({
+      walletId: 1,
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 0,
+    })
+  })
+
   it('does not publish address or descriptor when the active wallet changed during load', async () => {
     resolveDescriptorWallet.mockImplementation(async () => {
       walletState.activeWalletId = 2
@@ -462,8 +566,7 @@ describe('onchain-load-lifecycle-orchestrator', () => {
 
     await orchestrateOnchainLoad(loadParams)
 
-    expect(setCurrentAddress).not.toHaveBeenCalled()
-    expect(setBalance).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
     expect(commitLoadedDescriptorWallet).not.toHaveBeenCalled()
     expect(refreshWalletStoreFromLoadedBdk).not.toHaveBeenCalled()
     expect(invalidateOnchainDashboardQueries).not.toHaveBeenCalled()
@@ -483,9 +586,6 @@ describe('onchain-load-lifecycle-orchestrator', () => {
   it('clears another wallet load-error so the new wallet can load', async () => {
     withPersistedChainMismatchRetry.mockRejectedValueOnce(new Error('wasm load failed'))
     await expect(orchestrateOnchainLoad(loadParams)).rejects.toThrow('wasm load failed')
-
-    detachOnchainLoadSnapshotIfDifferentWallet(2)
-    expect(getOnchainLoadLifecycleSnapshot().loadPhase).toBe('not-configured')
 
     withPersistedChainMismatchRetry.mockResolvedValue({
       result: true,
@@ -554,6 +654,7 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'not-configured',
       networkMode: null,
+      railScope: null,
       errorMessage: null,
     })
   })
@@ -564,6 +665,17 @@ describe('onchain-load-lifecycle-orchestrator', () => {
       networkMode: 'lab',
       clearLastSyncTime: false,
     })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 1,
+        networkMode: 'lab',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
 
     expect(getOnchainRailSnapshot()).toEqual({
       loadPhase: 'loaded',
@@ -571,7 +683,15 @@ describe('onchain-load-lifecycle-orchestrator', () => {
       savePhase: 'not-saving',
     })
     expect(refreshWalletStoreFromLoadedBdk).not.toHaveBeenCalled()
-    expect(setLastSyncTime).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      {
+        walletId: 1,
+        networkMode: 'lab',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      { currentAddress: 'tb1qtest' },
+    )
   })
 
   it('markOnchainRailLoadedAfterExternalHydration marks loaded and configures sync', () => {
@@ -580,6 +700,12 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'loaded',
       networkMode: 'testnet',
+      railScope: {
+        walletId: loadParams.walletId,
+        networkMode: 'testnet',
+        addressType: loadParams.addressType,
+        accountId: loadParams.accountId,
+      },
       errorMessage: null,
     })
     expect(configureOnchainSyncForLoadedRail).toHaveBeenCalledWith({
@@ -590,6 +716,29 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     })
     expect(waitForCryptoWorkerHealthy).not.toHaveBeenCalled()
     expect(resolveDescriptorWallet).not.toHaveBeenCalled()
+  })
+
+  it('markOnchainRailLoadedAfterExternalHydration updates when address type changes', () => {
+    markOnchainRailLoadedAfterExternalHydration(loadParams)
+    vi.clearAllMocks()
+
+    markOnchainRailLoadedAfterExternalHydration({
+      ...loadParams,
+      addressType: AddressType.SegWit,
+    })
+
+    expect(getOnchainLoadLifecycleSnapshot().railScope).toEqual({
+      walletId: loadParams.walletId,
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 0,
+    })
+    expect(configureOnchainSyncForLoadedRail).toHaveBeenCalledWith({
+      walletId: loadParams.walletId,
+      networkMode: loadParams.networkMode,
+      addressType: AddressType.SegWit,
+      accountId: loadParams.accountId,
+    })
   })
 
   it('markOnchainRailLoadedAfterExternalHydration is idempotent when already loaded', () => {
@@ -630,6 +779,12 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'loaded',
       networkMode: 'lab',
+      railScope: {
+        walletId: loadParams.walletId,
+        networkMode: 'lab',
+        addressType: loadParams.addressType,
+        accountId: loadParams.accountId,
+      },
       errorMessage: null,
     })
     expect(configureOnchainSyncForLoadedRail).not.toHaveBeenCalled()

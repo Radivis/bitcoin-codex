@@ -43,6 +43,7 @@ function idleBarkLoadSnapshot(): BarkLoadLifecycleSnapshot {
   return {
     loadPhase: 'not-configured',
     networkMode: null,
+    railScope: null,
     errorMessage: null,
     receiveKeyIndex: null,
   }
@@ -129,16 +130,6 @@ export function forceResetBarkLoadLifecycleForTeardown(): void {
   stopEmergencyExitAutomation()
 }
 
-/**
- * Hides the previous wallet's loaded session immediately.
- * In-flight open still finishes, but a generation change stops it from publishing.
- */
-export function discardShownBarkLoadForSessionChange(): void {
-  bumpSessionGeneration()
-  setSnapshot(idleBarkLoadSnapshot())
-  stopEmergencyExitAutomation()
-}
-
 export function syncBarkLoadLifecycleWithLockPhase(lockPhase: LockLifecyclePhase): void {
   if (
     shouldSkipRailLifecycleResetForLockPhase(
@@ -171,6 +162,7 @@ function failBarkSessionStart(networkMode: NetworkMode, error: unknown): never {
   setSnapshot({
     loadPhase: 'load-error',
     networkMode,
+    railScope: snapshot.railScope,
     errorMessage: userFacingLifecycleErrorMessage(error, LIFECYCLE_LOAD_ERROR_FALLBACK),
     receiveKeyIndex: null,
   })
@@ -244,6 +236,7 @@ export async function orchestrateBarkLoad(params: BarkLoadParams): Promise<void>
     setSnapshot({
       loadPhase: 'loading',
       networkMode,
+      railScope: { walletId, networkMode: networkMode as BarkRailNetwork },
       errorMessage: null,
       receiveKeyIndex: null,
     })
@@ -268,6 +261,7 @@ export async function orchestrateBarkLoad(params: BarkLoadParams): Promise<void>
       setSnapshot({
         loadPhase: 'loaded',
         networkMode,
+        railScope: { walletId, networkMode: networkMode as BarkRailNetwork },
         errorMessage: null,
         receiveKeyIndex: opened.receiveKeyIndex,
       })

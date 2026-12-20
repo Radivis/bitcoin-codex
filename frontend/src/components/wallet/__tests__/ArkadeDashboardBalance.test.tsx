@@ -3,6 +3,12 @@ import { screen } from '@testing-library/react'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { ArkadeDashboardBalance } from '@/components/wallet/ArkadeDashboardBalance'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  arkadeDashboardMapForScope,
+  writeArkadeDashboardFixture,
+} from '@/test-utils/keyed-dashboard-fixture'
+import type { ArkadeDashboardValues } from '@/stores/walletStore'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import type { NetworkMode } from '@/stores/walletStore'
 import { useBitcoinDisplayUnitStore } from '@/stores/bitcoinDisplayUnitStore'
 
@@ -15,6 +21,7 @@ const walletStoreState = vi.hoisted(() => ({
     deprecatedStatus: 'migratable' | 'expired'
     cutoffUnix: number
   } | null,
+  arkadeDashboardByScope: {} as Record<string, unknown>,
 }))
 const arkadeLifecycleState = vi.hoisted(() => ({
   rail: {
@@ -24,6 +31,11 @@ const arkadeLifecycleState = vi.hoisted(() => ({
   },
   load: {
     loadPhase: 'loaded' as const,
+    railScope: {
+      walletId: 1,
+      networkMode: 'mutinynet' as const,
+      arkadeAccountId: 'conn-1',
+    },
     errorMessage: null as string | null,
   },
   sync: {
@@ -154,6 +166,38 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
   }
 })
 
+const arkadeDashboardScope: ArkadeRailScope = {
+  walletId: 1,
+  networkMode: 'mutinynet',
+  arkadeAccountId: 'conn-1',
+}
+
+function attachKeyedArkadeDashboardToWalletStoreState(): void {
+  useDashboardStore.getState().setActiveDashboardScopes({
+    onchain: null,
+    lightning: null,
+    arkade: arkadeDashboardScope,
+    bark: null,
+  })
+  walletStoreState.arkadeDashboardByScope = arkadeDashboardMapForScope(
+    arkadeDashboardScope,
+    {
+      balance: walletStoreState.arkadeBalance as ArkadeDashboardValues['balance'],
+      signerMigrationHint: walletStoreState.arkadeSignerMigrationHint,
+    },
+  )
+}
+
+function writeArkadeDashboardFixturePatch(
+  patch: Partial<ArkadeDashboardValues>,
+): void {
+  walletStoreState.arkadeDashboardByScope = writeArkadeDashboardFixture(
+    walletStoreState.arkadeDashboardByScope ?? {},
+    arkadeDashboardScope,
+    patch,
+  )
+}
+
 describe('ArkadeDashboardBalance', () => {
   beforeEach(() => {
     useDashboardStore.getState().clearActiveDashboardScopes()
@@ -163,6 +207,7 @@ describe('ArkadeDashboardBalance', () => {
     walletStoreState.networkMode = 'mutinynet'
     walletStoreState.arkadeBalance = null
     walletStoreState.arkadeSignerMigrationHint = null
+    attachKeyedArkadeDashboardToWalletStoreState()
     dashboardActionState.autonomousModeActive = false
     dashboardActionState.pendingOffboard = false
     vtxoExpiryQueryMock.mockReturnValue({
@@ -177,6 +222,11 @@ describe('ArkadeDashboardBalance', () => {
     }
     arkadeLifecycleState.load = {
       loadPhase: 'loaded',
+      railScope: {
+        walletId: 1,
+        networkMode: 'mutinynet',
+        arkadeAccountId: 'conn-1',
+      },
       errorMessage: null,
     }
     arkadeLifecycleState.sync = {
@@ -194,6 +244,17 @@ describe('ArkadeDashboardBalance', () => {
     renderWithProviders(<ArkadeDashboardBalance />)
     expect(screen.getByTestId('dashboard-arkade-balance-card')).toBeInTheDocument()
     expect(screen.getByText('Arkade balance')).toBeInTheDocument()
+  })
+
+  it('Arkade dashboard rail is not configured when loaded snapshot belongs to another wallet', () => {
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: { walletId: 2, networkMode: 'mutinynet', arkadeAccountId: 'conn-2' },
+      bark: null,
+    })
+    renderWithProviders(<ArkadeDashboardBalance />)
+    expect(screen.queryByTestId('rail-sync-arkade')).not.toBeInTheDocument()
   })
 
   it('DASH-ARK-02 hides card on lab network', () => {
@@ -214,6 +275,9 @@ describe('ArkadeDashboardBalance', () => {
 
   it('keeps the Arkade balance during an address-type switch', () => {
     walletStoreState.arkadeBalance = { confirmedSats: 42_000, totalSats: 42_000 }
+    writeArkadeDashboardFixturePatch({
+      balance: walletStoreState.arkadeBalance as ArkadeDashboardValues['balance'],
+    })
     useDashboardStore.getState().beginNetworkSwitchLoading(new AbortController().signal, 'testnet', false)
     renderWithProviders(<ArkadeDashboardBalance />)
     expect(screen.queryByTestId('arkade-session-loading')).not.toBeInTheDocument()
@@ -304,6 +368,9 @@ describe('ArkadeDashboardBalance', () => {
       deprecatedStatus: 'migratable',
       cutoffUnix: 1_785_312_000,
     }
+    writeArkadeDashboardFixturePatch({
+      signerMigrationHint: walletStoreState.arkadeSignerMigrationHint,
+    })
     renderWithProviders(<ArkadeDashboardBalance />)
     expect(screen.getByTestId('arkade-signer-migration-banner')).toBeInTheDocument()
     expect(screen.getByText('Arkade operator signer rotation')).toBeInTheDocument()
@@ -315,6 +382,9 @@ describe('ArkadeDashboardBalance', () => {
       deprecatedStatus: 'migratable',
       cutoffUnix: 1_785_312_000,
     }
+    writeArkadeDashboardFixturePatch({
+      signerMigrationHint: walletStoreState.arkadeSignerMigrationHint,
+    })
     renderWithProviders(<ArkadeDashboardBalance />)
     expect(screen.getByTestId('arkade-signer-migration-banner')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Migrate funds' })).toBeInTheDocument()
@@ -436,6 +506,9 @@ describe('ArkadeDashboardBalance', () => {
       deprecatedStatus: 'expired',
       cutoffUnix: 1_785_312_000,
     }
+    writeArkadeDashboardFixturePatch({
+      signerMigrationHint: walletStoreState.arkadeSignerMigrationHint,
+    })
     renderWithProviders(<ArkadeDashboardBalance />)
     expect(screen.getByRole('button', { name: 'Offboard' })).toBeDisabled()
     expect(screen.getByTestId('arkade-exit-collab-unavailable')).toHaveTextContent(
@@ -464,8 +537,28 @@ describe('ArkadeDashboardBalance', () => {
     ).toBeTruthy()
   })
 
+  it('Arkade dashboard sync chrome ignores another wallet\'s sync error', () => {
+    walletStoreState.arkadeBalance = { confirmedSats: 1_000, totalSats: 1_000 }
+    writeArkadeDashboardFixturePatch({
+      balance: walletStoreState.arkadeBalance as ArkadeDashboardValues['balance'],
+    })
+    balanceQueryMock.mockReturnValue({ isLoading: false, isError: false, data: undefined })
+    arkadeLifecycleState.rail.syncPhase = 'not-syncing'
+    arkadeLifecycleState.sync = {
+      syncPhase: 'sync-error',
+      errorMessage: 'previous wallet failed',
+      warningMessages: [],
+    }
+    renderWithProviders(<ArkadeDashboardBalance />)
+    expect(screen.queryByTestId('wallet-sync-error-banner-arkade')).not.toBeInTheDocument()
+    expect(screen.queryByText('previous wallet failed')).not.toBeInTheDocument()
+  })
+
   it('DASH-ARK-16 shows sync error banner when sync fails without balance data', () => {
     walletStoreState.arkadeBalance = { confirmedSats: 1_000, totalSats: 1_000 }
+    writeArkadeDashboardFixturePatch({
+      balance: walletStoreState.arkadeBalance as ArkadeDashboardValues['balance'],
+    })
     balanceQueryMock.mockReturnValue({ isLoading: false, isError: false, data: undefined })
     arkadeLifecycleState.rail.syncPhase = 'sync-error'
     arkadeLifecycleState.sync = {

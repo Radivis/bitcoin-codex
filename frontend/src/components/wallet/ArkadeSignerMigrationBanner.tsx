@@ -12,7 +12,7 @@ import {
   LIFECYCLE_SYNC_ERROR_FALLBACK,
   userFacingLifecycleErrorMessage,
 } from '@/lib/shared/utils'
-import { useWalletStore } from '@/stores/walletStore'
+import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { isIntentSubmitPhase } from '@/lib/arkade/arkade-pending-batch-intent'
 
 function formatCutoffDate(cutoffUnix: number): string | null {
@@ -74,7 +74,7 @@ function showMigrateAction(
 export function ArkadeSignerMigrationBanner() {
   const autonomousModeActive = useArkadeAutonomousModeActive()
   const hasPendingMigrateIntent = useHasPendingBatchIntentKind('migrate')
-  const hint = useWalletStore((state) => state.arkadeSignerMigrationHint)
+  const hint = useActiveArkadeDashboardValues().signerMigrationHint
   const partialMigrationResultQuery = useArkadeSignerMigrationPartialResultQuery()
   const signerMigrationMutation = useArkadeSignerMigrationMutation()
   const migrateSubmitPhase = isIntentSubmitPhase({

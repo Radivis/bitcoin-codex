@@ -4,6 +4,7 @@ import type { LoadLifecyclePhase } from '@/lib/wallet/lifecycle/rail-lifecycle-t
 export type BarkLoadLifecycleSnapshot = {
   loadPhase: LoadLifecyclePhase
   networkMode: NetworkMode | null
+  railScope: import('@/lib/wallet/lifecycle/bark-rail-types').BarkRailScope | null
   errorMessage: string | null
   /** Set once open has a receive cursor. Null until then, including while loading. */
   receiveKeyIndex: number | null

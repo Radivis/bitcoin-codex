@@ -18,6 +18,7 @@ import {
   includesArkadeVtxoOutpoint,
 } from '@/workers/arkade-api'
 import { useWalletStore } from '@/stores/walletStore'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 
 function outpointFromInProgressRow(
   row: ArkadeUnilateralExitInProgressDto,
@@ -29,7 +30,7 @@ export function useCompleteUnilateralExitFlow() {
   const navigate = useNavigate()
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const currentAddress = useActiveOnchainDashboardValues().currentAddress
 
   const [selectedInProgressOutpoints, setSelectedInProgressOutpoints] = useState<
     ArkadeVtxoOutpoint[]

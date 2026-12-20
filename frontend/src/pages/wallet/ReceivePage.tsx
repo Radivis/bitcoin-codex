@@ -26,6 +26,10 @@ import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
+import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
+import { onchainWasmStillHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { isLightningSupported } from '@/lib/lightning/lightning-utils'
 import { ReceiveModeToggle, type ReceiveMode } from '@/components/receive/ReceiveModeToggle'
@@ -42,6 +46,7 @@ import { ReceiveMainnetDemoWarningModal } from '@/components/receive/ReceiveMain
 import { FaucetLinker } from '@/components/receive/FaucetLinker'
 import { ReceivingDescriptor } from '@/components/wallet/ReceivingDescriptor'
 import { useOnchainEsploraSyncMetadataQuery } from '@/hooks/useOnchainDashboardQueries'
+import { useOnchainLoadLifecycleSnapshot } from '@/hooks/useOnchainLifecycleSnapshots'
 import {
   chainHistoryObserved,
   confirmKindForGap,
@@ -53,18 +58,27 @@ import {
 } from '@/lib/wallet/receive-gap-surface'
 import { walletReceivePageTitle } from '@/lib/wallet/wallet-lab-ui-copy'
 
+function capturedOnchainScopeHeldByWasm(
+  operationScope: OnchainRailDescriptorScope | null,
+): operationScope is OnchainRailDescriptorScope {
+  return (
+    operationScope != null && onchainWasmStillHoldsOperationScope(operationScope)
+  )
+}
+
 export function ReceivePage() {
   const navigate = useNavigate()
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const walletStatus = useWalletStore((walletState) => walletState.walletStatus)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const onchainDashboard = useActiveOnchainDashboardValues()
+  const currentAddress = onchainDashboard.currentAddress
   const addressType = useWalletStore((walletState) => walletState.addressType)
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const setCurrentAddress = useWalletStore((walletState) => walletState.setCurrentAddress)
-  const lastSyncTime = useWalletStore((walletState) => walletState.lastSyncTime)
+  const lastSyncTime = onchainDashboard.lastSyncTime
   const getNewAddress = useCryptoStore((cryptoState) => cryptoState.getNewAddress)
   const getExternalReceiveGap = useCryptoStore((cryptoState) => cryptoState.getExternalReceiveGap)
   const onchainEsploraSyncQuery = useOnchainEsploraSyncMetadataQuery()
+  const onchainLoadSnapshot = useOnchainLoadLifecycleSnapshot()
   const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
   const isSegwitAddressesEnabled = useFeatureStore((featureState) => featureState.isSegwitAddressesEnabled)
   const committedNetworkMode = useWalletStore(selectCommittedNetworkMode)
@@ -105,14 +119,23 @@ export function ReceivePage() {
     }
 
     async function loadAddress() {
+      const operationScope = committedOnchainOperationScope()
+      if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+        return
+      }
       try {
         const address = await getNewAddress()
-        setCurrentAddress(address)
+        if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+          return
+        }
+        useWalletStore.getState().writeOnchainDashboard(operationScope, {
+          currentAddress: address,
+        })
       } catch {
         toast.error('Failed to generate address')
       }
     }
-  }, [currentAddress, walletStatus, getNewAddress, setCurrentAddress])
+  }, [currentAddress, walletStatus, getNewAddress, onchainLoadSnapshot])
 
   const showingBitcoinReceive =
     !(showLightningToggle && receiveMode === 'lightning') &&
@@ -146,23 +169,35 @@ export function ReceivePage() {
   })
 
   const revealNextAddress = useCallback(async () => {
+    const operationScope = committedOnchainOperationScope()
+    if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+      return
+    }
     try {
       const address = await getNewAddress()
-      setCurrentAddress(address)
-
-      if (activeWalletId) {
-        const changesetJson = await exportChangesetForPersistence()
-        await updateWalletChangeset({
-          walletId: activeWalletId,
-          changesetJson,
-        })
+      if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+        return
       }
+      useWalletStore.getState().writeOnchainDashboard(operationScope, {
+        currentAddress: address,
+      })
+      const changesetJson = await exportChangesetForPersistence()
+      if (!capturedOnchainScopeHeldByWasm(operationScope)) {
+        return
+      }
+      await updateWalletChangeset({
+        walletId: operationScope.walletId,
+        changesetJson,
+        networkMode: operationScope.networkMode,
+        addressType: operationScope.addressType,
+        accountId: operationScope.accountId,
+      })
 
       toast.success('New address generated')
     } catch {
       toast.error('Failed to generate new address')
     }
-  }, [getNewAddress, setCurrentAddress, activeWalletId])
+  }, [getNewAddress])
 
   const handleGenerateClick = useCallback(async () => {
     try {

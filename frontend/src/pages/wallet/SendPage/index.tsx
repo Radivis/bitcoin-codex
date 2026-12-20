@@ -5,6 +5,7 @@ import { amountSatsFromForm, amountSatsFromSendForm } from '@/components/wallet/
 import { SendTransactionEntryCard } from '@/components/wallet/send/SendTransactionEntryCard'
 import { SendTransactionReviewStep } from '@/components/wallet/send/SendTransactionReviewStep'
 import { useWalletStore } from '@/stores/walletStore'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { useSendStore } from '@/stores/sendStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useLabChainStateQuery } from '@/hooks/useLabChainStateQuery'
@@ -77,9 +78,10 @@ export function SendPage() {
 
 export function SendFlow() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const balance = useWalletStore((walletState) => walletState.balance)
+  const onchainDashboard = useActiveOnchainDashboardValues()
+  const balance = onchainDashboard.balance
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const currentAddress = onchainDashboard.currentAddress
   const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
   const isUtxoSelectionEnabled = useFeatureStore(
     (featureState) => featureState.isUtxoSelectionEnabled,

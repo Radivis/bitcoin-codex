@@ -46,7 +46,7 @@ export function useLightningDashboardBalanceModel() {
     () => lightningBalancesQuery.data?.lightningBalanceRows ?? [],
     [lightningBalancesQuery.data?.lightningBalanceRows],
   )
-  const showLightningLoadError = lightningLoadSnapshot.loadPhase === 'load-error'
+  const showLightningLoadError = lightningRail.loadPhase === 'load-error'
   const showLightningBalancesSection =
     showLightningLoadError ||
     (showLightningBalances &&

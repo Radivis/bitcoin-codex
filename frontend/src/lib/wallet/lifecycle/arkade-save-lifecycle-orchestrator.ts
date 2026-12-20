@@ -9,6 +9,7 @@ import type {
 } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-types'
 import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { arkadeRailScopeKey } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
 import {
   createSaveBlockingLockErrorClass,
   createSaveLifecycleOrchestrator,
@@ -32,10 +33,12 @@ function railScopeFromParams(params: ArkadeSaveParams): ArkadeRailScope {
 async function runPersistOperatorSyncMetadata(params: ArkadeSaveParams): Promise<void> {
   const teardownSignal = params.teardownSignal
   if (teardownSignal?.aborted) return
+  if (!isArkadeSupportedNetworkMode(params.networkMode)) return
 
   const now = new Date().toISOString()
   const persistMetadata = saveLastSuccessfulOperatorSyncAtEncrypted({
     walletId: params.walletId,
+    networkMode: params.networkMode,
     arkadeAccountId: params.arkadeAccountId,
     lastSuccessfulOperatorSyncAt: now,
   })
@@ -58,7 +61,14 @@ async function runPersistOperatorSyncMetadata(params: ArkadeSaveParams): Promise
     }
   }
   if (teardownSignal?.aborted) return
-  useWalletStore.getState().setLastOperatorSyncTime(new Date(now))
+  useWalletStore.getState().writeArkadeDashboard(
+    {
+      walletId: params.walletId,
+      networkMode: params.networkMode,
+      arkadeAccountId: params.arkadeAccountId,
+    },
+    { lastOperatorSyncTime: new Date(now) },
+  )
   invalidateArkadeDashboardQueries()
 }
 

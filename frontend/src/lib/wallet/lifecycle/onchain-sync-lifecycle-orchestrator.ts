@@ -133,7 +133,7 @@ function onchainSyncMatchesLoadedDescriptor(
 ): boolean {
   const state = useWalletStore.getState()
   return (
-    state.activeWalletId === params.walletId &&
+    onchainSyncTargetsActiveWallet(params.walletId) &&
     state.networkMode === params.networkMode &&
     state.addressType === params.addressType &&
     state.accountId === params.accountId
@@ -167,6 +167,8 @@ async function runEsploraSyncBody(
     syncActiveWalletAndUpdateState(params.networkMode, {
       useFullScan: params.useFullScan,
       walletId: params.walletId,
+      addressType: params.addressType,
+      accountId: params.accountId,
     }),
     teardownSignal,
   )
@@ -247,19 +249,6 @@ export function isOnchainSyncInFlight(): boolean {
   return inFlightSyncTracker.getCurrent() != null
 }
 
-/** Drop a sync snapshot that still describes a wallet the user has left. */
-export function detachOnchainSyncSnapshotIfDifferentWallet(nextWalletId: number): void {
-  const scopeWalletId = snapshot.descriptorScope?.walletId
-  if (scopeWalletId == null || scopeWalletId === nextWalletId) {
-    return
-  }
-  setSnapshot({
-    syncPhase: 'not-configured',
-    descriptorScope: null,
-    errorMessage: null,
-  })
-}
-
 function syncSnapshotMatchesDescriptor(scope: OnchainRailDescriptorScope): boolean {
   const current = snapshot.descriptorScope
   if (current == null) return false
@@ -329,7 +318,7 @@ export async function orchestrateOnchainSyncThenSave(
 
   return inFlightSyncTracker.begin(key, async () => {
     const teardownSignal = onchainSyncTeardownSignal()
-    if (!onchainSyncTargetsActiveWallet(params.walletId)) {
+    if (!onchainSyncMatchesLoadedDescriptor(params)) {
       return
     }
     const attemptId = nextOnchainSyncAttemptId()
@@ -393,7 +382,12 @@ export async function orchestrateOnchainSyncThenSave(
       })
       if (params.networkMode !== 'lab') {
         try {
-          await refreshWalletStoreFromLoadedBdk(params.walletId)
+          await refreshWalletStoreFromLoadedBdk({
+            walletId: params.walletId,
+            networkMode: params.networkMode,
+            addressType: params.addressType,
+            accountId: params.accountId,
+          })
           invalidateOnchainDashboardQueries()
         } catch {
           // Keep prior BDK-local store state when refresh fails.

@@ -11,6 +11,7 @@ import {
   getOnchainLoadLifecycleSnapshot,
   getOnchainWasmDescriptorScope,
   noteOnchainWasmDescriptorScope,
+  onchainWasmStillHoldsOperationScope,
   outgoingChangesetPersistScope,
   resetOnchainLoadLifecycleStateForTests,
   wrapUpAbortedOnchainSwitchLoad,
@@ -127,9 +128,6 @@ vi.mock('@/lib/wallet/lifecycle/wrap-up-rails-for-network-switch', () => ({
 const mockSetWalletStatus = vi.fn()
 const mockSetCurrentAddress = vi.fn()
 const mockCommitLoadedDescriptorWallet = vi.fn()
-const mockSetBalance = vi.fn()
-const mockSetTransactions = vi.fn()
-const mockSetLastSyncTime = vi.fn()
 const mockExportChangeset = vi.fn()
 const mockLoadWallet = vi.fn()
 const mockGetCurrentAddress = vi.fn()
@@ -159,9 +157,7 @@ describe('switchDescriptorWalletNow', () => {
       setWalletStatus: mockSetWalletStatus,
       setCurrentAddress: mockSetCurrentAddress,
       commitLoadedDescriptorWallet: mockCommitLoadedDescriptorWallet,
-      setBalance: mockSetBalance,
-      setTransactions: mockSetTransactions,
-      setLastSyncTime: mockSetLastSyncTime,
+      writeOnchainDashboard: vi.fn(),
     } as ReturnType<typeof useWalletStore.getState>)
 
     vi.mocked(useCryptoStore.getState).mockReturnValue({
@@ -173,6 +169,32 @@ describe('switchDescriptorWalletNow', () => {
     vi.mocked(resolveDescriptorWallet).mockResolvedValue(descriptorWallet)
     mockSyncLoadedDescriptorWalletWithEsplora.mockResolvedValue('completed')
     vi.mocked(updateDescriptorWalletChangeset).mockResolvedValue(undefined)
+  })
+
+  it('descriptor switch does not keep the previous WASM scope after loadWallet', async () => {
+    const previousScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
+    noteOnchainWasmDescriptorScope(previousScope)
+    let previousHeldDuringAddressRead = true
+    mockGetCurrentAddress.mockImplementation(async () => {
+      previousHeldDuringAddressRead = onchainWasmStillHoldsOperationScope(previousScope)
+      return 'bc1qtest'
+    })
+
+    await switchDescriptorWalletNow({
+      targetNetworkMode: 'testnet',
+      targetAddressType: 'taproot',
+      targetAccountId: 0,
+      currentNetworkMode: 'signet',
+      currentAddressType: 'taproot',
+      currentAccountId: 0,
+    })
+
+    expect(previousHeldDuringAddressRead).toBe(false)
   })
 
   it('detaches the in-flight scan before loadWallet replaces it', async () => {
@@ -206,6 +228,12 @@ describe('switchDescriptorWalletNow', () => {
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'loaded',
       networkMode: 'testnet',
+      railScope: {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
       errorMessage: null,
     })
   })
@@ -216,9 +244,7 @@ describe('switchDescriptorWalletNow', () => {
       setWalletStatus: mockSetWalletStatus,
       setCurrentAddress: mockSetCurrentAddress,
       commitLoadedDescriptorWallet: mockCommitLoadedDescriptorWallet,
-      setBalance: mockSetBalance,
-      setTransactions: mockSetTransactions,
-      setLastSyncTime: mockSetLastSyncTime,
+      writeOnchainDashboard: vi.fn(),
     } as ReturnType<typeof useWalletStore.getState>)
 
     await expect(
@@ -379,9 +405,6 @@ describe('switchDescriptorWalletNow', () => {
       currentAccountId: 0,
     })
 
-    expect(mockSetBalance).toHaveBeenCalledWith(null)
-    expect(mockSetTransactions).toHaveBeenCalledWith([])
-    expect(mockSetLastSyncTime).toHaveBeenCalledWith(null)
     expect(mockRefreshWalletStoreFromLoadedBdk).toHaveBeenCalledTimes(1)
     expect(mockSyncLoadedDescriptorWalletWithEsplora).toHaveBeenCalledWith({
       networkMode: 'testnet',

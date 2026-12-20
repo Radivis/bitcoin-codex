@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { ArkadeUnilateralExitInProgressDto } from '@/workers/arkade-api'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 const mutateAsync = vi.hoisted(() => vi.fn(async () => 'ab'.repeat(32)))
 const completionFeeQueryState = vi.hoisted(() => ({
@@ -103,11 +104,27 @@ describe('useCompleteUnilateralExitFlow', () => {
     mutateAsync.mockResolvedValue('ab'.repeat(32))
     completionFeeQueryState.data = undefined
     inProgressRows.current = [readyRow]
+    const onchainScope = {
+      walletId: 7,
+      networkMode: 'regtest' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
     useWalletStore.setState({
       networkMode: 'regtest',
       activeWalletId: 7,
+      addressType: 'taproot',
+      accountId: 0,
+      onchainDashboardByScope: {},
+    })
+    useWalletStore.getState().writeOnchainDashboard(onchainScope, {
       currentAddress: 'bcrt1qtest',
-      arkadeSignerMigrationHint: null,
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: null,
     })
   })
 

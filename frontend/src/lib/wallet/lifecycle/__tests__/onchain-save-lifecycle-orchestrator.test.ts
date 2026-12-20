@@ -3,7 +3,7 @@ import { AddressType } from '@/stores/walletStore'
 
 const updateDescriptorWalletChangeset = vi.fn()
 const exportChangesetForPersistenceBypass = vi.fn()
-const setLastSyncTime = vi.fn()
+const writeOnchainDashboard = vi.fn()
 const invalidateOnchainDashboardQueries = vi.fn()
 const invalidateLightningDashboardQueries = vi.fn()
 
@@ -40,7 +40,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
     useWalletStore: {
       getState: () => ({
         ...walletStoreState,
-        setLastSyncTime,
+        writeOnchainDashboard,
       }),
     },
   }
@@ -89,7 +89,7 @@ describe('onchain-save-lifecycle-orchestrator', () => {
 
     expect(exportChangesetForPersistenceBypass).not.toHaveBeenCalled()
     expect(updateDescriptorWalletChangeset).not.toHaveBeenCalled()
-    expect(setLastSyncTime).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
   })
 
   it('does not write a changeset exported after the sync attempt was detached', async () => {
@@ -106,7 +106,28 @@ describe('onchain-save-lifecycle-orchestrator', () => {
 
     expect(exportChangesetForPersistenceBypass).toHaveBeenCalled()
     expect(updateDescriptorWalletChangeset).not.toHaveBeenCalled()
-    expect(setLastSyncTime).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
+  })
+
+  it('on-chain save persists the operation descriptor after the active scope changes', async () => {
+    walletStoreState.loadedDescriptorWallet = {
+      networkMode: 'testnet',
+      addressType: AddressType.SegWit,
+      accountId: 9,
+    }
+    walletStoreState.networkMode = 'testnet'
+    walletStoreState.addressType = AddressType.SegWit
+    walletStoreState.accountId = 9
+
+    await orchestrateOnchainSave(saveParams)
+
+    expect(updateDescriptorWalletChangeset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletId: 1,
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      }),
+    )
   })
 
   it('save success transitions saving to not-saving', async () => {
@@ -130,7 +151,7 @@ describe('onchain-save-lifecycle-orchestrator', () => {
       },
     })
     expect(updateDescriptorWalletChangeset).toHaveBeenCalled()
-    expect(setLastSyncTime).toHaveBeenCalled()
+    expect(writeOnchainDashboard).toHaveBeenCalled()
   })
 
   it('save failure sets save-error', async () => {
@@ -181,7 +202,7 @@ describe('onchain-save-lifecycle-orchestrator', () => {
     await saving
 
     expect(updateDescriptorWalletChangeset).not.toHaveBeenCalled()
-    expect(setLastSyncTime).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
     expect(getOnchainSaveLifecycleSnapshot().savePhase).toBe('not-saving')
   })
 
@@ -203,12 +224,12 @@ describe('onchain-save-lifecycle-orchestrator', () => {
 
     abortOnchainSyncAwaitsForTeardown()
     expect(getOnchainSaveLifecycleSnapshot().savePhase).toBe('saving')
-    expect(setLastSyncTime).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
 
     releaseWrite()
     await saving
 
-    expect(setLastSyncTime).toHaveBeenCalled()
+    expect(writeOnchainDashboard).toHaveBeenCalled()
     expect(getOnchainSaveLifecycleSnapshot().savePhase).toBe('not-saving')
   })
 })

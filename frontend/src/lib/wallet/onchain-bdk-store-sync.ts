@@ -1,24 +1,26 @@
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useWalletStore } from '@/stores/walletStore'
+import { onchainWasmStillHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 /**
- * Read balance and tx list from the loaded BDK wallet in WASM into walletStore.
- * When `expectedWalletId` is set, skip the write if the active wallet changed
- * while the WASM read was in flight.
+ * Read balance and tx list from the loaded BDK wallet in WASM into the
+ * operation scope's dashboard key.
  */
 export async function refreshWalletStoreFromLoadedBdk(
-  expectedWalletId?: number,
+  operationScope: OnchainRailDescriptorScope,
 ): Promise<void> {
+  if (!onchainWasmStillHoldsOperationScope(operationScope)) {
+    return
+  }
   const { getBalance, getTransactionList } = useCryptoStore.getState()
   const balance = await getBalance()
   const transactions = await getTransactionList()
-  const walletState = useWalletStore.getState()
-  if (
-    expectedWalletId != null &&
-    walletState.activeWalletId !== expectedWalletId
-  ) {
+  if (!onchainWasmStillHoldsOperationScope(operationScope)) {
     return
   }
-  walletState.setBalance(balance)
-  walletState.setTransactions(transactions)
+  useWalletStore.getState().writeOnchainDashboard(operationScope, {
+    balance,
+    transactions,
+  })
 }

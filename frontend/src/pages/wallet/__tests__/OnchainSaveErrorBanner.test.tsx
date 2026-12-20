@@ -51,12 +51,24 @@ vi.mock('@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator', () => ({
     acknowledgeOnchainSaveErrorForForcedLock(...args),
 }))
 
+type ArkadeSaveSnapshot = {
+  savePhase: 'not-saving' | 'saving' | 'save-error' | 'not-configured'
+  errorMessage: string | null
+  railScope: {
+    walletId: number
+    networkMode: 'mutinynet'
+    arkadeAccountId: string
+  } | null
+}
+
+let arkadeSaveSnapshot: ArkadeSaveSnapshot = {
+  savePhase: 'not-saving',
+  errorMessage: null,
+  railScope: null,
+}
+
 vi.mock('@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator', () => ({
-  getArkadeSaveLifecycleSnapshot: () => ({
-    savePhase: 'not-saving',
-    errorMessage: null,
-    railScope: null,
-  }),
+  getArkadeSaveLifecycleSnapshot: () => arkadeSaveSnapshot,
   subscribeArkadeSaveLifecycle: () => () => undefined,
   orchestrateArkadeRetrySave: vi.fn(),
   acknowledgeArkadeSaveErrorForForcedLock: vi.fn(),
@@ -82,8 +94,10 @@ vi.mock('@/stores/featureStore', () => ({
     selector({ isLightningEnabled: false }),
 }))
 
+const arkadeActive = vi.hoisted(() => ({ current: false }))
+
 vi.mock('@/lib/arkade/arkade-utils', () => ({
-  isArkadeActiveForNetworkMode: () => false,
+  isArkadeActiveForNetworkMode: () => arkadeActive.current,
 }))
 
 vi.mock('@/stores/walletStore', async (importOriginal) => {
@@ -95,6 +109,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
   }
 })
 
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { OnchainSaveErrorBanner } from '@/pages/wallet/OnchainSaveErrorBanner'
 
 describe('OnchainSaveErrorBanner', () => {
@@ -112,6 +127,23 @@ describe('OnchainSaveErrorBanner', () => {
       },
     }
     orchestrateOnchainRetrySave.mockResolvedValue(undefined)
+    arkadeActive.current = false
+    arkadeSaveSnapshot = {
+      savePhase: 'not-saving',
+      errorMessage: null,
+      railScope: null,
+    }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
   })
 
   it('does not show during normal post-sync saving without a prior save-error', () => {
@@ -172,5 +204,55 @@ describe('OnchainSaveErrorBanner', () => {
     await user.click(await screen.findByRole('button', { name: 'Lock anyway' }))
 
     expect(acknowledgeOnchainSaveErrorForForcedLock).toHaveBeenCalledTimes(1)
+  })
+
+  it('Save-error banner hides on-chain error from another descriptor', () => {
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 2,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
+
+    render(<OnchainSaveErrorBanner />)
+
+    expect(screen.queryByTestId('wallet-save-error-banner-onchain')).not.toBeInTheDocument()
+  })
+
+  it('Save-error banner hides Arkade error from another Arkade scope', () => {
+    arkadeActive.current = true
+    arkadeSaveSnapshot = {
+      savePhase: 'save-error',
+      errorMessage: 'arkade disk full',
+      railScope: {
+        walletId: 1,
+        networkMode: 'mutinynet',
+        arkadeAccountId: 'conn-1',
+      },
+    }
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: {
+        walletId: 2,
+        networkMode: 'mutinynet',
+        arkadeAccountId: 'conn-2',
+      },
+      bark: null,
+    })
+
+    render(<OnchainSaveErrorBanner />)
+
+    expect(screen.queryByTestId('wallet-save-error-banner-arkade')).not.toBeInTheDocument()
   })
 })

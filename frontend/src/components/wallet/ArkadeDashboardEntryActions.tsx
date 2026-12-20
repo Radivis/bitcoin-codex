@@ -10,7 +10,7 @@ import {
   useHasPendingBatchIntentKind,
 } from '@/hooks/useArkadeQueries'
 import { isSignerRotationCooperativeExitBlocked } from '@/lib/arkade/arkade-offboard'
-import { useWalletStore } from '@/stores/walletStore'
+import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { ArkadeRenewVtxosButton } from '@/components/wallet/ArkadeRenewVtxosButton'
 import { DashboardAdvancedActionsLink } from '@/components/wallet/DashboardAdvancedActionsLink'
 import { DesignCardDescription } from '@/components/design/DesignCard'
@@ -30,7 +30,7 @@ function offboardUnavailableReason(params: {
 }
 
 function useOffboardAvailability() {
-  const signerMigrationHint = useWalletStore((state) => state.arkadeSignerMigrationHint)
+  const signerMigrationHint = useActiveArkadeDashboardValues().signerMigrationHint
   const offboardBlockedByRotation =
     isSignerRotationCooperativeExitBlocked(signerMigrationHint)
   const autonomousModeActive = useArkadeAutonomousModeActive()

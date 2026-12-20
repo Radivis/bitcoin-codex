@@ -5,6 +5,7 @@ import { ONCHAIN_DASHBOARD_QUERY_KEY } from '@/lib/wallet/onchain-dashboard-sync
 import { readChangesetLocalTipHeight } from '@/lib/wallet/signet-mutinynet-chain-classifier'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import type { TransactionDetails } from '@/workers/crypto-types'
 
 export function onchainLocalTipHeightQueryKey(
@@ -42,7 +43,7 @@ function useTransactionListGeneration(transactions: TransactionDetails[]): numbe
 export function useOnchainLocalTipHeightQuery() {
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const transactions = useWalletStore((walletState) => walletState.transactions)
+  const transactions = useActiveOnchainDashboardValues().transactions
   const transactionListGeneration = useTransactionListGeneration(transactions)
 
   return useQuery({

@@ -14,6 +14,7 @@ import {
   useWalletStore,
 } from '@/stores/walletStore'
 import type { AddressType } from '@/lib/wallet/wallet-domain-types'
+import { readActiveOnchainDashboardValues } from '@/lib/wallet/session/active-dashboard-values'
 
 /** React Query key prefix for on-chain Esplora sync metadata (invalidate all with prefix). */
 export const ONCHAIN_DASHBOARD_QUERY_KEY = [
@@ -99,7 +100,8 @@ export async function resolveOnchainEsploraSyncMetadata(): Promise<
     })
 
   const isStaleOnchain =
-    walletState.lastSyncTime == null && lastSuccessfulEsploraSyncAt != null
+    readActiveOnchainDashboardValues().lastSyncTime == null &&
+    lastSuccessfulEsploraSyncAt != null
 
   return {
     isStaleOnchain,

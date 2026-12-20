@@ -4,6 +4,10 @@ import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { useFiatDenominationStore } from '@/stores/fiatDenominationStore'
 import { useLightningBalancesForDashboardQuery } from '@/hooks/useLightningMutations'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
+import {
+  useActiveArkadeDashboardValues,
+  useActiveOnchainDashboardValues,
+} from '@/hooks/useActiveDashboardValues'
 import type { FiatRateProviderId } from '@/lib/fiat/fiat-rate-service-whitelist'
 import {
   buildMainnetFiatRateRequestUrl,
@@ -26,8 +30,8 @@ export function mainnetFiatRatesQueryKey(
 }
 
 function usePortfolioPositiveForFiatRatesFetch(): boolean {
-  const balance = useWalletStore((walletState) => walletState.balance)
-  const arkadeBalance = useWalletStore((walletState) => walletState.arkadeBalance)
+  const balance = useActiveOnchainDashboardValues().balance
+  const arkadeBalance = useActiveArkadeDashboardValues().balance
   const lightningBalancesQuery = useLightningBalancesForDashboardQuery()
   const barkSync = useBarkSyncLifecycleSnapshot()
   const onChainTotalSats = balance?.totalSats ?? 0
@@ -53,7 +57,7 @@ export function useMainnetFiatRatesQuery(options?: {
   const queryClient = useQueryClient()
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const walletStatus = useWalletStore((walletState) => walletState.walletStatus)
-  const balance = useWalletStore((walletState) => walletState.balance)
+  const balance = useActiveOnchainDashboardValues().balance
   const fiatDenominationMode = useFiatDenominationStore((fiatDenominationState) => fiatDenominationState.fiatDenominationMode)
   const defaultFiatCurrency = useFiatDenominationStore((fiatDenominationState) => fiatDenominationState.defaultFiatCurrency)
   const fiatRateProviderId = useFiatDenominationStore((fiatDenominationState) => fiatDenominationState.fiatRateProvider)

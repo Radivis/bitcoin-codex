@@ -35,16 +35,10 @@ export function assertArkadeOpenSessionMatchesScope(
  * account into the new wallet throws "Unknown Arkade account".
  */
 export function arkadeOpenSessionMatchesSaveTarget(
-  activeSession: Pick<ArkadeRailScope, 'walletId' | 'arkadeAccountId'> | null,
-  target: Pick<ArkadeRailScope, 'walletId' | 'arkadeAccountId'>,
+  activeSession: ArkadeRailScope | null,
+  target: ArkadeRailScope,
 ): boolean {
-  if (activeSession == null) {
-    return false
-  }
-  return (
-    activeSession.walletId === target.walletId &&
-    activeSession.arkadeAccountId === target.arkadeAccountId
-  )
+  return arkadeRailScopesEqual(activeSession, target)
 }
 
 /**
@@ -52,11 +46,32 @@ export function arkadeOpenSessionMatchesSaveTarget(
  * A null stamp means the work began with no session and must not adopt a later one.
  */
 export function stampedPersistScopeStillMatchesOpenSession(
-  scopeAtStart: Pick<ArkadeRailScope, 'walletId' | 'arkadeAccountId'> | null,
-  openSession: Pick<ArkadeRailScope, 'walletId' | 'arkadeAccountId'> | null,
+  scopeAtStart: ArkadeRailScope | null,
+  openSession: ArkadeRailScope | null,
 ): boolean {
   if (scopeAtStart == null) {
     return false
   }
   return arkadeOpenSessionMatchesSaveTarget(openSession, scopeAtStart)
+}
+
+export function arkadeLoadedSnapshotMatchesActiveWallet(params: {
+  loadPhase: string
+  railScope: ArkadeRailScope | null
+  walletId: number
+  networkMode: ArkadeRailScope['networkMode']
+  arkadeAccountId: string | null
+}): boolean {
+  if (
+    params.loadPhase !== 'loaded' ||
+    params.railScope == null ||
+    params.arkadeAccountId == null
+  ) {
+    return false
+  }
+  return arkadeRailScopesEqual(params.railScope, {
+    walletId: params.walletId,
+    networkMode: params.networkMode,
+    arkadeAccountId: params.arkadeAccountId,
+  })
 }

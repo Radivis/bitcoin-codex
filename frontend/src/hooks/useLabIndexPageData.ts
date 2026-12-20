@@ -12,6 +12,7 @@ import { labOpDraftLabEntityTransaction } from '@/lib/lab/lab-worker-operations'
 import { useLabChainStateQuery } from '@/hooks/useLabChainStateQuery'
 import type { AddressType } from '@/lib/wallet/wallet-domain-types'
 import { selectCommittedAddressType, useWalletStore } from '@/stores/walletStore'
+import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { useLabMiningStore } from '@/stores/labMiningStore'
 import { useWallet, useWallets } from '@/db/hooks'
 import {
@@ -72,7 +73,7 @@ export function useLabIndexPageData() {
 
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const walletStatus = useWalletStore((walletState) => walletState.walletStatus)
-  const currentAddress = useWalletStore((walletState) => walletState.currentAddress)
+  const currentAddress = useActiveOnchainDashboardValues().currentAddress
   const labAddressType = useWalletStore(selectCommittedAddressType)
   const { data: activeWallet } = useWallet(activeWalletId)
   const { data: wallets = [] } = useWallets()

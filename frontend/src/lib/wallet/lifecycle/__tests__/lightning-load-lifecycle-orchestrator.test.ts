@@ -132,6 +132,7 @@ describe('lightning-load-lifecycle-orchestrator', () => {
     expect(getLightningLoadLifecycleSnapshot()).toEqual({
       loadPhase: 'loaded',
       networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
       errorMessage: null,
     })
     expect(loadLightningConnectionsForWallet).toHaveBeenLastCalledWith({ walletId: 1 })

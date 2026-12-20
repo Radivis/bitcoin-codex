@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
+import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
 import { rememberBarkReceiveKeyIndex } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import { errorMessage } from '@/lib/shared/utils'
@@ -27,9 +28,10 @@ export function useBarkReceiveAddressQuery() {
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const snapshot = useBarkLoadLifecycleSnapshot()
+  const barkRailLoaded = useIsBarkRailLoaded()
   const receiveKeyIndex = snapshot.receiveKeyIndex
   const sessionReady =
-    snapshot.loadPhase === 'loaded' &&
+    barkRailLoaded &&
     snapshot.networkMode === networkMode &&
     isBarkActiveForNetworkMode(networkMode) &&
     receiveKeyIndex != null &&
@@ -52,6 +54,7 @@ export function useBarkReceivePaymentCountQuery() {
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const snapshot = useBarkLoadLifecycleSnapshot()
+  const barkRailLoaded = useIsBarkRailLoaded()
   const addressQuery = useBarkReceiveAddressQuery()
   const receiveKeyIndex = snapshot.receiveKeyIndex
   const addressReady =
@@ -59,7 +62,7 @@ export function useBarkReceivePaymentCountQuery() {
     typeof addressQuery.data === 'string' &&
     addressQuery.data.length > 0
   const sessionReady =
-    snapshot.loadPhase === 'loaded' &&
+    barkRailLoaded &&
     snapshot.networkMode === networkMode &&
     isBarkActiveForNetworkMode(networkMode) &&
     receiveKeyIndex != null &&

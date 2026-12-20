@@ -665,6 +665,7 @@ export interface ArkadeService {
   ): Promise<ArkadeAccountSummary>
   updateOperatorSyncAtEncrypted(params: {
     walletId: number
+    networkMode: ArkadeSupportedNetworkMode
     arkadeAccountId: string
     lastSuccessfulOperatorSyncAt: string
   }): Promise<void>

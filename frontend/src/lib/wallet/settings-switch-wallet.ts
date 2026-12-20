@@ -19,6 +19,7 @@ import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-
 import { invalidateOnchainDashboardQueries } from '@/lib/wallet/onchain-dashboard-sync'
 import { withWalletWriterLock } from '@/lib/shared/opfs-writer-lock'
 import {
+  noteOnchainWasmDescriptorLoading,
   outgoingChangesetPersistScope,
   publishCommittedOnchainDescriptorSwitch,
   rememberAbortedDestinationInWasm,
@@ -90,14 +91,7 @@ export async function switchDescriptorWalletNow(params: {
   }
 
   const { loadWallet, getCurrentAddress } = useCryptoStore.getState()
-  const {
-    setWalletStatus,
-    setCurrentAddress,
-    commitLoadedDescriptorWallet,
-    setBalance,
-    setTransactions,
-    setLastSyncTime,
-  } = useWalletStore.getState()
+  const { setWalletStatus, commitLoadedDescriptorWallet } = useWalletStore.getState()
 
   const targetScope = {
     walletId: activeWalletId,
@@ -158,12 +152,6 @@ export async function switchDescriptorWalletNow(params: {
           : loadingTargetNetworkMessage(targetNetworkMode),
       )
 
-      // Drop previous descriptor wallet balance/tx UI so the dashboard never shows another network's totals.
-      setCurrentAddress(null)
-      setBalance(null)
-      setTransactions([])
-      setLastSyncTime(null)
-
       const targetNetwork = toBitcoinNetwork(targetNetworkMode)
       const descriptorWallet = await resolveDescriptorWallet({
         walletId: activeWalletId,
@@ -190,13 +178,16 @@ export async function switchDescriptorWalletNow(params: {
           ...signingContext,
         })
       destinationLoadedIntoWasm = true
+      noteOnchainWasmDescriptorLoading(targetScope)
 
       const address = await getCurrentAddress()
       if (networkSwitchWasAborted(signal)) {
         wrapUpAbortedOnchainSwitchLoad(targetScope)
         return
       }
-      setCurrentAddress(address)
+      useWalletStore.getState().writeOnchainDashboard(targetScope, {
+        currentAddress: address,
+      })
       commitLoadedDescriptorWallet({
         networkMode: targetNetworkMode,
         addressType: targetAddressType,
@@ -205,7 +196,7 @@ export async function switchDescriptorWalletNow(params: {
       publishCommittedOnchainDescriptorSwitch(targetScope)
 
       if (targetNetworkMode !== 'lab') {
-        await refreshWalletStoreFromLoadedBdk()
+        await refreshWalletStoreFromLoadedBdk(targetScope)
         // Stale-banner query caches per descriptor wallet persisted `lastSuccessfulEsploraSyncAt`.
         // After switch we cleared lastSyncTime and repopulated balance/txs from BDK; invalidate
         // so the dashboard refetches metadata for the new descriptor wallet before Esplora sync runs.

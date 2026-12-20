@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ARKADE_SESSION_NOT_OPEN_ERROR,
   ARKADE_SESSION_SCOPE_MISMATCH_ERROR,
+  arkadeLoadedSnapshotMatchesActiveWallet,
   arkadeOpenSessionMatchesSaveTarget,
   assertArkadeOpenSessionMatchesScope,
   stampedPersistScopeStillMatchesOpenSession,
@@ -59,6 +60,7 @@ describe('arkadeOpenSessionMatchesSaveTarget', () => {
     expect(
       arkadeOpenSessionMatchesSaveTarget(openSession, {
         walletId: 2,
+        networkMode: openSession.networkMode,
         arkadeAccountId: openSession.arkadeAccountId,
       }),
     ).toBe(false)
@@ -68,6 +70,7 @@ describe('arkadeOpenSessionMatchesSaveTarget', () => {
     expect(
       arkadeOpenSessionMatchesSaveTarget(null, {
         walletId: openSession.walletId,
+        networkMode: openSession.networkMode,
         arkadeAccountId: openSession.arkadeAccountId,
       }),
     ).toBe(false)
@@ -77,15 +80,27 @@ describe('arkadeOpenSessionMatchesSaveTarget', () => {
     expect(
       arkadeOpenSessionMatchesSaveTarget(openSession, {
         walletId: openSession.walletId,
+        networkMode: openSession.networkMode,
         arkadeAccountId: openSession.arkadeAccountId,
       }),
     ).toBe(true)
+  })
+
+  it('arkade save matches the operation scope including network', () => {
+    expect(
+      arkadeOpenSessionMatchesSaveTarget(openSession, {
+        walletId: openSession.walletId,
+        networkMode: 'mutinynet',
+        arkadeAccountId: openSession.arkadeAccountId,
+      }),
+    ).toBe(false)
   })
 })
 
 describe('stampedPersistScopeStillMatchesOpenSession', () => {
   const scopeAtStart = {
     walletId: openSession.walletId,
+    networkMode: openSession.networkMode,
     arkadeAccountId: openSession.arkadeAccountId,
   }
 
@@ -104,5 +119,19 @@ describe('stampedPersistScopeStillMatchesOpenSession', () => {
 
   it('allows a flush while the stamped wallet and account are still open', () => {
     expect(stampedPersistScopeStillMatchesOpenSession(scopeAtStart, openSession)).toBe(true)
+  })
+})
+
+describe('arkadeLoadedSnapshotMatchesActiveWallet', () => {
+  it('ensureArkadeSessionOpenForActiveWallet opens a session when loaded snapshot belongs to another wallet', () => {
+    expect(
+      arkadeLoadedSnapshotMatchesActiveWallet({
+        loadPhase: 'loaded',
+        railScope: openSession,
+        walletId: 2,
+        networkMode: 'regtest',
+        arkadeAccountId: 'conn-2',
+      }),
+    ).toBe(false)
   })
 })

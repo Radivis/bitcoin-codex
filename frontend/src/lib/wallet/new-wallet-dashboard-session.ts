@@ -3,22 +3,15 @@ import { removeArkadeDashboardSyncQueries } from '@/lib/arkade/arkade-dashboard-
 import { removeArkadeDashboardQueries } from '@/lib/arkade/arkade-query-keys'
 import { reportArkadeSessionOpenError } from '@/lib/arkade/arkade-session-open-error-toast'
 import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
-import { detachArkadeLoadSnapshotIfDifferentWallet, orchestrateArkadeLoad } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
-import { detachArkadeSyncSnapshotIfDifferentWallet } from '@/lib/wallet/lifecycle/arkade-sync-lifecycle-orchestrator'
-import { detachOnchainLoadSnapshotIfDifferentWallet } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
-import { detachOnchainSyncSnapshotIfDifferentWallet } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
+import { orchestrateArkadeLoad } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import { removeOnchainDashboardQueries } from '@/lib/wallet/onchain-dashboard-sync'
 import type { NetworkMode } from '@/stores/walletStore'
 
 /**
- * Drop dashboard snapshots and caches that still belong to the wallet being left.
- * The in-flight sync for that wallet must not paint its balance onto the new one.
+ * Drop dashboard query caches that still belong to the wallet being left.
+ * Keyed dashboard values stay under the previous scope; the screen reads the new key.
  */
-export function releasePreviousWalletDashboardSession(nextWalletId: number): void {
-  detachArkadeLoadSnapshotIfDifferentWallet(nextWalletId)
-  detachArkadeSyncSnapshotIfDifferentWallet(nextWalletId)
-  detachOnchainLoadSnapshotIfDifferentWallet(nextWalletId)
-  detachOnchainSyncSnapshotIfDifferentWallet(nextWalletId)
+export function releasePreviousWalletDashboardSession(): void {
   removeArkadeDashboardQueries()
   removeArkadeDashboardSyncQueries()
   removeOnchainDashboardQueries()

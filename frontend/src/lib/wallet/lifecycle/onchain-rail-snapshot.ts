@@ -1,4 +1,5 @@
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { getOnchainLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { getOnchainSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import { getOnchainSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
@@ -6,20 +7,31 @@ import {
   onchainRailDescriptorScopesEqual,
   type OnchainRailDescriptorScope,
 } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import { railPhaseForActiveScope } from '@/lib/wallet/lifecycle/rail-scope-equality'
 import type { OnchainRailSnapshot } from '@/lib/wallet/lifecycle/rail-lifecycle-types'
 
 export type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
+
+const NOT_CONFIGURED_ONCHAIN_RAIL: OnchainRailSnapshot = {
+  loadPhase: 'not-configured',
+  syncPhase: 'not-configured',
+  savePhase: 'not-configured',
+}
 
 export function getOnchainRailSnapshot(): OnchainRailSnapshot {
   const loadSnapshot = getOnchainLoadLifecycleSnapshot()
   const { loadPhase, networkMode } = loadSnapshot
 
   if (loadPhase === 'not-configured') {
-    return {
-      loadPhase: 'not-configured',
-      syncPhase: 'not-configured',
-      savePhase: 'not-configured',
-    }
+    return NOT_CONFIGURED_ONCHAIN_RAIL
+  }
+  if (
+    !onchainRailDescriptorScopesEqual(
+      loadSnapshot.railScope,
+      useDashboardStore.getState().activeDashboardScopes.onchain,
+    )
+  ) {
+    return NOT_CONFIGURED_ONCHAIN_RAIL
   }
   if (loadPhase === 'load-error') {
     return {
@@ -36,15 +48,35 @@ export function getOnchainRailSnapshot(): OnchainRailSnapshot {
     return {
       loadPhase,
       syncPhase: 'not-configured',
-      savePhase: saveSnapshot.savePhase === 'not-configured' ? 'not-saving' : saveSnapshot.savePhase,
+      savePhase: labSavePhaseForLoadedDescriptor(saveSnapshot),
     }
   }
 
   return {
     loadPhase,
     syncPhase: syncPhaseForLoadedDescriptor(syncSnapshot),
-    savePhase: saveSnapshot.savePhase,
+    savePhase: savePhaseForLoadedDescriptor(saveSnapshot),
   }
+}
+
+function savePhaseForLoadedDescriptor(
+  saveSnapshot: ReturnType<typeof getOnchainSaveLifecycleSnapshot>,
+): OnchainRailSnapshot['savePhase'] {
+  return railPhaseForActiveScope(
+    saveSnapshot.descriptorScope,
+    useDashboardStore.getState().activeDashboardScopes.onchain,
+    saveSnapshot.savePhase,
+    onchainRailDescriptorScopesEqual,
+  )
+}
+
+function labSavePhaseForLoadedDescriptor(
+  saveSnapshot: ReturnType<typeof getOnchainSaveLifecycleSnapshot>,
+): OnchainRailSnapshot['savePhase'] {
+  if (saveSnapshot.savePhase === 'not-configured') {
+    return 'not-saving'
+  }
+  return savePhaseForLoadedDescriptor(saveSnapshot)
 }
 
 /**

@@ -207,6 +207,7 @@ function requestDecrypt(encryptedBlob: EncryptedBlobMessage): Promise<string> {
 
 type ArkadePersistScope = {
   walletId: number
+  networkMode: ArkadeSupportedNetworkMode
   arkadeAccountId: string
 }
 
@@ -216,6 +217,7 @@ function captureOpenPersistScope(): ArkadePersistScope | null {
   }
   return {
     walletId: activeSessionParams.walletId,
+    networkMode: activeSessionParams.networkMode,
     arkadeAccountId: activeSessionParams.arkadeAccountId,
   }
 }
