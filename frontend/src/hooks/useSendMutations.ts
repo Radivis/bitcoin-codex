@@ -8,6 +8,7 @@ import { useSendStore } from '@/stores/sendStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import { runWithOptionalEsploraFallback } from '@/lib/esplora/esplora-fallback'
 import { persistCapturedOnchainChangeset } from '@/lib/wallet/persist-captured-onchain-changeset'
+import { requireOnchainWasmHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import { walletLabOwner } from '@/lib/lab/lab-owner'
 import { labBitcoinAddressesEqual } from '@/lib/lab/lab-utils'
@@ -72,6 +73,7 @@ export function useBroadcastTransactionMutation() {
 
       const { signAndExtractTransaction, broadcastTransaction } = useCryptoStore.getState()
       const operationScope = committedOnchainOperationScope()
+      requireOnchainWasmHoldsOperationScope(operationScope)
 
       const rawTxHex = await signAndExtractTransaction(psbt)
 

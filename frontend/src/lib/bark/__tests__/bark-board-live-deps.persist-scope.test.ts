@@ -4,6 +4,8 @@ import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain
 
 const exportChangeset = vi.hoisted(() => vi.fn())
 const updateWalletChangeset = vi.hoisted(() => vi.fn())
+const signFundingPsbt = vi.hoisted(() => vi.fn())
+const applyUnconfirmedFundingTx = vi.hoisted(() => vi.fn())
 const wasmDescriptorScope = vi.hoisted(() => ({
   current: {
     walletId: 1,
@@ -23,8 +25,8 @@ vi.mock('@/stores/cryptoStore', () => ({
     getState: () => ({
       exportChangeset,
       prepareOnchainSendTransaction: vi.fn(),
-      signFundingPsbt: vi.fn(),
-      applyUnconfirmedFundingTx: vi.fn(),
+      signFundingPsbt,
+      applyUnconfirmedFundingTx,
     }),
   },
 }))
@@ -51,6 +53,16 @@ vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (imp
     onchainWasmStillHoldsOperationScope: (
       operationScope: Parameters<typeof actual.onchainWasmStillHoldsOperationScope>[0],
     ) => onchainRailDescriptorScopesEqual(wasmDescriptorScope.current, operationScope),
+    requireOnchainWasmHoldsOperationScope: (
+      operationScope: Parameters<typeof actual.requireOnchainWasmHoldsOperationScope>[0],
+    ) => {
+      if (
+        operationScope == null ||
+        !onchainRailDescriptorScopesEqual(wasmDescriptorScope.current, operationScope)
+      ) {
+        throw new Error('On-chain WASM wallet changed')
+      }
+    },
   }
 })
 
@@ -87,6 +99,34 @@ describe('barkBoardPerformDeps persist scope', () => {
     })
     exportChangeset.mockResolvedValue('{"chain":{}}')
     updateWalletChangeset.mockResolvedValue(undefined)
+    signFundingPsbt.mockResolvedValue({ signedPsbtBase64: 'signed', rawTxHex: 'dead' })
+    applyUnconfirmedFundingTx.mockResolvedValue(undefined)
+  })
+
+  it('Bark board skips signFundingPsbt when WASM descriptor scope differs', async () => {
+    const deps = barkBoardPerformDeps()
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'signet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+
+    await expect(deps.signFundingPsbt('reviewed-psbt')).rejects.toThrow()
+    expect(signFundingPsbt).not.toHaveBeenCalled()
+  })
+
+  it('Bark board skips applyUnconfirmedFundingTx when WASM descriptor scope differs', async () => {
+    const deps = barkBoardPerformDeps()
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'signet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+
+    await expect(deps.applyUnconfirmedFundingTx('dead')).rejects.toThrow()
+    expect(applyUnconfirmedFundingTx).not.toHaveBeenCalled()
   })
 
   it('Bark board persist uses the captured descriptor coordinates', async () => {

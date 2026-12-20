@@ -3,6 +3,7 @@ import type { ReviewBarkBoardDeps } from '@/lib/bark/review-bark-board'
 import { orchestrateBarkSync } from '@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import { persistCapturedOnchainChangeset } from '@/lib/wallet/persist-captured-onchain-changeset'
+import { requireOnchainWasmHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
@@ -26,13 +27,18 @@ export function barkBoardReviewDeps(networkMode: NetworkMode): ReviewBarkBoardDe
 export function barkBoardPerformDeps(): PerformBarkBoardDeps {
   const operationScope = committedOnchainOperationScope()
   return {
-    signFundingPsbt: (psbtBase64) => useCryptoStore.getState().signFundingPsbt(psbtBase64),
+    signFundingPsbt: async (psbtBase64) => {
+      requireOnchainWasmHoldsOperationScope(operationScope)
+      return useCryptoStore.getState().signFundingPsbt(psbtBase64)
+    },
     submitBoardPsbt: (signedPsbtBase64) => getBarkWorker().boardPsbt(signedPsbtBase64),
-    applyUnconfirmedFundingTx: (rawTxHex) =>
-      useCryptoStore.getState().applyUnconfirmedFundingTx(
+    applyUnconfirmedFundingTx: async (rawTxHex) => {
+      requireOnchainWasmHoldsOperationScope(operationScope)
+      return useCryptoStore.getState().applyUnconfirmedFundingTx(
         rawTxHex,
         Math.floor(Date.now() / 1000),
-      ),
+      )
+    },
     persistOnchainChangeset: async () => {
       if (operationScope == null) {
         throw new Error('No active wallet')

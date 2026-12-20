@@ -11,6 +11,7 @@ import {
   getOnchainLoadLifecycleSnapshot,
   getOnchainWasmDescriptorScope,
   noteOnchainWasmDescriptorScope,
+  onchainWasmStillHoldsOperationScope,
   outgoingChangesetPersistScope,
   resetOnchainLoadLifecycleStateForTests,
   wrapUpAbortedOnchainSwitchLoad,
@@ -168,6 +169,32 @@ describe('switchDescriptorWalletNow', () => {
     vi.mocked(resolveDescriptorWallet).mockResolvedValue(descriptorWallet)
     mockSyncLoadedDescriptorWalletWithEsplora.mockResolvedValue('completed')
     vi.mocked(updateDescriptorWalletChangeset).mockResolvedValue(undefined)
+  })
+
+  it('descriptor switch does not keep the previous WASM scope after loadWallet', async () => {
+    const previousScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: 'taproot' as const,
+      accountId: 0,
+    }
+    noteOnchainWasmDescriptorScope(previousScope)
+    let previousHeldDuringAddressRead = true
+    mockGetCurrentAddress.mockImplementation(async () => {
+      previousHeldDuringAddressRead = onchainWasmStillHoldsOperationScope(previousScope)
+      return 'bc1qtest'
+    })
+
+    await switchDescriptorWalletNow({
+      targetNetworkMode: 'testnet',
+      targetAddressType: 'taproot',
+      targetAccountId: 0,
+      currentNetworkMode: 'signet',
+      currentAddressType: 'taproot',
+      currentAccountId: 0,
+    })
+
+    expect(previousHeldDuringAddressRead).toBe(false)
   })
 
   it('detaches the in-flight scan before loadWallet replaces it', async () => {

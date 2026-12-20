@@ -112,12 +112,14 @@ import {
   getOnchainWasmDescriptorScope,
   markOnchainRailLoadedAfterExternalHydration,
   noteOnchainWasmDescriptorScope,
+  onchainWasmStillHoldsOperationScope,
   orchestrateOnchainLoad,
   orchestrateOnchainRetryLoad,
   outgoingChangesetPersistScope,
   resetOnchainLoadLifecycleStateForTests,
   subscribeOnchainLoadLifecycle,
   syncOnchainLoadLifecycleWithLockPhase,
+  wrapUpAbortedOnchainSwitchLoad,
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import {
   configureOnchainSyncForLoadedRail,
@@ -229,6 +231,38 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     expect(detach.mock.invocationCallOrder[0]).toBeLessThan(
       withPersistedChainMismatchRetry.mock.invocationCallOrder[0],
     )
+  })
+
+  it('unfinished WASM destination is not held as the operation scope', () => {
+    const unfinishedDestination = {
+      walletId: 1,
+      networkMode: 'testnet' as const,
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    wrapUpAbortedOnchainSwitchLoad(unfinishedDestination)
+
+    expect(getOnchainWasmDescriptorScope()).toEqual(unfinishedDestination)
+    expect(onchainWasmStillHoldsOperationScope(unfinishedDestination)).toBe(false)
+  })
+
+  it('load does not keep the previous WASM scope after loadWallet', async () => {
+    const previousScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    noteOnchainWasmDescriptorScope(previousScope)
+    let previousHeldDuringAddressRead = true
+    getCurrentAddress.mockImplementation(async () => {
+      previousHeldDuringAddressRead = onchainWasmStillHoldsOperationScope(previousScope)
+      return 'tb1qtest'
+    })
+
+    await orchestrateOnchainLoad(loadParams)
+
+    expect(previousHeldDuringAddressRead).toBe(false)
   })
 
   it('does not persist a destination load that was aborted before it finished', async () => {

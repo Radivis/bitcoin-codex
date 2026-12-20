@@ -78,6 +78,16 @@ vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (imp
     onchainWasmStillHoldsOperationScope: (
       operationScope: Parameters<typeof actual.onchainWasmStillHoldsOperationScope>[0],
     ) => onchainRailDescriptorScopesEqual(wasmDescriptorScope.current, operationScope),
+    requireOnchainWasmHoldsOperationScope: (
+      operationScope: Parameters<typeof actual.requireOnchainWasmHoldsOperationScope>[0],
+    ) => {
+      if (
+        operationScope == null ||
+        !onchainRailDescriptorScopesEqual(wasmDescriptorScope.current, operationScope)
+      ) {
+        throw new Error('On-chain WASM wallet changed')
+      }
+    },
   }
 })
 
@@ -139,6 +149,23 @@ describe('useBroadcastTransactionMutation persist scope', () => {
       addressType: AddressType.Taproot,
       accountId: 0,
     })
+  })
+
+  it('Broadcast skips sign when WASM already holds another descriptor', async () => {
+    wasmDescriptorScope.current = {
+      walletId: 2,
+      networkMode: 'signet',
+      addressType: 'taproot',
+      accountId: 0,
+    }
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(signAndExtractTransaction).not.toHaveBeenCalled()
+    expect(broadcastTransaction).not.toHaveBeenCalled()
+    expect(updateWalletChangeset).not.toHaveBeenCalled()
   })
 
   it('Broadcast skips persist when WASM descriptor scope differs', async () => {

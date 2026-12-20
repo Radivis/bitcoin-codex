@@ -62,8 +62,9 @@ const inFlightLoadTracker = createInFlightLifecycleTracker()
 let lastLoadParams: OnchainLoadParams | null = null
 /**
  * Descriptor in WASM and whether its load phase finished.
- * `loaded` is a wallet a switch may persist. `loading` is a destination whose
- * load was superseded before it finished, so its changeset must not be written.
+ * `loaded` is a wallet a switch may persist or spend. `loading` is a destination
+ * already in WASM whose load has not finished, so it must not be read, persisted,
+ * or spent as that descriptor.
  */
 let wasmDescriptorLoad: {
   scope: OnchainRailDescriptorScope
@@ -77,19 +78,29 @@ export function getOnchainWasmDescriptorScope(): OnchainRailDescriptorScope | nu
 export function onchainWasmStillHoldsOperationScope(
   operationScope: OnchainRailDescriptorScope,
 ): boolean {
-  return onchainRailDescriptorScopesEqual(
-    getOnchainWasmDescriptorScope(),
-    operationScope,
-  )
+  return onchainWasmDescriptorIsLoaded(operationScope)
+}
+
+export function requireOnchainWasmHoldsOperationScope(
+  operationScope: OnchainRailDescriptorScope | null,
+): asserts operationScope is OnchainRailDescriptorScope {
+  if (operationScope == null || !onchainWasmStillHoldsOperationScope(operationScope)) {
+    throw new Error('On-chain WASM wallet changed')
+  }
 }
 
 export function noteOnchainWasmDescriptorScope(scope: OnchainRailDescriptorScope): void {
   wasmDescriptorLoad = { scope, loadPhase: 'loaded' }
 }
 
+/** Record a destination that is in WASM before its load phase finishes. */
+export function noteOnchainWasmDescriptorLoading(scope: OnchainRailDescriptorScope): void {
+  wasmDescriptorLoad = { scope, loadPhase: 'loading' }
+}
+
 /** Remember a destination load that did not finish. Do not persist it. */
 export function wrapUpAbortedOnchainSwitchLoad(scope: OnchainRailDescriptorScope): void {
-  wasmDescriptorLoad = { scope, loadPhase: 'loading' }
+  noteOnchainWasmDescriptorLoading(scope)
 }
 
 /**
@@ -292,6 +303,7 @@ async function runWasmLoad(
     ...signingContext,
   })
   onDestinationLoadedIntoWasm()
+  noteOnchainWasmDescriptorLoading({ walletId, networkMode, addressType, accountId })
   if (!onchainLoadTargetsActiveDescriptor(params)) {
     return
   }

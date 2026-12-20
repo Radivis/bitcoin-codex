@@ -19,6 +19,7 @@ import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-
 import { invalidateOnchainDashboardQueries } from '@/lib/wallet/onchain-dashboard-sync'
 import { withWalletWriterLock } from '@/lib/shared/opfs-writer-lock'
 import {
+  noteOnchainWasmDescriptorLoading,
   outgoingChangesetPersistScope,
   publishCommittedOnchainDescriptorSwitch,
   rememberAbortedDestinationInWasm,
@@ -177,6 +178,7 @@ export async function switchDescriptorWalletNow(params: {
           ...signingContext,
         })
       destinationLoadedIntoWasm = true
+      noteOnchainWasmDescriptorLoading(targetScope)
 
       const address = await getCurrentAddress()
       if (networkSwitchWasAborted(signal)) {
