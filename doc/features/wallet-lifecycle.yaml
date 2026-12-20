@@ -27,11 +27,11 @@ feature:
     - Desired rails are a pure function of wallet session context. Unlocked on-chain is always desired, including Labnet. Lightning is desired when isLightningEnabled and the network supports Lightning. Arkade is desired when isArkadeEnabled, the network has an Arkade operator, and mainnet also has isMainnetAccessEnabled. Bark is desired when isBarkEnabled and the network is a Bark network, including the Playwright regtest exception carried on the unlocked context
     - Lightning and Bark do not consult isMainnetAccessEnabled. Mainnet access stays a network-selection concern for those rails. Arkade still requires isMainnetAccessEnabled on mainnet
     - Wallet session context ignores persisted-store hydration. Locked and unlocked come from the lock lifecycle phase, not walletStatus. Unlocking, locking, and no-lock with an active wallet map to locked
-    - Active dashboard scopes live on dashboardStore and are runtime-only. On-chain is walletId, networkMode, addressType, and accountId. Lightning is walletId and networkMode. Arkade is walletId, networkMode, and arkadeAccountId. Bark is walletId and networkMode. publishIfActive helpers read those scopes; they do not keep a second copy
+    - Active dashboard scopes live on dashboardStore and are runtime-only. On-chain is walletId, networkMode, addressType, and accountId. Lightning is walletId and networkMode. Arkade is walletId, networkMode, and arkadeAccountId. Bark is walletId and networkMode. Dashboard components subscribe to those scopes; they do not keep a second copy
     - Dashboard scope equality uses the existing rail key helpers. Same wallet with a different network, address type, account, or Arkade account is a different scope
-    - publishIfActive paints only when the operation scope equals the active dashboard scope for that rail. A mismatch returns false and does not throw
+    - Dashboard values live under a rail scope key. The screen reads the active scope. Late work writes the operation scope that started it. Persistence writes that same operation scope and does not adopt the wallet that is active when the save finishes
     - ArkadeRailScope is the one Arkade session scope. Session matching and persisted Arkade keys use that type
-    - Dashboard-scope step 1 does not change publish-site behaviour. Existing wallet-id checks stay until later tickets migrate publishers
+    - Dashboard-scope step 1 does not change publish-site behaviour. Existing wallet-id checks stay until later tickets key dashboard values and reads. publishIfActive helpers from that step are not the UI paint rule
   phase_types:
     LoadLifecyclePhase:
       - not-configured
@@ -392,11 +392,25 @@ feature:
           - frontend/src/lib/arkade/__tests__/arkade-session-scope.test.ts
           - frontend/src/lib/wallet/lifecycle/__tests__/unilateral-exit-frontend-sdk-persistence.test.ts
       - id: LIFE-SCOPE-05
-        description: Dashboard-scope step 1 does not change publish-site behaviour. Existing wallet-id checks stay until later tickets migrate publishers
+        description: Dashboard-scope step 1 does not change publish-site behaviour. Existing wallet-id checks stay until later tickets key dashboard values and reads
         implemented_by:
           - frontend/src/lib/wallet/__tests__/onchain-bdk-store-sync.test.ts
           - frontend/src/lib/arkade/__tests__/arkade-persistence-store-sync.test.ts
           - frontend/src/lib/wallet/__tests__/wallet-utils-sync-active-wallet.test.ts
+      - id: LIFE-SCOPE-06
+        description: On-chain balance, transactions, address, and last sync live under the on-chain scope key. Writers take an operation scope and write that key. Dashboard components subscribe to the active on-chain scope on dashboardStore, then read that key. A late Esplora result writes the scope that started the work and does not change the new screen
+      - id: LIFE-SCOPE-07
+        description: Arkade balance, payments, receive address, and last operator sync live under the Arkade scope key. Writers take an operation scope and write that key. Dashboard components subscribe to the active Arkade scope, then read that key. A late operator result writes the scope that started the work and does not change the new screen
+      - id: LIFE-SCOPE-08
+        description: Lightning and Bark dashboard rows live under those rails' scope keys. Writers take an operation scope and write that key. Dashboard components subscribe to the active Lightning or Bark scope, then read that key
+      - id: LIFE-SCOPE-09
+        description: Persistence uses the operation scope only. A save that finishes after the active scope has changed writes the wallet and account the work started with, or skips. It does not adopt the new active wallet
+      - id: LIFE-SCOPE-10
+        description: Load and sync snapshots store the scope they belong to. loaded is true only when that snapshot scope equals the active scope for the rail
+      - id: LIFE-SCOPE-11
+        description: Dashboard query keys are scope keys. Hooks subscribe to the active scope on dashboardStore and read that key. keepPreviousData and initialData do not carry another scope's rows across a transition. Query writes use the operation scope key that started the fetch
+      - id: LIFE-SCOPE-12
+        description: Descriptor switch keeps the same walletId and changes network or address type. The previous on-chain balance and history do not remain on the new scope
     wallet_switch:
       - id: LIFE-WSW-01
         description: >

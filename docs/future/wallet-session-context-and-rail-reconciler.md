@@ -4,7 +4,7 @@ Planning note. Nothing here is implemented except the stopgap activation hooks n
 
 Related:
 
-- Publish and persist guards (companion note, decides who may write): [dashboard-scope-guards.md](./dashboard-scope-guards.md)
+- Dashboard scope keys (companion note, decides which key the screen reads and which scope a write or persist uses): [dashboard-scope-guards.md](./dashboard-scope-guards.md)
 - Rail scopes: `OnchainRailDescriptorScope`, `ArkadeRailScope`, `LightningRailScope` in `frontend/src/lib/wallet/lifecycle/*-rail-types.ts`
 - Unlock trigger: `runUnlockLoad` in `frontend/src/lib/wallet/lifecycle/lock-lifecycle-orchestrator.ts`
 - Network switch trigger: `executeNetworkSwitch` in `frontend/src/lib/settings/network-mode-switch.ts`
@@ -38,7 +38,7 @@ The same rules are re-checked at roughly 230 call sites in 76 files: `walletStat
 
 Which rails run, for which wallet and network, is a pure function of one context value. One reconciler makes the running sessions match that function after every context change. No other code starts or stops a rail session.
 
-This note decides **which sessions exist**. [dashboard-scope-guards.md](./dashboard-scope-guards.md) decides **which finished work may paint the dashboard or persist**. Both use the same rail scopes and key helpers.
+This note decides **which sessions exist**. [dashboard-scope-guards.md](./dashboard-scope-guards.md) decides **which scope key the dashboard reads, and which operation scope a finished write or persist uses**. Both use the same rail scopes and key helpers.
 
 ---
 
@@ -251,6 +251,6 @@ Tests: a Vitest case per mutation kind where the stored list contains a connecti
 ## Out of scope
 
 - One state machine per rail session, merging the load, save, and sync orchestrators (tracked separately).
-- Publish and persist guards for late completions; see [dashboard-scope-guards.md](./dashboard-scope-guards.md).
+- Keyed dashboard reads and operation-scoped persistence for late completions; see [dashboard-scope-guards.md](./dashboard-scope-guards.md).
 - Cancelling in-flight WASM work on context change. Stops close sessions; scans already running may finish and are then ignored by the publish guard.
 - Multi-tab coordination beyond what the writer lock and CAS already give.

@@ -7,7 +7,7 @@ Related:
 - Already explicit: `unilateralExitMachine` and `vtxoExitMachine` in `frontend/src/lib/wallet/lifecycle/unilateral-exit/`
 - Rail lifecycle as it exists today: [wallet-rail-lifecycle.md](../wallet-rail-lifecycle.md)
 - Who starts a rail session (a different problem from how a rail’s phases move): [wallet-session-context-and-rail-reconciler.md](./wallet-session-context-and-rail-reconciler.md)
-- Which finished work may paint the dashboard: [dashboard-scope-guards.md](./dashboard-scope-guards.md)
+- Which scope key the dashboard reads: [dashboard-scope-guards.md](./dashboard-scope-guards.md)
 
 XState is the library these are candidates for. A ticket can still keep a small explicit union if the flow has two states and no illegal combinations. The value of a machine is the cases below: ordered steps, a product of two fields, or flags that can be true together when they must not be.
 
