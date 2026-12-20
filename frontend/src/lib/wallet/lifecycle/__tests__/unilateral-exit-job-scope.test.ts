@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildArkadeWalletScope,
+  buildArkadeRailScope,
   resolveUnilateralExitJobOutpoints,
 } from '@/lib/wallet/lifecycle/unilateral-exit-job-scope'
 
 describe('unilateral-exit-job-scope', () => {
-  it('buildArkadeWalletScope rejects unsupported networks', () => {
-    expect(buildArkadeWalletScope(1, 'mainnet', 'conn-1')).not.toBeNull()
-    expect(buildArkadeWalletScope(1, 'lab', 'conn-1')).toBeNull()
+  it('buildArkadeRailScope rejects unsupported networks', () => {
+    expect(buildArkadeRailScope(1, 'mainnet', 'conn-1')).not.toBeNull()
+    expect(buildArkadeRailScope(1, 'lab', 'conn-1')).toBeNull()
   })
 
   it('resolveUnilateralExitJobOutpoints prefers lifecycle, then persisted, then fallback', () => {

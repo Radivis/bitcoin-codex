@@ -393,7 +393,10 @@ feature:
           - frontend/src/lib/wallet/lifecycle/__tests__/unilateral-exit-frontend-sdk-persistence.test.ts
       - id: LIFE-SCOPE-05
         description: Dashboard-scope step 1 does not change publish-site behaviour. Existing wallet-id checks stay until later tickets migrate publishers
-        implemented_by: frontend/src/lib/wallet/session/__tests__/active-dashboard-scopes.test.ts
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/onchain-bdk-store-sync.test.ts
+          - frontend/src/lib/arkade/__tests__/arkade-persistence-store-sync.test.ts
+          - frontend/src/lib/wallet/__tests__/wallet-utils-sync-active-wallet.test.ts
     wallet_switch:
       - id: LIFE-WSW-01
         description: >

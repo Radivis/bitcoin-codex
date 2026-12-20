@@ -1,4 +1,5 @@
 import type { ArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
+import { railScopesEqual } from '@/lib/wallet/lifecycle/rail-scope-equality'
 import type { NetworkMode } from '@/stores/walletStore'
 
 export type ArkadeRailScope = {
@@ -22,10 +23,7 @@ export function arkadeRailScopesEqual(
   left: ArkadeRailScope | null | undefined,
   right: ArkadeRailScope | null | undefined,
 ): boolean {
-  if (left == null || right == null) {
-    return false
-  }
-  return arkadeRailScopeKey(left) === arkadeRailScopeKey(right)
+  return railScopesEqual(left, right, arkadeRailScopeKey)
 }
 
 /** Desired Arkade scope has no account id; load resolves that later. */

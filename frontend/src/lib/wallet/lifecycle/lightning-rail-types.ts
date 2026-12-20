@@ -1,3 +1,4 @@
+import { railScopesEqual } from '@/lib/wallet/lifecycle/rail-scope-equality'
 import type { NetworkMode } from '@/stores/walletStore'
 
 export type LightningRailScope = {
@@ -15,8 +16,5 @@ export function lightningRailScopesEqual(
   left: LightningRailScope | null | undefined,
   right: LightningRailScope | null | undefined,
 ): boolean {
-  if (left == null || right == null) {
-    return false
-  }
-  return lightningRailScopeKey(left) === lightningRailScopeKey(right)
+  return railScopesEqual(left, right, lightningRailScopeKey)
 }

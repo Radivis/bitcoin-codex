@@ -32,7 +32,7 @@ flowchart TB
   controlStore -.-> actor
 ```
 
-Memory caches are keyed by `walletId:networkMode:arkadeAccountId` (`arkadeWalletScopeKey`). Durable fields are per Arkade account inside that account's envelope — no `jobsByKey` map.
+Memory caches are keyed by `walletId:networkMode:arkadeAccountId` (`arkadeRailScopeKey`). Durable fields are per Arkade account inside that account's envelope — no `jobsByKey` map.
 
 ---
 

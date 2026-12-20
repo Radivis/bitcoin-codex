@@ -1,3 +1,4 @@
+import { railScopesEqual } from '@/lib/wallet/lifecycle/rail-scope-equality'
 import type { AddressType, NetworkMode } from '@/stores/walletStore'
 
 export type OnchainRailDescriptorScope = {
@@ -15,8 +16,5 @@ export function onchainRailDescriptorScopesEqual(
   left: OnchainRailDescriptorScope | null | undefined,
   right: OnchainRailDescriptorScope | null | undefined,
 ): boolean {
-  if (left == null || right == null) {
-    return false
-  }
-  return onchainRailDescriptorScopeKey(left) === onchainRailDescriptorScopeKey(right)
+  return railScopesEqual(left, right, onchainRailDescriptorScopeKey)
 }

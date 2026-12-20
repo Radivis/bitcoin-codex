@@ -25,6 +25,19 @@ const NO_ACTIVE_DASHBOARD_SCOPES: ActiveDashboardScopes = {
   bark: null,
 }
 
+function copyDashboardScope<TScope>(scope: TScope | null): TScope | null {
+  return scope == null ? null : { ...scope }
+}
+
+function copyActiveDashboardScopes(scopes: ActiveDashboardScopes): ActiveDashboardScopes {
+  return {
+    onchain: copyDashboardScope(scopes.onchain),
+    lightning: copyDashboardScope(scopes.lightning),
+    arkade: copyDashboardScope(scopes.arkade),
+    bark: copyDashboardScope(scopes.bark),
+  }
+}
+
 type DashboardState = {
   networkSwitchLoading: NetworkSwitchDashboardLoading | null
   activeDashboardScopes: ActiveDashboardScopes
@@ -57,14 +70,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     set({ networkSwitchLoading: null })
   },
   setActiveDashboardScopes: (scopes) => {
-    set({
-      activeDashboardScopes: {
-        onchain: scopes.onchain,
-        lightning: scopes.lightning,
-        arkade: scopes.arkade,
-        bark: scopes.bark,
-      },
-    })
+    set({ activeDashboardScopes: copyActiveDashboardScopes(scopes) })
   },
   clearActiveDashboardScopes: () => {
     set({ activeDashboardScopes: { ...NO_ACTIVE_DASHBOARD_SCOPES } })

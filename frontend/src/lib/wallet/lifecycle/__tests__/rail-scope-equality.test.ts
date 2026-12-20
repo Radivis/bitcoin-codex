@@ -80,6 +80,12 @@ describe('onchainRailDescriptorScopesEqual', () => {
     expect(onchainRailDescriptorScopesEqual(onchainScope, null)).toBe(false)
     expect(onchainRailDescriptorScopesEqual(null, null)).toBe(false)
   })
+
+  it('onchain scopes are not equal when either side is undefined', () => {
+    expect(onchainRailDescriptorScopesEqual(undefined, onchainScope)).toBe(false)
+    expect(onchainRailDescriptorScopesEqual(onchainScope, undefined)).toBe(false)
+    expect(onchainRailDescriptorScopesEqual(undefined, undefined)).toBe(false)
+  })
 })
 
 describe('lightningRailScopesEqual', () => {
@@ -104,6 +110,12 @@ describe('lightningRailScopesEqual', () => {
     expect(lightningRailScopesEqual(lightningScope, null)).toBe(false)
     expect(lightningRailScopesEqual(null, null)).toBe(false)
   })
+
+  it('lightning scopes are not equal when either side is undefined', () => {
+    expect(lightningRailScopesEqual(undefined, lightningScope)).toBe(false)
+    expect(lightningRailScopesEqual(lightningScope, undefined)).toBe(false)
+    expect(lightningRailScopesEqual(undefined, undefined)).toBe(false)
+  })
 })
 
 describe('arkadeRailScopesEqual', () => {
@@ -126,6 +138,12 @@ describe('arkadeRailScopesEqual', () => {
     expect(arkadeRailScopesEqual(arkadeScope, null)).toBe(false)
     expect(arkadeRailScopesEqual(null, null)).toBe(false)
   })
+
+  it('arkade scopes are not equal when either side is undefined', () => {
+    expect(arkadeRailScopesEqual(undefined, arkadeScope)).toBe(false)
+    expect(arkadeRailScopesEqual(arkadeScope, undefined)).toBe(false)
+    expect(arkadeRailScopesEqual(undefined, undefined)).toBe(false)
+  })
 })
 
 describe('barkRailScopesEqual', () => {
@@ -144,5 +162,11 @@ describe('barkRailScopesEqual', () => {
     expect(barkRailScopesEqual(null, barkScope)).toBe(false)
     expect(barkRailScopesEqual(barkScope, null)).toBe(false)
     expect(barkRailScopesEqual(null, null)).toBe(false)
+  })
+
+  it('bark scopes are not equal when either side is undefined', () => {
+    expect(barkRailScopesEqual(undefined, barkScope)).toBe(false)
+    expect(barkRailScopesEqual(barkScope, undefined)).toBe(false)
+    expect(barkRailScopesEqual(undefined, undefined)).toBe(false)
   })
 })

@@ -1,3 +1,4 @@
+import { railScopesEqual } from '@/lib/wallet/lifecycle/rail-scope-equality'
 import type { BarkRailNetwork } from '@/lib/wallet/wallet-domain-types'
 
 export type BarkRailScope = {
@@ -15,8 +16,5 @@ export function barkRailScopesEqual(
   left: BarkRailScope | null | undefined,
   right: BarkRailScope | null | undefined,
 ): boolean {
-  if (left == null || right == null) {
-    return false
-  }
-  return barkRailScopeKey(left) === barkRailScopeKey(right)
+  return railScopesEqual(left, right, barkRailScopeKey)
 }

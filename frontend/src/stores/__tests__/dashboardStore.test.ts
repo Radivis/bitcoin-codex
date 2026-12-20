@@ -70,6 +70,27 @@ describe('dashboardStore active scopes', () => {
       bark: null,
     })
   })
+
+  it('mutating the caller scope after set does not change dashboardStore', () => {
+    const onchain = { ...onchainScope }
+    const lightning = { ...allScopes.lightning }
+    const arkade = { ...allScopes.arkade }
+    const bark = { ...allScopes.bark }
+
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain,
+      lightning,
+      arkade,
+      bark,
+    })
+
+    onchain.walletId = 99
+    lightning.walletId = 99
+    arkade.arkadeAccountId = 'conn-mutated'
+    bark.networkMode = 'mainnet'
+
+    expect(useDashboardStore.getState().activeDashboardScopes).toEqual(allScopes)
+  })
 })
 
 describe('dashboardStore network switch loading', () => {

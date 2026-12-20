@@ -54,7 +54,7 @@ import { useUnilateralExitLifecyclePersistenceStore, emptyPersistedUnilateralExi
 import { useUnilateralExitFailurePersistenceStore } from '@/lib/wallet/lifecycle/unilateral-exit-failure-persistence'
 import { persistedUnilateralExitJobExists } from '@/lib/wallet/lifecycle/unilateral-exit-lifecycle-types'
 import {
-  resolveActiveArkadeWalletScope,
+  resolveActiveArkadeRailScope,
   resolveUnilateralExitJobOutpoints,
 } from '@/lib/wallet/lifecycle/unilateral-exit-job-scope'
 import { isCurrentStepRelayed } from '@/lib/arkade/unilateral-exit-broadcast'
@@ -405,7 +405,7 @@ export function UnilateralExitControlPage() {
     )
   }, [batchEstimate, totalSteps])
 
-  const walletScope = resolveActiveArkadeWalletScope()
+  const walletScope = resolveActiveArkadeRailScope()
 
   const handleProceedAutomaticallyChange = (enabled: boolean) => {
     if (walletScope == null) return

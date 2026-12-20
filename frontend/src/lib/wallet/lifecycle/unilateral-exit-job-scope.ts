@@ -11,7 +11,7 @@ import { getCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
 import { sortArkadeVtxoOutpoints } from '@/workers/arkade-api'
 import type { ArkadeVtxoOutpoint } from '@/workers/arkade-api'
 
-export function buildArkadeWalletScope(
+export function buildArkadeRailScope(
   walletId: number,
   networkMode: NetworkMode,
   arkadeAccountId: string,
@@ -22,7 +22,7 @@ export function buildArkadeWalletScope(
   return { walletId, networkMode, arkadeAccountId }
 }
 
-export function resolveActiveArkadeWalletScope(): ArkadeRailScope | null {
+export function resolveActiveArkadeRailScope(): ArkadeRailScope | null {
   const walletState = useWalletStore.getState()
   if (
     walletState.activeWalletId == null ||
@@ -30,7 +30,7 @@ export function resolveActiveArkadeWalletScope(): ArkadeRailScope | null {
   ) {
     return null
   }
-  return buildArkadeWalletScope(
+  return buildArkadeRailScope(
     walletState.activeWalletId,
     getCommittedNetworkMode(),
     walletState.activeArkadeAccountId,

@@ -6,35 +6,12 @@ import {
   assertArkadeOpenSessionMatchesScope,
   stampedPersistScopeStillMatchesOpenSession,
 } from '@/lib/arkade/arkade-session-scope'
-import { arkadeRailScopesEqual } from '@/lib/wallet/lifecycle/arkade-rail-types'
 
 const openSession = {
   walletId: 1,
   networkMode: 'regtest',
   arkadeAccountId: 'conn-1',
 }
-
-describe('arkadeRailScopesEqual', () => {
-  it('arkadeRailScopesEqual returns false when either side is null', () => {
-    expect(arkadeRailScopesEqual(null, openSession)).toBe(false)
-    expect(arkadeRailScopesEqual(openSession, null)).toBe(false)
-    expect(arkadeRailScopesEqual(null, null)).toBe(false)
-  })
-
-  it('arkadeRailScopesEqual returns true for matching scopes', () => {
-    expect(arkadeRailScopesEqual(openSession, { ...openSession })).toBe(true)
-  })
-
-  it('arkadeRailScopesEqual returns false when any field differs', () => {
-    expect(arkadeRailScopesEqual(openSession, { ...openSession, walletId: 2 })).toBe(false)
-    expect(
-      arkadeRailScopesEqual(openSession, { ...openSession, networkMode: 'mutinynet' }),
-    ).toBe(false)
-    expect(
-      arkadeRailScopesEqual(openSession, { ...openSession, arkadeAccountId: 'conn-2' }),
-    ).toBe(false)
-  })
-})
 
 describe('assertArkadeOpenSessionMatchesScope', () => {
   it('throws when no session is open', () => {

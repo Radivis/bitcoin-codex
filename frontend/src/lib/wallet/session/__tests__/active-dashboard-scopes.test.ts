@@ -167,6 +167,29 @@ describe('publishIfActiveLightningScope', () => {
     ).toBe(false)
     expect(mismatchPublish).not.toHaveBeenCalled()
   })
+
+  it('publishIfActiveLightningScope skips publish when the active scope is none', () => {
+    const publish = vi.fn()
+
+    expect(publishIfActiveLightningScope(lightningScope, publish)).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('publishIfActiveLightningScope skips publish when walletId matches but networkMode differs', () => {
+    setActiveDashboardScopes({ ...allScopes, onchain: null, arkade: null, bark: null })
+    const publish = vi.fn()
+
+    expect(
+      publishIfActiveLightningScope({ ...lightningScope, networkMode: 'mainnet' }, publish),
+    ).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('publishIfActiveLightningScope does not throw on mismatch', () => {
+    const publish = vi.fn()
+
+    expect(() => publishIfActiveLightningScope(lightningScope, publish)).not.toThrow()
+  })
 })
 
 describe('publishIfActiveArkadeScope', () => {
@@ -190,6 +213,29 @@ describe('publishIfActiveArkadeScope', () => {
     ).toBe(false)
     expect(mismatchPublish).not.toHaveBeenCalled()
   })
+
+  it('publishIfActiveArkadeScope skips publish when the active scope is none', () => {
+    const publish = vi.fn()
+
+    expect(publishIfActiveArkadeScope(arkadeScope, publish)).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('publishIfActiveArkadeScope skips publish when walletId matches but networkMode differs', () => {
+    setActiveDashboardScopes({ ...allScopes, onchain: null, lightning: null, bark: null })
+    const publish = vi.fn()
+
+    expect(
+      publishIfActiveArkadeScope({ ...arkadeScope, networkMode: 'mutinynet' }, publish),
+    ).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('publishIfActiveArkadeScope does not throw on mismatch', () => {
+    const publish = vi.fn()
+
+    expect(() => publishIfActiveArkadeScope(arkadeScope, publish)).not.toThrow()
+  })
 })
 
 describe('publishIfActiveBarkScope', () => {
@@ -209,5 +255,26 @@ describe('publishIfActiveBarkScope', () => {
       publishIfActiveBarkScope({ ...barkScope, networkMode: 'mainnet' }, mismatchPublish),
     ).toBe(false)
     expect(mismatchPublish).not.toHaveBeenCalled()
+  })
+
+  it('publishIfActiveBarkScope skips publish when the active scope is none', () => {
+    const publish = vi.fn()
+
+    expect(publishIfActiveBarkScope(barkScope, publish)).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('publishIfActiveBarkScope skips publish when walletId differs', () => {
+    setActiveDashboardScopes({ ...allScopes, onchain: null, lightning: null, arkade: null })
+    const publish = vi.fn()
+
+    expect(publishIfActiveBarkScope({ ...barkScope, walletId: 2 }, publish)).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('publishIfActiveBarkScope does not throw on mismatch', () => {
+    const publish = vi.fn()
+
+    expect(() => publishIfActiveBarkScope(barkScope, publish)).not.toThrow()
   })
 })
