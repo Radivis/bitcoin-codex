@@ -1,7 +1,13 @@
-import { getArkadeLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
+import {
+  getArkadeLoadLifecycleSnapshot,
+  getLastArkadeLoadParams,
+} from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import { barkRailScopeKey } from '@/lib/wallet/lifecycle/bark-rail-types'
 import { getBarkLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
-import { getLightningLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
+import {
+  getLastLightningLoadParams,
+  getLightningLoadLifecycleSnapshot,
+} from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
 import { lightningRailScopeKey } from '@/lib/wallet/lifecycle/lightning-rail-types'
 import { subscribeLockLifecycle } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { getOnchainLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
@@ -54,7 +60,9 @@ type RailSlot = {
   applyQueued: boolean
 }
 
-function loadPhaseIsRunning(loadPhase: LoadLifecyclePhase): boolean {
+const UNDESIRED_RUNNING_RAIL_KEY_PREFIX = 'running:'
+
+function loadPhaseAlreadyStarted(loadPhase: LoadLifecyclePhase): boolean {
   return loadPhase === 'loading' || loadPhase === 'loaded' || loadPhase === 'load-error'
 }
 
@@ -90,71 +98,103 @@ function desiredScopeForRail(
   return desiredScopes.find((desired) => desired.rail === rail) ?? null
 }
 
+function lightningBecameDesiredAndIdle(
+  rail: RailId,
+  desired: DesiredRailScope | null,
+  runningKey: string | null,
+): desired is DesiredRailScope {
+  return rail === 'lightning' && desired != null && runningKey == null
+}
+
+function lightningEmptyLoadMatchesDesired(desired: DesiredRailScope): boolean {
+  if (desired.rail !== 'lightning') return false
+  const snapshot = getLightningLoadLifecycleSnapshot()
+  if (snapshot.loadPhase !== 'not-configured') return false
+  const lastLoadParams = getLastLightningLoadParams()
+  if (lastLoadParams == null) return false
+  return (
+    lastLoadParams.walletId === desired.scope.walletId &&
+    lastLoadParams.networkMode === desired.scope.networkMode
+  )
+}
+
+function arkadeSnapshotWalletId(): number | null {
+  const snapshot = getArkadeLoadLifecycleSnapshot()
+  return snapshot.railScope?.walletId ?? getLastArkadeLoadParams()?.walletId ?? null
+}
+
 function snapshotKeyIfRunningForDesired(
   rail: RailId,
   desired: DesiredRailScope,
 ): string | null {
-  if (rail === 'onchain' && desired.rail === 'onchain') {
-    const snapshot = getOnchainLoadLifecycleSnapshot()
-    if (!loadPhaseIsRunning(snapshot.loadPhase) || snapshot.railScope == null) {
-      return null
+  switch (desired.rail) {
+    case 'onchain': {
+      if (rail !== 'onchain') return null
+      const snapshot = getOnchainLoadLifecycleSnapshot()
+      if (!loadPhaseAlreadyStarted(snapshot.loadPhase) || snapshot.railScope == null) {
+        return null
+      }
+      if (
+        onchainRailDescriptorScopeKey(snapshot.railScope) !==
+        onchainRailDescriptorScopeKey(desired.scope)
+      ) {
+        return null
+      }
+      return desiredRailScopeKey(desired)
     }
-    const snapshotKey = onchainRailDescriptorScopeKey(snapshot.railScope)
-    const desiredKey = onchainRailDescriptorScopeKey(desired.scope)
-    if (snapshotKey !== desiredKey) {
-      return null
+    case 'lightning': {
+      if (rail !== 'lightning') return null
+      if (lightningEmptyLoadMatchesDesired(desired)) {
+        return desiredRailScopeKey(desired)
+      }
+      const snapshot = getLightningLoadLifecycleSnapshot()
+      if (!loadPhaseAlreadyStarted(snapshot.loadPhase) || snapshot.railScope == null) {
+        return null
+      }
+      if (lightningRailScopeKey(snapshot.railScope) !== lightningRailScopeKey(desired.scope)) {
+        return null
+      }
+      return desiredRailScopeKey(desired)
     }
-    return desiredRailScopeKey(desired)
+    case 'arkade': {
+      if (rail !== 'arkade') return null
+      const snapshot = getArkadeLoadLifecycleSnapshot()
+      if (!loadPhaseAlreadyStarted(snapshot.loadPhase)) return null
+      const snapshotNetworkMode = snapshot.railScope?.networkMode ?? snapshot.networkMode
+      if (snapshotNetworkMode !== desired.scope.networkMode) return null
+      if (arkadeSnapshotWalletId() !== desired.scope.walletId) return null
+      return desiredRailScopeKey(desired)
+    }
+    case 'bark': {
+      if (rail !== 'bark') return null
+      const snapshot = getBarkLoadLifecycleSnapshot()
+      if (!loadPhaseAlreadyStarted(snapshot.loadPhase) || snapshot.railScope == null) {
+        return null
+      }
+      if (barkRailScopeKey(snapshot.railScope) !== barkRailScopeKey(desired.scope)) {
+        return null
+      }
+      return desiredRailScopeKey(desired)
+    }
   }
-
-  if (rail === 'lightning' && desired.rail === 'lightning') {
-    const snapshot = getLightningLoadLifecycleSnapshot()
-    if (!loadPhaseIsRunning(snapshot.loadPhase) || snapshot.railScope == null) {
-      return null
-    }
-    if (lightningRailScopeKey(snapshot.railScope) !== lightningRailScopeKey(desired.scope)) {
-      return null
-    }
-    return desiredRailScopeKey(desired)
-  }
-
-  if (rail === 'arkade' && desired.rail === 'arkade') {
-    const snapshot = getArkadeLoadLifecycleSnapshot()
-    if (!loadPhaseIsRunning(snapshot.loadPhase)) return null
-    const snapshotWalletId = snapshot.railScope?.walletId
-    const snapshotNetworkMode = snapshot.railScope?.networkMode ?? snapshot.networkMode
-    if (snapshotNetworkMode !== desired.scope.networkMode) return null
-    if (snapshotWalletId != null && snapshotWalletId !== desired.scope.walletId) {
-      return null
-    }
-    return desiredRailScopeKey(desired)
-  }
-
-  if (rail === 'bark' && desired.rail === 'bark') {
-    const snapshot = getBarkLoadLifecycleSnapshot()
-    if (!loadPhaseIsRunning(snapshot.loadPhase) || snapshot.railScope == null) {
-      return null
-    }
-    if (barkRailScopeKey(snapshot.railScope) !== barkRailScopeKey(desired.scope)) {
-      return null
-    }
-    return desiredRailScopeKey(desired)
-  }
-
-  return null
 }
 
 function snapshotShowsRailRunning(rail: RailId): boolean {
-  if (rail === 'onchain') {
-    return loadPhaseIsRunning(getOnchainLoadLifecycleSnapshot().loadPhase)
+  switch (rail) {
+    case 'onchain':
+      return loadPhaseAlreadyStarted(getOnchainLoadLifecycleSnapshot().loadPhase)
+    case 'lightning': {
+      const snapshot = getLightningLoadLifecycleSnapshot()
+      return (
+        loadPhaseAlreadyStarted(snapshot.loadPhase) ||
+        (snapshot.loadPhase === 'not-configured' && getLastLightningLoadParams() != null)
+      )
+    }
+    case 'arkade':
+      return loadPhaseAlreadyStarted(getArkadeLoadLifecycleSnapshot().loadPhase)
+    case 'bark':
+      return loadPhaseAlreadyStarted(getBarkLoadLifecycleSnapshot().loadPhase)
   }
-  if (rail === 'lightning') {
-    return loadPhaseIsRunning(getLightningLoadLifecycleSnapshot().loadPhase)
-  }
-  if (rail === 'arkade') {
-    return loadPhaseIsRunning(getArkadeLoadLifecycleSnapshot().loadPhase)
-  }
-  return loadPhaseIsRunning(getBarkLoadLifecycleSnapshot().loadPhase)
 }
 
 export function startRailReconciler(
@@ -181,7 +221,7 @@ export function startRailReconciler(
       return
     }
     if (slot.runningKey == null && snapshotShowsRailRunning(rail)) {
-      slot.runningKey = `running:${rail}`
+      slot.runningKey = `${UNDESIRED_RUNNING_RAIL_KEY_PREFIX}${rail}`
     }
   }
 
@@ -205,8 +245,7 @@ export function startRailReconciler(
     const identityJustUnlocked = slot.lastAppliedIdentity == null
 
     if (!identityJustUnlocked && !identityUnchanged) {
-      adoptRunningKeyFromSnapshot(rail, desired)
-      slot.lastAppliedIdentity = nextIdentity
+      await applyUnlockedIdentityChange(rail, desired, nextIdentity)
       return
     }
 
@@ -214,23 +253,70 @@ export function startRailReconciler(
     slot.lastAppliedIdentity = nextIdentity
 
     if (desired != null) {
-      const desiredKey = desiredRailScopeKey(desired)
-      if (slot.runningKey === desiredKey) return
-      if (slot.runningKey != null && slot.runningKey !== desiredKey) {
-        // WSW-05 leaves network, wallet, and descriptor key changes to existing triggers.
-        return
-      }
-      try {
-        await drivers[rail].start(desired)
-      } catch {
-        // Load errors stay with the rail lifecycle. Record the rail as running.
-      }
-      slot.runningKey = desiredKey
+      await startDesiredRailIfNeeded(rail, desired)
       return
     }
 
+    await stopRunningRailIfNeeded(rail)
+  }
+
+  async function applyUnlockedIdentityChange(
+    rail: RailId,
+    desired: DesiredRailScope | null,
+    nextIdentity: UnlockedIdentity,
+  ): Promise<void> {
+    const slot = slots[rail]
+    adoptRunningKeyFromSnapshot(rail, desired)
+    slot.lastAppliedIdentity = nextIdentity
+    if (!lightningBecameDesiredAndIdle(rail, desired, slot.runningKey)) {
+      return
+    }
+    await startDesiredRail(rail, desired)
+  }
+
+  async function startDesiredRailIfNeeded(
+    rail: RailId,
+    desired: DesiredRailScope,
+  ): Promise<void> {
+    const slot = slots[rail]
+    const desiredKey = desiredRailScopeKey(desired)
+    if (slot.runningKey === desiredKey) return
+    if (slot.runningKey != null && slot.runningKey !== desiredKey) {
+      // Network, wallet, and descriptor changes stay with the existing handlers.
+      return
+    }
+    await startDesiredRail(rail, desired)
+  }
+
+  async function startDesiredRail(
+    rail: RailId,
+    desired: DesiredRailScope,
+  ): Promise<void> {
+    try {
+      await drivers[rail].start(desired)
+    } catch {
+      // Load errors stay with the rail lifecycle. Record the rail as running.
+    }
+    if (stopped) return
+    const context = readWalletSessionContext()
+    const identity = unlockedIdentityFromContext(context)
+    if (
+      identity == null ||
+      !unlockedIdentitiesEqual(identity, slots[rail].lastAppliedIdentity)
+    ) {
+      return
+    }
+    slots[rail].runningKey = desiredRailScopeKey(desired)
+  }
+
+  async function stopRunningRailIfNeeded(rail: RailId): Promise<void> {
+    const slot = slots[rail]
     if (slot.runningKey == null) return
-    await drivers[rail].stop()
+    try {
+      await drivers[rail].stop()
+    } catch {
+      return
+    }
     slot.runningKey = null
   }
 
@@ -243,7 +329,11 @@ export function startRailReconciler(
       try {
         while (slot.applyQueued && !stopped) {
           slot.applyQueued = false
-          await applyLatestRailState(rail)
+          try {
+            await applyLatestRailState(rail)
+          } catch {
+            // Unexpected apply failures stay with the next store or lock event.
+          }
         }
       } finally {
         slot.applyInFlight = false

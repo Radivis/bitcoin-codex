@@ -197,6 +197,16 @@ export function configureLightningSyncForLoadedRail(scope: LightningRailScope): 
   configureLightningSaveForLoadedRail(scope)
 }
 
+export function forceResetLightningSyncLifecycleForTeardown(): void {
+  inFlightSyncTracker.clearCurrent()
+  connectionSyncTrackers.clear()
+  setSnapshot({
+    syncPhase: 'not-configured',
+    railScope: null,
+    errorMessage: null,
+  })
+}
+
 export function syncLightningSyncLifecycleWithLockPhase(lockPhase: LockLifecyclePhase): void {
   if (
     shouldSkipRailLifecycleResetForLockPhase(

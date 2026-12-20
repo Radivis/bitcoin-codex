@@ -119,6 +119,25 @@ describe('lightning-load-lifecycle-orchestrator', () => {
     )
   })
 
+  it('feature off during Lightning decrypt does not write connections', async () => {
+    let releaseLoad: ((connections: []) => void) | undefined
+    loadLightningConnectionsForWallet.mockImplementation(
+      () =>
+        new Promise<[]>((resolve) => {
+          releaseLoad = resolve
+        }),
+    )
+
+    const loadPromise = orchestrateLightningLoad(loadParams)
+    await Promise.resolve()
+    featureEnabledRef.enabled = false
+    releaseLoad?.([])
+    await loadPromise
+
+    expect(replaceConnectionsForWallet).not.toHaveBeenCalled()
+    expect(getLightningLoadLifecycleSnapshot().loadPhase).toBe('not-configured')
+  })
+
   it('reloadLightningRailAfterConnectionsChanged loads rail after first connect', async () => {
     loadLightningConnectionsForWallet.mockResolvedValueOnce([])
     await orchestrateLightningLoad(loadParams)

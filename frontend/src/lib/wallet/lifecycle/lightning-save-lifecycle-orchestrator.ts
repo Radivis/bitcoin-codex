@@ -117,6 +117,8 @@ export const configureLightningSaveForLoadedRail =
   lightningSaveLifecycle.configureSaveForLoadedRail
 export const syncLightningSaveLifecycleWithLockPhase =
   lightningSaveLifecycle.syncSaveLifecycleWithLockPhase
+export const forceResetLightningSaveLifecycleForTeardown =
+  lightningSaveLifecycle.forceResetSaveLifecycleForTeardown
 export const orchestrateLightningSave = lightningSaveLifecycle.orchestrateSave
 
 /**

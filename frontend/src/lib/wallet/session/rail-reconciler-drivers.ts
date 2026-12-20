@@ -1,16 +1,31 @@
 import { closeArkadeSession } from '@/lib/arkade/arkade-session-service'
+import { tearDownArkadeWorkerAndClientState } from '@/lib/arkade/arkade-session-teardown'
 import { reportArkadeSessionOpenError } from '@/lib/arkade/arkade-session-open-error-toast'
 import { closeBarkSession } from '@/lib/bark/bark-session-service'
 import { reportBarkSessionOpenError } from '@/lib/bark/bark-session-open-error-toast'
 import { removeLightningConnectionsHydrationQueries } from '@/lib/lightning/lightning-connections-hydration'
+import {
+  awaitLightningPaymentQuiescence,
+  LightningWorkerTerminatedError,
+  rejectOnLightningWorkerTermination,
+} from '@/lib/lightning/lightning-rpc-inflight'
 import { orchestrateArkadeLoad } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import { orchestrateBarkLoad } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import {
+  awaitLightningLoadQuiescence,
+  forceResetLightningLoadLifecycleForTeardown,
+  getLightningLoadLifecycleSnapshot,
   orchestrateLightningLoad,
-  syncLightningLoadLifecycleWithLockPhase,
 } from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
-import { syncLightningSaveLifecycleWithLockPhase } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
-import { syncLightningSyncLifecycleWithLockPhase } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
+import {
+  awaitLightningSaveQuiescence,
+  forceResetLightningSaveLifecycleForTeardown,
+} from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
+import {
+  awaitLightningSyncQuiescence,
+  forceResetLightningSyncLifecycleForTeardown,
+} from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
+import { getLockLifecycleSnapshot } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { orchestrateOnchainLoad } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { orchestrateOnchainPostUnlockSync } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import type { DesiredRailScope, RailId } from '@/lib/wallet/session/desired-rail-scopes'
@@ -18,16 +33,59 @@ import type { RailDriver } from '@/lib/wallet/session/rail-reconciler'
 import { reportLightningLoadError } from '@/lib/wallet/rail-sync-error-toast'
 import { useLightningStore } from '@/stores/lightningStore'
 import { useWalletStore } from '@/stores/walletStore'
+import { getLightningWorkerIfExists } from '@/workers/lightning/factory'
 
 const LAB_NETWORK_MODE = 'lab'
+const UNLOCKED_WALLET_REQUIRED = 'Rail driver start requires an unlocked wallet'
 
-let lastLightningWalletId: number | null = null
+function assertUnlockedWalletForDriverStart(): void {
+  if (getLockLifecycleSnapshot().phase !== 'unlocked') {
+    throw new Error(UNLOCKED_WALLET_REQUIRED)
+  }
+}
 
 function lightningWalletIdForStop(): number | null {
-  return lastLightningWalletId ?? useWalletStore.getState().activeWalletId
+  return (
+    getLightningLoadLifecycleSnapshot().railScope?.walletId ??
+    useWalletStore.getState().activeWalletId
+  )
+}
+
+async function forgetLightningWalletInWorker(walletId: number): Promise<void> {
+  const lightningWorker = getLightningWorkerIfExists()
+  if (lightningWorker == null) return
+  try {
+    await rejectOnLightningWorkerTermination(
+      lightningWorker.forgetLightningWallet(walletId),
+    )
+  } catch (error) {
+    if (!(error instanceof LightningWorkerTerminatedError)) {
+      throw error
+    }
+  }
+}
+
+async function startRailLoad(params: {
+  desired: DesiredRailScope
+  expectedRail: RailId
+  wrongRailMessage: string
+  load: () => Promise<void>
+  reportError: (error: unknown) => void
+}): Promise<void> {
+  assertUnlockedWalletForDriverStart()
+  if (params.desired.rail !== params.expectedRail) {
+    throw new Error(params.wrongRailMessage)
+  }
+  try {
+    await params.load()
+  } catch (error) {
+    params.reportError(error)
+    throw error
+  }
 }
 
 async function startOnchainRail(desired: DesiredRailScope): Promise<void> {
+  assertUnlockedWalletForDriverStart()
   if (desired.rail !== 'onchain') {
     throw new Error('On-chain driver received a different rail scope')
   }
@@ -53,60 +111,90 @@ async function startLightningRail(desired: DesiredRailScope): Promise<void> {
   if (desired.rail !== 'lightning') {
     throw new Error('Lightning driver received a different rail scope')
   }
-  lastLightningWalletId = desired.scope.walletId
+  await startRailLoad({
+    desired,
+    expectedRail: 'lightning',
+    wrongRailMessage: 'Lightning driver received a different rail scope',
+    load: () =>
+      orchestrateLightningLoad({
+        walletId: desired.scope.walletId,
+        networkMode: desired.scope.networkMode,
+        allowRetryFromError: true,
+      }),
+    reportError: reportLightningLoadError,
+  })
+}
+
+async function awaitLightningRailQuiescence(): Promise<void> {
   try {
-    await orchestrateLightningLoad({
-      walletId: desired.scope.walletId,
-      networkMode: desired.scope.networkMode,
-      allowRetryFromError: true,
-    })
+    await awaitLightningLoadQuiescence()
+    await awaitLightningSyncQuiescence()
+    await awaitLightningSaveQuiescence()
+    await awaitLightningPaymentQuiescence()
   } catch (error) {
-    reportLightningLoadError(error)
     throw error
   }
 }
 
+function resetLightningLifecyclesAfterStop(): void {
+  forceResetLightningLoadLifecycleForTeardown()
+  forceResetLightningSyncLifecycleForTeardown()
+  forceResetLightningSaveLifecycleForTeardown()
+}
+
 async function stopLightningRail(): Promise<void> {
+  await awaitLightningRailQuiescence()
   const walletId = lightningWalletIdForStop()
+  useLightningStore.getState().purgeLightningConnectionsFromMemory()
   if (walletId != null) {
-    useLightningStore.getState().removeLightningStateForWallet(walletId)
+    await forgetLightningWalletInWorker(walletId)
   }
-  syncLightningLoadLifecycleWithLockPhase('locked')
-  syncLightningSyncLifecycleWithLockPhase('locked')
-  syncLightningSaveLifecycleWithLockPhase('locked')
+  resetLightningLifecyclesAfterStop()
   removeLightningConnectionsHydrationQueries()
+}
+
+async function stopArkadeRail(): Promise<void> {
+  try {
+    await closeArkadeSession()
+  } catch {
+    tearDownArkadeWorkerAndClientState()
+  }
 }
 
 async function startArkadeRail(desired: DesiredRailScope): Promise<void> {
   if (desired.rail !== 'arkade') {
     throw new Error('Arkade driver received a different rail scope')
   }
-  try {
-    await orchestrateArkadeLoad({
-      walletId: desired.scope.walletId,
-      networkMode: desired.scope.networkMode,
-      allowRetryFromError: true,
-    })
-  } catch (error) {
-    reportArkadeSessionOpenError(error)
-    throw error
-  }
+  await startRailLoad({
+    desired,
+    expectedRail: 'arkade',
+    wrongRailMessage: 'Arkade driver received a different rail scope',
+    load: () =>
+      orchestrateArkadeLoad({
+        walletId: desired.scope.walletId,
+        networkMode: desired.scope.networkMode,
+        allowRetryFromError: true,
+      }),
+    reportError: reportArkadeSessionOpenError,
+  })
 }
 
 async function startBarkRail(desired: DesiredRailScope): Promise<void> {
   if (desired.rail !== 'bark') {
     throw new Error('Bark driver received a different rail scope')
   }
-  try {
-    await orchestrateBarkLoad({
-      walletId: desired.scope.walletId,
-      networkMode: desired.scope.networkMode,
-      allowRetryFromError: true,
-    })
-  } catch (error) {
-    reportBarkSessionOpenError(error)
-    throw error
-  }
+  await startRailLoad({
+    desired,
+    expectedRail: 'bark',
+    wrongRailMessage: 'Bark driver received a different rail scope',
+    load: () =>
+      orchestrateBarkLoad({
+        walletId: desired.scope.walletId,
+        networkMode: desired.scope.networkMode,
+        allowRetryFromError: true,
+      }),
+    reportError: reportBarkSessionOpenError,
+  })
 }
 
 export const productionRailDrivers: Record<RailId, RailDriver> = {
@@ -120,7 +208,7 @@ export const productionRailDrivers: Record<RailId, RailDriver> = {
   },
   arkade: {
     start: startArkadeRail,
-    stop: closeArkadeSession,
+    stop: stopArkadeRail,
   },
   bark: {
     start: startBarkRail,

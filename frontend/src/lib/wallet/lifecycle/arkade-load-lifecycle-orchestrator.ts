@@ -224,6 +224,10 @@ export function getArkadeLoadLifecycleSnapshot(): ArkadeLoadLifecycleSnapshot {
   return { ...snapshot }
 }
 
+export function getLastArkadeLoadParams(): ArkadeLoadParams | null {
+  return lastLoadParams == null ? null : { ...lastLoadParams }
+}
+
 export function subscribeArkadeLoadLifecycle(
   listener: (next: ArkadeLoadLifecycleSnapshot) => void,
 ): () => void {

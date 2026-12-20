@@ -19,6 +19,7 @@ import {
 } from '@/lib/lightning/lightning-wallet-secrets'
 import { orchestrateLightningSaveConnections } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
 import { reloadLightningRailAfterConnectionsChanged } from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
+import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
 import type { NetworkMode } from '@/stores/walletStore'
 import {
@@ -438,6 +439,9 @@ export const useLightningStore = create<LightningState>()(
         expirySeconds,
         networkMode,
       }) => {
+        if (!useFeatureStore.getState().isLightningEnabled) {
+          throw new Error('Lightning is turned off.')
+        }
         if (description.length > MAX_LIGHTNING_INVOICE_DESCRIPTION_LENGTH) {
           throw new Error(
             `Description must be at most ${MAX_LIGHTNING_INVOICE_DESCRIPTION_LENGTH} characters`,

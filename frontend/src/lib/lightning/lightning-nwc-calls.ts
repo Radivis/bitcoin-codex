@@ -1,6 +1,13 @@
 import type { LightningPayment, NwcTestConnectionResult } from '@/lib/lightning/lightning-backend-service'
 import { trackLightningPayment } from '@/lib/lightning/lightning-rpc-inflight'
+import { useFeatureStore } from '@/stores/featureStore'
 import { callReadyLightningWorker } from '@/workers/lightning/ready'
+
+function assertLightningFeatureEnabled(): void {
+  if (!useFeatureStore.getState().isLightningEnabled) {
+    throw new Error('Lightning is turned off.')
+  }
+}
 
 export function getLightningConnectionBalance(params: {
   walletId: number
@@ -23,6 +30,7 @@ export function createLightningInvoice(params: {
   memo?: string
   expiry?: number
 }): Promise<{ bolt11: string; paymentHash: string }> {
+  assertLightningFeatureEnabled()
   return callReadyLightningWorker((worker) => worker.createInvoice(params))
 }
 
@@ -33,6 +41,7 @@ export function payLightningInvoice(params: {
   bolt11: string
   amountMsats?: number
 }): Promise<{ preimage: string }> {
+  assertLightningFeatureEnabled()
   return trackLightningPayment(callReadyLightningWorker((worker) => worker.payInvoice(params)))
 }
 
