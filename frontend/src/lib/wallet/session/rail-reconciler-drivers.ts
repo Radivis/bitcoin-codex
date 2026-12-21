@@ -52,7 +52,7 @@ import type { RailDriver } from '@/lib/wallet/session/rail-reconciler'
 import { reportLightningLoadError } from '@/lib/wallet/rail-sync-error-toast'
 import { useLightningStore } from '@/stores/lightningStore'
 import { useWalletStore } from '@/stores/walletStore'
-import { getLightningWorkerIfExists } from '@/workers/lightning/factory'
+import { getLightningWorkerIfExists, terminateLightningWorker } from '@/workers/lightning/factory'
 
 const LAB_NETWORK_MODE = 'lab'
 const UNLOCKED_WALLET_REQUIRED = 'Rail driver start requires an unlocked wallet'
@@ -175,7 +175,8 @@ async function stopLightningRail(): Promise<void> {
       await forgetLightningWalletInWorker(walletId)
     }
   } catch {
-    // Lifecycle reset still runs in finally.
+    // Forget failed, so the worker may still hold the previous wallet's NWC material.
+    terminateLightningWorker()
   } finally {
     resetLightningLifecyclesAfterStop()
     removeLightningConnectionsHydrationQueries()

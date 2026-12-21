@@ -8,7 +8,8 @@ import { useWalletStore } from '@/stores/walletStore'
 /**
  * Store-lock and set the active wallet id. Rail teardown happens because the
  * reconciler sees a locked session. Dashboard scope commits to none until the
- * next unlock writes the new wallet's keys.
+ * next unlock writes the new wallet's keys. Keyed dashboard maps from the
+ * previous scope stay in the store.
  *
  * Call before navigating to wallet UI after the user picks a different wallet.
  * This does not end the app-password session or send the user to the library.
@@ -16,7 +17,7 @@ import { useWalletStore } from '@/stores/walletStore'
  */
 export async function prepareActiveWalletSwitch(walletId: number): Promise<void> {
   await awaitInFlightWalletSecretsWrites()
-  useWalletStore.getState().lockWallet()
+  useWalletStore.getState().lockWalletKeepingKeyedDashboardMaps()
   // Session context follows the lock phase, not walletStatus. Lock the phase
   // before changing activeWalletId so the reconciler never treats the next
   // wallet as unlocked.

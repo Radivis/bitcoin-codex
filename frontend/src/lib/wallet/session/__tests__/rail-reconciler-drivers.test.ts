@@ -30,6 +30,7 @@ const getLightningLoadLifecycleSnapshot = vi.fn()
 const getLastLightningLoadParams = vi.fn()
 const forgetLightningWallet = vi.fn()
 const getLightningWorkerIfExists = vi.fn()
+const terminateLightningWorker = vi.fn()
 const tearDownArkadeWorkerAndClientState = vi.fn()
 const activeWalletIdRef = { current: 7 as number | null }
 const syncLightningLoadLifecycleWithLockPhase = vi.fn()
@@ -122,6 +123,8 @@ vi.mock('@/lib/lightning/lightning-rpc-inflight', () => ({
 vi.mock('@/workers/lightning/factory', () => ({
   getLightningWorkerIfExists: (...args: unknown[]) =>
     getLightningWorkerIfExists(...args),
+  terminateLightningWorker: (...args: unknown[]) =>
+    terminateLightningWorker(...args),
 }))
 
 vi.mock('@/stores/walletStore', async (importOriginal) => {
@@ -220,6 +223,7 @@ describe('productionRailDrivers', () => {
     })
     forgetLightningWallet.mockResolvedValue(undefined)
     getLightningWorkerIfExists.mockReturnValue({ forgetLightningWallet })
+    terminateLightningWorker.mockReset()
     activeWalletIdRef.current = 7
     lockPhaseRef.current = 'unlocked'
   })
@@ -406,6 +410,14 @@ describe('productionRailDrivers', () => {
 
     expect(forceResetLightningLoadLifecycleForTeardown).toHaveBeenCalledTimes(1)
     expect(removeLightningConnectionsHydrationQueries).toHaveBeenCalledTimes(1)
+  })
+
+  it('lightning stop terminates the worker when forgetLightningWallet rejects', async () => {
+    forgetLightningWallet.mockRejectedValueOnce(new Error('forget failed'))
+
+    await productionRailDrivers.lightning.stop()
+
+    expect(terminateLightningWorker).toHaveBeenCalledTimes(1)
   })
 
   it('lightning stop waits for load, sync, save, and payment quiescence before purge', async () => {

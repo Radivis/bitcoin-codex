@@ -407,10 +407,11 @@ feature:
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler-drivers.test.ts
       - id: LIFE-REC-09
-        description: Wallet switch still store-locks and sets the active wallet id. Arkade, Bark, and Lightning teardown happens because the reconciler sees a locked session. Wallet switch does not close those rails by hand. After reconciler idle, leftover Arkade or Bark sessions are dropped if a worker or load snapshot is still live
+        description: Wallet switch still store-locks and sets the active wallet id. Arkade, Bark, and Lightning teardown happens because the reconciler sees a locked session. Wallet switch does not close those rails by hand. After reconciler idle, leftover Arkade or Bark sessions are dropped if a worker or load snapshot is still live. A leftover Lightning session is dropped when its load snapshot or last load params are still live. A Lightning worker that already forgot the previous wallet stays up. If Lightning forget fails, the worker is terminated so the previous wallet's NWC material cannot stay in memory
         implemented_by:
           - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
           - frontend/src/lib/wallet/session/__tests__/drop-leftover-layer2-sessions.test.ts
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler-drivers.test.ts
       - id: LIFE-REC-10
         description: Create and import mark the on-chain rail loaded for the new wallet before unlocking. The reconciler adopts that snapshot and starts desired Arkade and Bark rails. Create and import do not start or close those rails by hand. If a previous wallet is still unlocked, the reconciler sees the wallet-id change and restarts rails
         implemented_by:
@@ -423,7 +424,7 @@ feature:
         description: Adding or removing a Lightning connection refreshes the Lightning rail through the reconciler. The connection store does not call orchestrateLightningLoad itself
         implemented_by: frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
       - id: LIFE-REC-13
-        description: User-facing lock sets the lock phase to locking so the session is locked, waits for reconciler rail stops, then purges secrets and terminates workers. Lock purge does not close Arkade or Bark by hand. After reconciler idle, leftover Arkade or Bark sessions are dropped if a worker or load snapshot is still live
+        description: User-facing lock sets the lock phase to locking so the session is locked, waits for reconciler rail stops, then purges secrets and terminates workers. Lock purge does not close Arkade or Bark by hand. After reconciler idle, leftover Arkade, Bark, or Lightning sessions are dropped if they are still live. A Lightning worker that already forgot the previous wallet stays up until lock purge terminates it
         implemented_by:
           - frontend/src/lib/wallet/lifecycle/__tests__/lock-lifecycle-orchestrator.test.ts
           - frontend/src/stores/__tests__/auto-lock-security.test.ts
@@ -488,11 +489,12 @@ feature:
           - frontend/src/lib/wallet/__tests__/keyed-dashboard-writes.test.ts
           - frontend/src/hooks/__tests__/useActiveDashboardValues.test.tsx
       - id: LIFE-SCOPE-13
-        description: commitActiveDashboardScope is the writer of active dashboard scopes. Unlock writes the desired scopes. Lock sets every active scope to none. Create and import commit the new keys. Wallet switch store-locks, so the committed scopes are none until the next unlock. Create, import, and wallet switch do not clear keyed dashboard values from the previous scope
+        description: commitActiveDashboardScope is the writer of active dashboard scopes. Unlock writes the desired scopes. Lock sets every active scope to none. Create and import commit the new keys. Wallet switch store-locks, so the committed scopes are none until the next unlock. Create, import, and wallet switch do not clear keyed dashboard values from the previous scope. Wallet switch store-lock keeps those keyed maps. User-facing lockWallet still clears them
         implemented_by:
           - frontend/src/lib/wallet/session/__tests__/commit-active-dashboard-scope.test.ts
           - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
           - frontend/src/lib/wallet/__tests__/new-wallet.test.ts
+          - frontend/src/stores/__tests__/walletStore-scoped-dashboard.test.ts
     wallet_switch:
       - id: LIFE-WSW-01
         description: >

@@ -6,7 +6,7 @@ const mockAwaitInFlightWalletSecretsWrites = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 )
 
-const mockLockWallet = vi.hoisted(() => vi.fn())
+const mockLockWalletKeepingKeyedDashboardMaps = vi.hoisted(() => vi.fn())
 
 const mockSetActiveWallet = vi.hoisted(() => vi.fn())
 
@@ -77,7 +77,7 @@ describe('prepareActiveWalletSwitch', () => {
     mockCloseArkadeSessionForWalletSwitch.mockResolvedValue(undefined)
 
     vi.mocked(useWalletStore.getState).mockReturnValue({
-      lockWallet: mockLockWallet,
+      lockWalletKeepingKeyedDashboardMaps: mockLockWalletKeepingKeyedDashboardMaps,
       setActiveWallet: mockSetActiveWallet,
     } as ReturnType<typeof useWalletStore.getState>)
   })
@@ -88,7 +88,7 @@ describe('prepareActiveWalletSwitch', () => {
     mockAwaitInFlightWalletSecretsWrites.mockImplementation(async () => {
       callOrder.push('awaitSecrets')
     })
-    mockLockWallet.mockImplementation(() => {
+    mockLockWalletKeepingKeyedDashboardMaps.mockImplementation(() => {
       callOrder.push('lockWallet')
     })
     mockSetActiveWallet.mockImplementation(() => {
@@ -112,7 +112,7 @@ describe('prepareActiveWalletSwitch', () => {
     expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
     expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
     expect(mockPurgeLightningConnectionsFromMemory).not.toHaveBeenCalled()
-    expect(mockLockWallet).toHaveBeenCalledOnce()
+    expect(mockLockWalletKeepingKeyedDashboardMaps).toHaveBeenCalledOnce()
     expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
     expect(mockCommitActiveDashboardScope).toHaveBeenCalledOnce()
     expect(callOrder).toEqual([

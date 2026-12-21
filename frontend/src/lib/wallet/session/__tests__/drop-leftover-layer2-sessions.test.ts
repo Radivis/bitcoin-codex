@@ -7,6 +7,10 @@ const tearDownArkadeWorkerAndClientState = vi.hoisted(() => vi.fn())
 const abortBarkSessionForNetworkSwitch = vi.hoisted(() => vi.fn())
 const getArkadeLoadLifecycleSnapshot = vi.hoisted(() => vi.fn())
 const getBarkLoadLifecycleSnapshot = vi.hoisted(() => vi.fn())
+const getLightningWorkerIfExists = vi.hoisted(() => vi.fn())
+const terminateLightningWorker = vi.hoisted(() => vi.fn())
+const getLightningLoadLifecycleSnapshot = vi.hoisted(() => vi.fn())
+const getLastLightningLoadParams = vi.hoisted(() => vi.fn())
 
 vi.mock('@/workers/arkade-factory', () => ({
   getArkadeWorkerIfExists: () => getArkadeWorkerIfExists(),
@@ -32,6 +36,16 @@ vi.mock('@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator', () => ({
   getBarkLoadLifecycleSnapshot: () => getBarkLoadLifecycleSnapshot(),
 }))
 
+vi.mock('@/workers/lightning/factory', () => ({
+  getLightningWorkerIfExists: () => getLightningWorkerIfExists(),
+  terminateLightningWorker: () => terminateLightningWorker(),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator', () => ({
+  getLightningLoadLifecycleSnapshot: () => getLightningLoadLifecycleSnapshot(),
+  getLastLightningLoadParams: () => getLastLightningLoadParams(),
+}))
+
 describe('dropLeftoverLayer2Sessions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -50,6 +64,14 @@ describe('dropLeftoverLayer2Sessions', () => {
       errorMessage: null,
       receiveKeyIndex: null,
     })
+    getLightningWorkerIfExists.mockReturnValue(null)
+    getLightningLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'not-configured',
+      networkMode: null,
+      railScope: null,
+      errorMessage: null,
+    })
+    getLastLightningLoadParams.mockReturnValue(null)
   })
 
   it('dropLeftoverLayer2Sessions tears down a leftover Arkade worker', () => {
@@ -68,5 +90,27 @@ describe('dropLeftoverLayer2Sessions', () => {
 
     expect(abortBarkSessionForNetworkSwitch).toHaveBeenCalledTimes(1)
     expect(tearDownArkadeWorkerAndClientState).not.toHaveBeenCalled()
+  })
+
+  it('dropLeftoverLayer2Sessions terminates a leftover Lightning session', () => {
+    getLightningWorkerIfExists.mockReturnValue({})
+    getLightningLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 7, networkMode: 'signet' },
+      errorMessage: null,
+    })
+
+    dropLeftoverLayer2Sessions()
+
+    expect(terminateLightningWorker).toHaveBeenCalledTimes(1)
+  })
+
+  it('dropLeftoverLayer2Sessions leaves a forgotten Lightning worker running', () => {
+    getLightningWorkerIfExists.mockReturnValue({})
+
+    dropLeftoverLayer2Sessions()
+
+    expect(terminateLightningWorker).not.toHaveBeenCalled()
   })
 })
