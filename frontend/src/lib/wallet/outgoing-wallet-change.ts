@@ -15,8 +15,10 @@ import {
   shouldSkipOutgoingDescriptorSaveOnSyncError,
 } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import {
+  onchainWasmStillHoldsOperationScope,
   orchestrateOnchainLoad,
   outgoingChangesetPersistScope,
+  publishOnchainLoadStarting,
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import {
   OnchainSaveBlockingLockError,
@@ -84,14 +86,16 @@ export async function persistOutgoingOnchainChangesetForWalletChange(): Promise<
   await withWalletWriterLock(async () => {
     const persistScope = outgoingChangesetPersistScope(outgoing)
     if (persistScope == null) return
+    if (!onchainWasmStillHoldsOperationScope(outgoing)) return
     if (shouldSkipOutgoingDescriptorSaveOnSyncError()) return
     try {
       const changesetJson = await exportChangesetForNetworkSwitch()
+      if (!onchainWasmStillHoldsOperationScope(outgoing)) return
       await updateDescriptorWalletChangeset({
         walletId: outgoing.walletId,
-        network: toBitcoinNetwork(persistScope.networkMode),
-        addressType: persistScope.addressType,
-        accountId: persistScope.accountId,
+        network: toBitcoinNetwork(outgoing.networkMode),
+        addressType: outgoing.addressType,
+        accountId: outgoing.accountId,
         changesetJson,
       })
     } catch (error) {
@@ -104,6 +108,7 @@ export async function persistOutgoingOnchainChangesetForWalletChange(): Promise<
 
 export async function loadOnchainWalletForCommittedDescriptor(
   walletId: number,
+  signal?: AbortSignal,
 ): Promise<void> {
   const committedDescriptor = {
     walletId,
@@ -115,6 +120,7 @@ export async function loadOnchainWalletForCommittedDescriptor(
     await orchestrateOnchainLoad({
       ...committedDescriptor,
       clearLastSyncTime: true,
+      signal,
     })
   })
   if (committedDescriptor.networkMode === LAB_NETWORK_MODE) return
@@ -124,6 +130,7 @@ export async function loadOnchainWalletForCommittedDescriptor(
 export async function restoreOutgoingWalletAfterFailedLoad(
   outgoing: OutgoingWalletDescriptor,
 ): Promise<void> {
+  publishOnchainLoadStarting(outgoing)
   useWalletStore.getState().setActiveWallet(outgoing.walletId)
   await loadOnchainWalletForCommittedDescriptor(outgoing.walletId)
 }

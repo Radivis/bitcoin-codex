@@ -505,14 +505,15 @@ feature:
       - id: LIFE-WSW-01
         description: >
           Unlocked wallet switch with a live secrets session stays unlocked.
-          It wraps up the outgoing wallet first: on-chain load and save settle,
-          a loaded Arkade session is flushed and closed, Bark is closed, and
-          Lightning runtime state for the outgoing wallet is cleared. Then it
-          persists the outgoing on-chain changeset under the outgoing wallet's
-          descriptor key, detaches in-flight Esplora for that wallet, unloads
-          the outgoing descriptor from the crypto worker, loads the target
-          wallet, hydrates the dashboard from the loaded wallet, and starts
-          that wallet's rails. It does not store-lock and then bootstrap.
+          It wraps up the outgoing on-chain load and save, then persists the
+          outgoing on-chain changeset under the outgoing wallet's descriptor
+          key. It publishes the destination loading snapshot, sets the active
+          wallet id, loads the target wallet, and hydrates the dashboard from
+          the loaded wallet. Arkade, Bark, and Lightning restart because the
+          reconciler sees the new unlocked wallet id. Wallet switch does not
+          close those rails by hand. After reconciler idle, leftover sessions
+          that still belong to the previous wallet are dropped. It does not
+          store-lock and then bootstrap.
       - id: LIFE-WSW-02
         description: While on-chain syncPhase is sync-error, wallet switch skips the outgoing changeset save and keeps the last good persisted outgoing state (LIFE-ONC-GUARD-02)
       - id: LIFE-WSW-03

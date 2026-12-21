@@ -10,6 +10,11 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { WalletsPage } from '@/pages/wallet/WalletsPage'
+import {
+  resetNetworkSwitchQueueForTests,
+  trackWalletSwitch,
+} from '@/lib/settings/network-switch-abort'
+import { useWalletStore } from '@/stores/walletStore'
 
 const walletListState = vi.hoisted(() => ({
   wallets: [] as { walletId: number; name: string; createdAt: string }[],
@@ -66,9 +71,41 @@ describe('WalletsPage', () => {
       { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
       { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
     ]
+    resetNetworkSwitchQueueForTests()
+    useWalletStore.getState().resetWallet()
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+    })
     prepareActiveWalletSwitchMock.mockReset()
     prepareActiveWalletSwitchMock.mockResolvedValue(undefined)
     toastErrorMock.mockReset()
+  })
+
+  it('selecting the already-active wallet while idle does not switch', async () => {
+    const user = userEvent.setup()
+    const router = renderWalletsPage()
+
+    await user.click(await screen.findByText('Alpha'))
+
+    expect(prepareActiveWalletSwitchMock).not.toHaveBeenCalled()
+    expect(router.state.location.pathname).toBe('/wallet')
+  })
+
+  it('selecting the committed wallet while a switch is running starts a switch', async () => {
+    const user = userEvent.setup()
+    let releaseSwitch = () => {}
+    const inFlightSwitch = new Promise<void>((resolve) => {
+      releaseSwitch = resolve
+    })
+    trackWalletSwitch(inFlightSwitch, 2)
+    prepareActiveWalletSwitchMock.mockReturnValue(inFlightSwitch)
+    renderWalletsPage()
+
+    await user.click(await screen.findByText('Alpha'))
+
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(1)
+    releaseSwitch()
   })
 
   it('shows the switch error and stays on the wallets page when select fails', async () => {

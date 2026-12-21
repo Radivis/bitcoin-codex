@@ -133,6 +133,7 @@ import {
 } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { startRailReconciler } from '@/lib/wallet/session/rail-reconciler'
 import { productionRailDrivers } from '@/lib/wallet/session/rail-reconciler-drivers'
+import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 import { useFeatureStore } from '@/stores/featureStore'
 
 const encryptedBlobs = {
@@ -157,6 +158,7 @@ describe('create and import reconciler adopt', () => {
   beforeEach(() => {
     resetOnchainLoadLifecycleStateForTests()
     resetLockLifecycleStateForTests()
+    resetNetworkSwitchQueueForTests()
     vi.clearAllMocks()
     persistNewWalletWithSecrets.mockImplementation(
       async (params: { insertWalletRow: () => Promise<number> }) => params.insertWalletRow(),

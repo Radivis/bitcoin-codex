@@ -433,12 +433,14 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
     return
   }
 
+  const loadedScope = descriptorScopeFromLoad(params)
   setSnapshot({
     loadPhase: 'loaded',
     networkMode: params.networkMode,
-    railScope: descriptorScopeFromLoad(params),
+    railScope: loadedScope,
     errorMessage: null,
   })
+  noteOnchainWasmDescriptorScope(loadedScope)
   if (params.networkMode !== 'lab') {
     configureOnchainSyncForLoadedRail({
       walletId: params.walletId,

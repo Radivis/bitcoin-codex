@@ -70,6 +70,7 @@ vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   markOnchainRailLoadedAfterExternalHydration: (...args: unknown[]) =>
     mockMarkOnchainRailLoadedAfterExternalHydration(...args),
   outgoingChangesetPersistScope: (scope: unknown) => mockOutgoingChangesetPersistScope(scope),
+  onchainWasmStillHoldsOperationScope: () => true,
 }))
 
 vi.mock('@/lib/wallet/lifecycle/wrap-up-rails-for-network-switch', () => ({

@@ -34,6 +34,8 @@ vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   outgoingChangesetPersistScope: (scope: unknown) => scope,
   orchestrateOnchainLoad: vi.fn().mockResolvedValue(undefined),
+  onchainWasmStillHoldsOperationScope: () => true,
+  publishOnchainLoadStarting: vi.fn(),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
@@ -75,6 +77,7 @@ vi.mock('@/lib/shared/opfs-writer-lock', () => ({
 }))
 
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
+import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 
 const PREVIOUS_ONCHAIN_SCOPE = {
   walletId: 1,
@@ -85,6 +88,7 @@ const PREVIOUS_ONCHAIN_SCOPE = {
 
 describe('prepareActiveWalletSwitch dashboard maps', () => {
   beforeEach(() => {
+    resetNetworkSwitchQueueForTests()
     useWalletStore.getState().resetWallet()
     useWalletStore.getState().setActiveWallet(1)
     useWalletStore.getState().setWalletStatus('unlocked')

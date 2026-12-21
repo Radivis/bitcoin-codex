@@ -35,6 +35,7 @@ import { DesignWalletDrawer } from '@/components/design/DesignWalletDrawer'
 import { WalletTopBar } from '@/components/WalletTopBar'
 import { useWallets } from '@/db/hooks'
 import { useUnreadInboxCount } from '@/lib/inbox/use-unread-inbox-count'
+import { isWalletSwitchInFlight } from '@/lib/settings/network-switch-abort'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
 import { reportWalletSwitchError } from '@/lib/wallet/wallet-save-error-toast'
 import { BarkExitSeizureBanner } from '@/components/bark/BarkExitSeizureBanner'
@@ -430,7 +431,6 @@ export function WalletLayout({ children }: WalletLayoutProps) {
   const [sideDrawerOpen, setSideDrawerOpen] = useState(false)
   const [networkDrawerOpen, setNetworkDrawerOpen] = useState(false)
   const [walletDrawerOpen, setWalletDrawerOpen] = useState(false)
-  const [isSwitchingWallet, setIsSwitchingWallet] = useState(false)
   const [bottomNavHidden, setBottomNavHidden] = useState(false)
   const bottomNavRef = useRef<HTMLElement>(null)
   useBottomNavSwipe(bottomNavRef, setBottomNavHidden)
@@ -475,18 +475,16 @@ export function WalletLayout({ children }: WalletLayoutProps) {
   }, [walletIsOpen])
 
   async function handleSelectWallet(walletId: number) {
-    if (walletId === useWalletStore.getState().activeWalletId) {
+    const alreadyActive = walletId === useWalletStore.getState().activeWalletId
+    if (alreadyActive && !isWalletSwitchInFlight()) {
       setWalletDrawerOpen(false)
       return
     }
-    setIsSwitchingWallet(true)
     try {
       await prepareActiveWalletSwitch(walletId)
       setWalletDrawerOpen(false)
     } catch (error) {
       reportWalletSwitchError(error)
-    } finally {
-      setIsSwitchingWallet(false)
     }
   }
 
@@ -550,7 +548,6 @@ export function WalletLayout({ children }: WalletLayoutProps) {
           onSelectWallet={(walletId) => {
             void handleSelectWallet(walletId)
           }}
-          isSwitching={isSwitchingWallet}
         />
       )}
       {unlockDialog}

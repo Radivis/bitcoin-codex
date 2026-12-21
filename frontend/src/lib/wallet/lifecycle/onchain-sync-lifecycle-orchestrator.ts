@@ -6,6 +6,7 @@ import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import {
   getOnchainLoadHydrationForPostUnlock,
   getOnchainLoadLifecycleSnapshot,
+  onchainWasmStillHoldsOperationScope,
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { onchainPostUnlockNeedsFullScan } from '@/lib/wallet/lifecycle/onchain-post-unlock-scan-policy'
 import {
@@ -13,7 +14,10 @@ import {
   configureOnchainSaveForLoadedRail,
   orchestrateOnchainSave,
 } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
-import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import {
+  onchainRailDescriptorScopesEqual,
+  type OnchainRailDescriptorScope,
+} from '@/lib/wallet/lifecycle/onchain-rail-types'
 import type { LockLifecyclePhase } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
 import {
   awaitDifferentInFlightWork,
@@ -98,8 +102,16 @@ function assertCanStartOnchainSync(params: OnchainSyncParams): void {
   if (params.networkMode === 'lab') {
     throw new Error('On-chain sync is not configured on lab network')
   }
-  if (getOnchainLoadLifecycleSnapshot().loadPhase !== 'loaded') {
+  const loadSnapshot = getOnchainLoadLifecycleSnapshot()
+  if (loadSnapshot.loadPhase !== 'loaded') {
     throw new Error('On-chain sync requires loaded WASM wallet')
+  }
+  const syncScope = descriptorScopeFromParams(params)
+  if (
+    !onchainRailDescriptorScopesEqual(loadSnapshot.railScope, syncScope) ||
+    !onchainWasmStillHoldsOperationScope(syncScope)
+  ) {
+    throw new Error('On-chain sync requires the loaded WASM wallet')
   }
   const walletStatus = useWalletStore.getState().walletStatus
   if (!walletIsUnlockedOrSyncing(walletStatus)) {

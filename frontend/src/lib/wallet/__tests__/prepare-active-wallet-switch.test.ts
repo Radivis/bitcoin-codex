@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AddressType } from '@/stores/walletStore'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
+import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 import { useWalletStore } from '@/stores/walletStore'
 import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
 
@@ -96,6 +97,8 @@ vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   outgoingChangesetPersistScope: (scope: unknown) => mockOutgoingChangesetPersistScope(scope),
   orchestrateOnchainLoad: (...args: unknown[]) => mockOrchestrateOnchainLoad(...args),
+  onchainWasmStillHoldsOperationScope: () => true,
+  publishOnchainLoadStarting: vi.fn(),
 }))
 
 vi.mock('@/lib/wallet/descriptor-wallet-manager', () => ({
@@ -172,6 +175,7 @@ const walletStoreState = {
 
 describe('prepareActiveWalletSwitch', () => {
   beforeEach(() => {
+    resetNetworkSwitchQueueForTests()
     vi.clearAllMocks()
     mockAwaitInFlightWalletSecretsWrites.mockResolvedValue(undefined)
     mockWrapUpOnchainBeforeDescriptorSwitch.mockResolvedValue(undefined)
@@ -276,6 +280,7 @@ describe('prepareActiveWalletSwitch', () => {
       addressType: AddressType.Taproot,
       accountId: 0,
       clearLastSyncTime: true,
+      signal: expect.any(AbortSignal),
     })
     expect(callOrder.indexOf('loadWasm')).toBeGreaterThan(callOrder.indexOf('setActiveWallet'))
     expect(mockOrchestrateOnchainPostUnlockSync).toHaveBeenCalledWith({

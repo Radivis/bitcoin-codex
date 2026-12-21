@@ -1,8 +1,10 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Trash2, Wallet } from 'lucide-react'
 import { useWallets } from '@/db/hooks'
+import { isWalletSwitchInFlight } from '@/lib/settings/network-switch-abort'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
 import { reportWalletSwitchError } from '@/lib/wallet/wallet-save-error-toast'
+import { useWalletStore } from '@/stores/walletStore'
 import { DesignDestructiveButton } from '@/components/design/DesignDestructiveButton'
 import {
   DesignCard,
@@ -19,7 +21,7 @@ export function WalletsPage() {
 
   const handleSelectWallet = async (walletId: number) => {
     try {
-      await prepareActiveWalletSwitch(walletId)
+      await switchWalletUnlessIdleAlreadyActive(walletId)
       navigate({ to: '/wallet' })
     } catch (error) {
       reportWalletSwitchError(error)
@@ -34,11 +36,19 @@ export function WalletsPage() {
   const handleDeleteWalletIntent = async (event: React.MouseEvent, walletId: number) => {
     event.stopPropagation()
     try {
-      await prepareActiveWalletSwitch(walletId)
+      await switchWalletUnlessIdleAlreadyActive(walletId)
       navigate({ to: '/wallet/management', search: { openDelete: true } })
     } catch (error) {
       reportWalletSwitchError(error)
     }
+  }
+
+  async function switchWalletUnlessIdleAlreadyActive(walletId: number): Promise<void> {
+    const alreadyActive = walletId === useWalletStore.getState().activeWalletId
+    if (alreadyActive && !isWalletSwitchInFlight()) {
+      return
+    }
+    await prepareActiveWalletSwitch(walletId)
   }
 
   if (isLoading) {

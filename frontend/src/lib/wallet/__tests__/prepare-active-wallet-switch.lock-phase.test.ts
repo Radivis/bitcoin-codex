@@ -44,6 +44,8 @@ vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   outgoingChangesetPersistScope: (scope: unknown) => scope,
   orchestrateOnchainLoad: vi.fn().mockResolvedValue(undefined),
+  onchainWasmStillHoldsOperationScope: () => true,
+  publishOnchainLoadStarting: vi.fn(),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
@@ -85,9 +87,11 @@ vi.mock('@/lib/shared/opfs-writer-lock', () => ({
 }))
 
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
+import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 
 describe('prepareActiveWalletSwitch lock phase', () => {
   beforeEach(() => {
+    resetNetworkSwitchQueueForTests()
     resetLockLifecycleStateForTests()
     useWalletStore.getState().resetWallet()
     useWalletStore.setState({
