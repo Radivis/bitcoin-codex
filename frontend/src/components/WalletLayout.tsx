@@ -36,6 +36,7 @@ import { WalletTopBar } from '@/components/WalletTopBar'
 import { useWallets } from '@/db/hooks'
 import { useUnreadInboxCount } from '@/lib/inbox/use-unread-inbox-count'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
+import { reportWalletSwitchError } from '@/lib/wallet/wallet-save-error-toast'
 import { BarkExitSeizureBanner } from '@/components/bark/BarkExitSeizureBanner'
 import { PwaUpdateBanner } from '@/components/PwaUpdateBanner'
 import { PrivacyPolicyChangeBanner } from '@/components/privacy/PrivacyPolicyChangeBanner'
@@ -482,6 +483,8 @@ export function WalletLayout({ children }: WalletLayoutProps) {
     try {
       await prepareActiveWalletSwitch(walletId)
       setWalletDrawerOpen(false)
+    } catch (error) {
+      reportWalletSwitchError(error)
     } finally {
       setIsSwitchingWallet(false)
     }

@@ -18,6 +18,7 @@ const terminateLightningWorker = vi.hoisted(() => vi.fn())
 const getLightningLoadLifecycleSnapshot = vi.hoisted(() => vi.fn())
 const getLastLightningLoadParams = vi.hoisted(() => vi.fn())
 const getLastArkadeLoadParams = vi.hoisted(() => vi.fn())
+const getLastBarkLoadParams = vi.hoisted(() => vi.fn())
 
 vi.mock('@/workers/arkade-factory', () => ({
   getArkadeWorkerIfExists: () => getArkadeWorkerIfExists(),
@@ -42,6 +43,7 @@ vi.mock('@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator', () => ({
   getBarkLoadLifecycleSnapshot: () => getBarkLoadLifecycleSnapshot(),
+  getLastBarkLoadParams: () => getLastBarkLoadParams(),
 }))
 
 vi.mock('@/workers/lightning/factory', () => ({
@@ -119,6 +121,7 @@ describe('dropLeftoverLayer2Sessions', () => {
     })
     getLastLightningLoadParams.mockReturnValue(null)
     getLastArkadeLoadParams.mockReturnValue(null)
+    getLastBarkLoadParams.mockReturnValue(null)
   })
 
   it('dropLeftoverLayer2Sessions tears down a leftover Arkade worker', () => {
@@ -217,6 +220,46 @@ describe('dropLeftoverLayer2Sessions', () => {
     dropLeftoverLayer2Sessions()
 
     expect(abortBarkSessionForNetworkSwitch).not.toHaveBeenCalled()
+  })
+
+  it('leftover Bark last-load params keep the active wallet session', () => {
+    unlockActiveWallet(8)
+    getBarkWorkerIfExists.mockReturnValue({})
+    getBarkLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: null,
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    })
+    getLastBarkLoadParams.mockReturnValue({
+      walletId: 8,
+      networkMode: 'signet',
+    })
+
+    dropLeftoverLayer2Sessions()
+
+    expect(abortBarkSessionForNetworkSwitch).not.toHaveBeenCalled()
+  })
+
+  it('leftover Bark last-load params drop the previous wallet session', () => {
+    unlockActiveWallet(8)
+    getBarkWorkerIfExists.mockReturnValue({})
+    getBarkLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: null,
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    })
+    getLastBarkLoadParams.mockReturnValue({
+      walletId: 7,
+      networkMode: 'signet',
+    })
+
+    dropLeftoverLayer2Sessions()
+
+    expect(abortBarkSessionForNetworkSwitch).toHaveBeenCalledTimes(1)
   })
 
   it('dropLeftoverLayer2Sessions drops a Bark session that still belongs to the previous wallet', () => {

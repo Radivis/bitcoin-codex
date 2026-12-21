@@ -102,6 +102,10 @@ export function getBarkLoadLifecycleSnapshot(): BarkLoadLifecycleSnapshot {
   return { ...snapshot }
 }
 
+export function getLastBarkLoadParams(): Omit<BarkLoadParams, 'allowRetryFromError'> | null {
+  return lastLoadParams == null ? null : { ...lastLoadParams }
+}
+
 export function subscribeBarkLoadLifecycle(
   listener: (next: BarkLoadLifecycleSnapshot) => void,
 ): () => void {

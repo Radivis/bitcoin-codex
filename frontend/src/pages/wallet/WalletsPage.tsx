@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Trash2, Wallet } from 'lucide-react'
 import { useWallets } from '@/db/hooks'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
+import { reportWalletSwitchError } from '@/lib/wallet/wallet-save-error-toast'
 import { DesignDestructiveButton } from '@/components/design/DesignDestructiveButton'
 import {
   DesignCard,
@@ -17,8 +18,12 @@ export function WalletsPage() {
   const { data: wallets, isLoading } = useWallets()
 
   const handleSelectWallet = async (walletId: number) => {
-    await prepareActiveWalletSwitch(walletId)
-    navigate({ to: '/wallet' })
+    try {
+      await prepareActiveWalletSwitch(walletId)
+      navigate({ to: '/wallet' })
+    } catch (error) {
+      reportWalletSwitchError(error)
+    }
   }
 
   /**
@@ -28,8 +33,12 @@ export function WalletsPage() {
    */
   const handleDeleteWalletIntent = async (event: React.MouseEvent, walletId: number) => {
     event.stopPropagation()
-    await prepareActiveWalletSwitch(walletId)
-    navigate({ to: '/wallet/management', search: { openDelete: true } })
+    try {
+      await prepareActiveWalletSwitch(walletId)
+      navigate({ to: '/wallet/management', search: { openDelete: true } })
+    } catch (error) {
+      reportWalletSwitchError(error)
+    }
   }
 
   if (isLoading) {

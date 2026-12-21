@@ -124,7 +124,7 @@ Implement reconciler step 3 and dashboard-scope step 4 together.
 
 - Unlock, network switch, wallet switch, create, import, delete, Lightning connection changes, and lock stop starting or stopping rails by hand.
 - `commitActiveDashboardScope` replaces `releasePreviousWalletDashboardSession` and writes the active scopes on `dashboardStore`. The screen then reads the new keys. Do not clear singleton dashboard fields; those fields are keyed by scope after WSW-04.
-- Wallet switch still keeps the current persist and lock behaviour. This ticket changes who tears rails down, not the product pipeline.
+- Wallet switch stays unlocked. It wraps up the outgoing on-chain load and save, persists that wallet's changeset, then loads the target wallet. Arkade, Bark, and Lightning teardown stays on the reconciler.
 - Network switch keeps the explicit Arkade abort before `networkMode` commits.
 
 After each moved trigger, existing lifecycle tests stay green, and a new test asserts the old direct rail start is gone.

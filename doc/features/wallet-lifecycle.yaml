@@ -93,7 +93,7 @@ feature:
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-sync-lifecycle-orchestrator.test.ts
       - id: LIFE-ONC-SAVE-01
-        description: Changeset persist runs in OnchainSaveLifecycle after successful sync
+        description: Changeset persist runs in OnchainSaveLifecycle after successful sync. The save skips the write when WASM no longer holds the save scope, including when that scope changes during changeset export
         implemented_by: frontend/src/lib/wallet/lifecycle/__tests__/onchain-save-lifecycle-orchestrator.test.ts
       - id: LIFE-ONC-ERR-01
         description: Onchain sync-error still serves BDK-local balance and transactions
@@ -401,7 +401,7 @@ feature:
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
           - frontend/src/lib/wallet/lifecycle/__tests__/lock-lifecycle-orchestrator.test.ts
       - id: LIFE-REC-08
-        description: A committed network or descriptor identity change restarts a rail whose desired scope key changed. Network and address-type switch publish the destination on-chain snapshot before committing the new descriptor identity, so the reconciler adopts that loaded snapshot and does not start a second on-chain load. An unlocked on-chain load does the same. The on-chain driver skips reload and post-unlock sync when WASM and the load snapshot already hold the desired descriptor. Network switch still aborts Arkade and Bark before the committed network changes. Network switch does not refresh Arkade or Bark after the commit
+        description: A committed network or descriptor identity change restarts a rail whose desired scope key changed. Network and address-type switch publish the destination on-chain snapshot before committing the new descriptor identity, so the reconciler adopts that loaded snapshot and does not start a second on-chain load. An unlocked on-chain load does the same. The on-chain driver and orchestrateOnchainLoad skip reload when WASM and the load snapshot already hold the desired descriptor. The on-chain driver also skips post-unlock sync in that case. Network switch still aborts Arkade and Bark before the committed network changes. Network switch does not refresh Arkade or Bark after the commit
         implemented_by:
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
           - frontend/src/lib/settings/__tests__/network-mode-switch.lab.test.ts
@@ -409,15 +409,19 @@ feature:
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler-drivers.test.ts
       - id: LIFE-REC-09
-        description: Wallet switch sets the active wallet id and stays unlocked. Lock is global and does not trigger on a wallet change. Arkade, Bark, and Lightning restart because the reconciler sees the new unlocked wallet id. Wallet switch does not close those rails by hand. After reconciler idle, leftover Arkade, Bark, or Lightning sessions that still belong to the previous wallet are dropped. Sessions already started for the newly selected wallet stay. A Lightning worker that already forgot the previous wallet stays up. If Lightning forget fails, the worker is terminated so the previous wallet's NWC material cannot stay in memory
+        description: Wallet switch wraps up the outgoing on-chain load and save, persists that wallet's changeset, then sets the active wallet id and stays unlocked. A failed persist does not change the wallet id. Save-error blocks the switch. Sync-error skips the outgoing persist. The switch then loads the target descriptor. If that load fails, the outgoing wallet id is restored and reloaded. Lock is global and does not trigger on a wallet change. Arkade, Bark, and Lightning restart because the reconciler sees the new unlocked wallet id. Wallet switch does not close those rails by hand. After reconciler idle, leftover Arkade, Bark, or Lightning sessions that still belong to the previous wallet are dropped. A leftover Arkade or Bark session whose snapshot railScope is empty still uses the last load params to decide the wallet. Sessions already started for the newly selected wallet stay. A Lightning worker that already forgot the previous wallet stays up. If Lightning forget fails, the worker is terminated so the previous wallet's NWC material cannot stay in memory
         implemented_by:
           - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
+          - frontend/src/lib/wallet/__tests__/new-wallet-reconciler-adopt.test.ts
           - frontend/src/lib/wallet/session/__tests__/drop-leftover-layer2-sessions.test.ts
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler-drivers.test.ts
+          - frontend/src/lib/wallet/lifecycle/__tests__/bark-load-lifecycle-orchestrator.test.ts
       - id: LIFE-REC-10
-        description: Create and import unlock the new wallet before loading WASM when the session is not already unlocked. If a previous wallet is unlocked, they stay unlocked, change the wallet id, wait for reconciler idle, and drop leftover L2 sessions that still belong to the previous wallet. Lock is global and does not trigger on that wallet change. The load publishes the loaded snapshot so the reconciler adopts on-chain and starts desired optional rails. Create and import do not start or close those rails by hand. Setup after persist starts the setupInitial scan without a second on-chain load
+        description: Create and import unlock the new wallet before loading WASM when the session is not already unlocked. If a previous wallet is unlocked, they wrap up and persist that wallet, stay unlocked, change the wallet id, load the new wallet, wait for reconciler idle, and drop leftover L2 sessions that still belong to the previous wallet. A failed outgoing persist does not change the wallet id. Lock is global and does not trigger on that wallet change. Create publishes the new wallet loading snapshot before the identity or unlock change, so the reconciler adopts on-chain and starts desired optional rails. Create skips a second WASM load when WASM and the snapshot already hold the new wallet. Create and import do not start or close those rails by hand. Setup after persist starts the setupInitial scan without a second on-chain load and without a postUnlock scan
         implemented_by:
           - frontend/src/lib/wallet/__tests__/new-wallet.test.ts
+          - frontend/src/lib/wallet/__tests__/new-wallet-reconciler-adopt.test.ts
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
       - id: LIFE-REC-11
         description: Deleting the active wallet store-locks or resets the wallet. Lightning rail stop is left to the reconciler. Worker terminate and secrets cleanup stay on the delete path

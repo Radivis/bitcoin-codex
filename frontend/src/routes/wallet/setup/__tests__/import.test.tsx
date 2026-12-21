@@ -77,7 +77,6 @@ const walletStoreState = {
   setInitialSyncErrorMessage: mockSetImportInitialSyncErrorMessage,
   clearArkadeDashboardState: vi.fn(),
   lockWallet: vi.fn(),
-  lockWalletKeepingKeyedDashboardMaps: vi.fn(),
 }
 vi.mock('@/stores/walletStore', () => ({
   useWalletStore: Object.assign(
@@ -147,6 +146,7 @@ vi.mock('@/lib/wallet/lifecycle/onchain-setup-lifecycle', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   orchestrateOnchainLoad: vi.fn().mockResolvedValue(undefined),
+  publishOnchainLoadStarting: vi.fn(),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({

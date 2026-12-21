@@ -147,7 +147,6 @@ interface WalletActions {
   setActiveArkadeAccountId: (arkadeAccountId: string | null) => void
   clearArkadeDashboardState: () => void
   lockWallet: () => void
-  lockWalletKeepingKeyedDashboardMaps: () => void
   resetWallet: () => void
   writeOnchainDashboard: (
     scope: OnchainRailDescriptorScope,
@@ -232,8 +231,6 @@ export const useWalletStore = create<WalletState>()(
           ...TRANSIENT_DEFAULTS,
           ...LOCKED_WALLET_SESSION_FIELDS,
         }),
-
-      lockWalletKeepingKeyedDashboardMaps: () => set(LOCKED_WALLET_SESSION_FIELDS),
 
       resetWallet: () =>
         set({

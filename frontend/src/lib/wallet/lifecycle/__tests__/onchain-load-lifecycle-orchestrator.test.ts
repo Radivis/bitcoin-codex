@@ -117,6 +117,7 @@ import {
   onchainWasmStillHoldsOperationScope,
   orchestrateOnchainLoad,
   orchestrateOnchainRetryLoad,
+  publishOnchainLoadStarting,
   outgoingChangesetPersistScope,
   resetOnchainLoadLifecycleStateForTests,
   subscribeOnchainLoadLifecycle,
@@ -679,6 +680,39 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     await Promise.all([first, second])
 
     expect(withPersistedChainMismatchRetry).toHaveBeenCalledTimes(1)
+    expect(getOnchainLoadLifecycleSnapshot().loadPhase).toBe('loaded')
+  })
+
+  it('publishOnchainLoadStarting marks the descriptor loading for reconciler adopt', () => {
+    publishOnchainLoadStarting({
+      walletId: loadParams.walletId,
+      networkMode: loadParams.networkMode,
+      addressType: loadParams.addressType,
+      accountId: loadParams.accountId,
+    })
+
+    expect(getOnchainLoadLifecycleSnapshot()).toEqual({
+      loadPhase: 'loading',
+      networkMode: 'testnet',
+      railScope: {
+        walletId: loadParams.walletId,
+        networkMode: 'testnet',
+        addressType: loadParams.addressType,
+        accountId: loadParams.accountId,
+      },
+      errorMessage: null,
+    })
+  })
+
+  it('orchestrateOnchainLoad skips WASM reload when the descriptor is already loaded', async () => {
+    await orchestrateOnchainLoad(loadParams)
+    withPersistedChainMismatchRetry.mockClear()
+    loadWallet.mockClear()
+
+    await orchestrateOnchainLoad(loadParams)
+
+    expect(withPersistedChainMismatchRetry).not.toHaveBeenCalled()
+    expect(loadWallet).not.toHaveBeenCalled()
     expect(getOnchainLoadLifecycleSnapshot().loadPhase).toBe('loaded')
   })
 

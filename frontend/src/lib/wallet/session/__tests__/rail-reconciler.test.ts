@@ -424,6 +424,45 @@ describe('startRailReconciler', () => {
     expect(drivers.onchain.start).not.toHaveBeenCalled()
   })
 
+  it('unlocked wallet identity change adopts on-chain when the snapshot already holds the new wallet', async () => {
+    start()
+    await flushReconcile()
+
+    onchainLoadSnapshot.loadPhase = 'loaded'
+    onchainLoadSnapshot.railScope = {
+      walletId: 8,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    useWalletStore.setState({ activeWalletId: 8 })
+    await flushReconcile()
+
+    expect(drivers.onchain.start).not.toHaveBeenCalled()
+    expect(drivers.onchain.stop).not.toHaveBeenCalled()
+  })
+
+  it('unlocked wallet identity change restarts on-chain while the snapshot still names the previous wallet', async () => {
+    start()
+    await flushReconcile()
+
+    useWalletStore.setState({ activeWalletId: 8 })
+    await flushReconcile()
+
+    expect(onchainLoadSnapshot.railScope?.walletId).toBe(ACTIVE_WALLET_ID)
+    expect(drivers.onchain.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.onchain.start).toHaveBeenCalledTimes(1)
+    expect(drivers.onchain.start).toHaveBeenCalledWith({
+      rail: 'onchain',
+      scope: {
+        walletId: 8,
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+    })
+  })
+
   it('wallet identity change restarts rails', async () => {
     useFeatureStore.setState({ isLightningEnabled: true })
     markLightningLoaded()

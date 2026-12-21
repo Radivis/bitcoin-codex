@@ -136,6 +136,7 @@ vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', async (imp
   }
 })
 
+import { resetOnchainLoadLifecycleStateForTests } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import {
   loadDescriptorWalletAndSync,
   loadDescriptorWalletWithoutSync,
@@ -143,6 +144,7 @@ import {
 
 describe('orchestrateArkadeLoad after unlock (integration)', () => {
   beforeEach(() => {
+    resetOnchainLoadLifecycleStateForTests()
     vi.clearAllMocks()
     unlockCallOrder.length = 0
     walletStoreState.walletStatus = 'unlocked'

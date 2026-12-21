@@ -4,7 +4,10 @@ import {
   getArkadeLoadLifecycleSnapshot,
   getLastArkadeLoadParams,
 } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
-import { getBarkLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
+import {
+  getBarkLoadLifecycleSnapshot,
+  getLastBarkLoadParams,
+} from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import {
   getLastLightningLoadParams,
   getLightningLoadLifecycleSnapshot,
@@ -65,7 +68,8 @@ function dropLeftoverBarkSession(): void {
   const barkSnapshot = getBarkLoadLifecycleSnapshot()
   const barkSessionLive =
     getBarkWorkerIfExists() != null || loadPhaseStillHoldsSession(barkSnapshot.loadPhase)
-  const barkWalletId = barkSnapshot.railScope?.walletId ?? null
+  const barkWalletId =
+    barkSnapshot.railScope?.walletId ?? getLastBarkLoadParams()?.walletId ?? null
   if (!shouldDropLeftoverSession(barkSessionLive, barkWalletId)) return
   abortBarkSessionForNetworkSwitch()
 }

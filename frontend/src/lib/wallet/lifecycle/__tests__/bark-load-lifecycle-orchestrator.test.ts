@@ -85,6 +85,7 @@ import {
 } from '@/lib/bark/bark-exit-seizure-notice'
 import {
   getBarkLoadLifecycleSnapshot,
+  getLastBarkLoadParams,
   orchestrateBarkLoad,
   orchestrateBarkRetryLoad,
   resetBarkLoadLifecycleStateForTests,
@@ -103,6 +104,17 @@ describe('bark-load-lifecycle-orchestrator', () => {
     })
     workerMocks.closeSession.mockResolvedValue(undefined)
     closeBarkSessionMock.mockResolvedValue(undefined)
+  })
+
+  it('getLastBarkLoadParams returns the last started load', async () => {
+    expect(getLastBarkLoadParams()).toBeNull()
+
+    await orchestrateBarkLoad({ walletId: 1, networkMode: 'signet' })
+
+    expect(getLastBarkLoadParams()).toEqual({
+      walletId: 1,
+      networkMode: 'signet',
+    })
   })
 
   it('opens a session when the flag is on and the network is signet', async () => {

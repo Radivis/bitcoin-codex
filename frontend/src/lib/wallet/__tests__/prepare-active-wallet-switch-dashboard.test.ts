@@ -22,6 +22,58 @@ vi.mock('@/lib/wallet/session/sync-active-dashboard-scopes', () => ({
   commitActiveDashboardScope: vi.fn(),
 }))
 
+vi.mock('@/lib/wallet/lifecycle/wrap-up-rails-for-network-switch', () => ({
+  wrapUpOnchainBeforeDescriptorSwitch: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
+  shouldSkipOutgoingDescriptorSaveOnSyncError: () => true,
+  exportChangesetForNetworkSwitch: vi.fn().mockResolvedValue('{}'),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
+  outgoingChangesetPersistScope: (scope: unknown) => scope,
+  orchestrateOnchainLoad: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
+  orchestrateOnchainPostUnlockSync: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    isOnchainSaveBlockingLock: () => false,
+  }
+})
+
+vi.mock('@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    isArkadeSaveBlockingLock: () => false,
+  }
+})
+
+vi.mock('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    isLightningSaveBlockingLock: () => false,
+  }
+})
+
+vi.mock('@/lib/shared/opfs-writer-lock', () => ({
+  withWalletWriterLock: async (work: () => Promise<unknown>) => work(),
+}))
+
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
 
 const PREVIOUS_ONCHAIN_SCOPE = {

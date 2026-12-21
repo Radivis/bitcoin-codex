@@ -99,6 +99,17 @@ export function noteOnchainWasmDescriptorLoading(scope: OnchainRailDescriptorSco
   wasmDescriptorLoad = { scope, loadPhase: 'loading' }
 }
 
+/** Publish a loading snapshot so the reconciler can adopt this descriptor. */
+export function publishOnchainLoadStarting(scope: OnchainRailDescriptorScope): void {
+  lastLoadParams = { ...scope }
+  setSnapshot({
+    loadPhase: 'loading',
+    networkMode: scope.networkMode,
+    railScope: scope,
+    errorMessage: null,
+  })
+}
+
 /** Remember a destination load that did not finish. Do not persist it. */
 export function wrapUpAbortedOnchainSwitchLoad(scope: OnchainRailDescriptorScope): void {
   noteOnchainWasmDescriptorLoading(scope)
@@ -246,6 +257,18 @@ function isOnchainLoadFailedForScope(params: OnchainLoadParams): boolean {
     return current.networkMode === params.networkMode
   }
   return onchainRailDescriptorScopesEqual(current.railScope, descriptorScopeFromLoad(params))
+}
+
+function onchainLoadAlreadyHoldsScope(params: OnchainLoadParams): boolean {
+  const current = getOnchainLoadLifecycleSnapshot()
+  const requestedScope = descriptorScopeFromLoad(params)
+  if (current.loadPhase !== 'loaded' || current.railScope == null) {
+    return false
+  }
+  if (!onchainRailDescriptorScopesEqual(current.railScope, requestedScope)) {
+    return false
+  }
+  return onchainWasmStillHoldsOperationScope(requestedScope)
 }
 
 function loadKey(params: OnchainLoadParams): string {
@@ -437,6 +460,9 @@ function assertWalletUnlockedForDataLoad(): void {
 export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise<void> {
   assertWalletUnlockedForDataLoad()
   if (isOnchainLoadFailedForScope(params) && !params.allowRetryFromError) {
+    return
+  }
+  if (onchainLoadAlreadyHoldsScope(params)) {
     return
   }
 
