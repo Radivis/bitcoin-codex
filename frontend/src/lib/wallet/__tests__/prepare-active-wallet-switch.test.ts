@@ -22,6 +22,10 @@ const mockSyncLockLifecycleFromWalletStore = vi.hoisted(() => vi.fn())
 
 const mockPurgeLightningConnectionsFromMemory = vi.hoisted(() => vi.fn())
 
+const mockAwaitRailReconcilerIdle = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+
+const mockDropLeftoverLayer2Sessions = vi.hoisted(() => vi.fn())
+
 vi.mock('@/db/wallet-secrets-write-tracker', () => ({
   awaitInFlightWalletSecretsWrites: mockAwaitInFlightWalletSecretsWrites,
 }))
@@ -43,6 +47,14 @@ vi.mock('@/lib/wallet/session/sync-active-dashboard-scopes', () => ({
 vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
   syncLockLifecycleFromWalletStore: (...args: unknown[]) =>
     mockSyncLockLifecycleFromWalletStore(...args),
+}))
+
+vi.mock('@/lib/wallet/session/rail-reconciler', () => ({
+  awaitRailReconcilerIdle: (...args: unknown[]) => mockAwaitRailReconcilerIdle(...args),
+}))
+
+vi.mock('@/lib/wallet/session/drop-leftover-layer2-sessions', () => ({
+  dropLeftoverLayer2Sessions: (...args: unknown[]) => mockDropLeftoverLayer2Sessions(...args),
 }))
 
 vi.mock('@/stores/lightningStore', () => ({
@@ -88,6 +100,12 @@ describe('prepareActiveWalletSwitch', () => {
     mockCommitActiveDashboardScope.mockImplementation(() => {
       callOrder.push('commitDashboardScope')
     })
+    mockAwaitRailReconcilerIdle.mockImplementation(async () => {
+      callOrder.push('reconcilerIdle')
+    })
+    mockDropLeftoverLayer2Sessions.mockImplementation(() => {
+      callOrder.push('dropLeftover')
+    })
 
     await prepareActiveWalletSwitch(42)
 
@@ -100,9 +118,27 @@ describe('prepareActiveWalletSwitch', () => {
     expect(callOrder).toEqual([
       'awaitSecrets',
       'lockWallet',
-      'setActiveWallet',
       'syncLockPhase',
+      'setActiveWallet',
       'commitDashboardScope',
+      'reconcilerIdle',
+      'dropLeftover',
     ])
+  })
+
+  it('prepareActiveWalletSwitch drops leftover L2 sessions after reconciler idle', async () => {
+    const callOrder: string[] = []
+    mockAwaitRailReconcilerIdle.mockImplementation(async () => {
+      callOrder.push('reconcilerIdle')
+    })
+    mockDropLeftoverLayer2Sessions.mockImplementation(() => {
+      callOrder.push('dropLeftover')
+    })
+
+    await prepareActiveWalletSwitch(42)
+
+    expect(callOrder).toEqual(['reconcilerIdle', 'dropLeftover'])
+    expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
+    expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
   })
 })

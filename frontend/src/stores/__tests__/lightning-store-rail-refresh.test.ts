@@ -11,19 +11,11 @@ vi.mock('@/db/storage-adapter', () => ({
 }))
 
 const refreshRail = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
-const reloadLightningRailAfterConnectionsChanged = vi.hoisted(() =>
-  vi.fn().mockResolvedValue(undefined),
-)
 const loadLightningConnectionsForWallet = vi.hoisted(() => vi.fn().mockResolvedValue([]))
 const orchestrateLightningSaveConnections = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 
 vi.mock('@/lib/wallet/session/rail-reconciler', () => ({
   refreshRail: (...args: unknown[]) => refreshRail(...args),
-}))
-
-vi.mock('@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator', () => ({
-  reloadLightningRailAfterConnectionsChanged: (...args: unknown[]) =>
-    reloadLightningRailAfterConnectionsChanged(...args),
 }))
 
 vi.mock('@/lib/lightning/lightning-wallet-secrets', () => ({
@@ -58,6 +50,5 @@ describe('lightningStore rail refresh', () => {
     })
 
     expect(refreshRail).toHaveBeenCalledWith('lightning')
-    expect(reloadLightningRailAfterConnectionsChanged).not.toHaveBeenCalled()
   })
 })

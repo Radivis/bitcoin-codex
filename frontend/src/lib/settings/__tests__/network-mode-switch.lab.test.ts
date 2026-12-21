@@ -35,20 +35,6 @@ vi.mock('@/workers/lab-factory', () => ({
   terminateLabWorker: vi.fn(),
 }))
 
-const refreshArkadeSessionAfterNetworkSwitch = vi.hoisted(() =>
-  vi.fn().mockResolvedValue(undefined),
-)
-const refreshBarkSessionAfterNetworkSwitch = vi.hoisted(() => vi.fn())
-
-vi.mock('@/lib/arkade/arkade-session-service', () => ({
-  refreshArkadeSessionAfterNetworkSwitch,
-  reportArkadeSessionOpenError: vi.fn(),
-}))
-
-vi.mock('@/lib/bark/bark-session-service', () => ({
-  refreshBarkSessionAfterNetworkSwitch,
-}))
-
 vi.mock('@/stores/dashboardStore', () => ({
   useDashboardStore: {
     getState: () => ({
@@ -88,8 +74,6 @@ describe('executeNetworkSwitch lab failure', () => {
       expect.objectContaining({ targetNetworkMode: 'signet' }),
     )
     expect(wrapUpRailsBeforeNetworkSwitch).not.toHaveBeenCalled()
-    expect(refreshArkadeSessionAfterNetworkSwitch).not.toHaveBeenCalled()
-    expect(refreshBarkSessionAfterNetworkSwitch).not.toHaveBeenCalled()
   })
 
   it('leaves rail wrap-up to the lab switch', async () => {

@@ -59,9 +59,6 @@ type RailSlot = {
   lastAppliedIdentity: UnlockedIdentity | null
   applyInFlight: boolean
   applyQueued: boolean
-  // Lightning connection add/remove keeps the same desired key, so a normal
-  // reconcile would leave the rail as-is. Handling Lightning more gracefully
-  // is planned.
   forceRefresh: boolean
 }
 
@@ -201,13 +198,16 @@ type ActiveRailReconciler = {
 
 let activeRailReconciler: ActiveRailReconciler | null = null
 
+const RAIL_RECONCILER_NOT_STARTED = 'Rail reconciler is not started'
+
 /**
  * Restart a rail whose desired key did not change.
- * Needed for Lightning connection add/remove at the moment. Handling Lightning
- * more gracefully is planned.
+ * Lightning connection add/remove is the current caller.
  */
 export async function refreshRail(rail: RailId): Promise<void> {
-  if (activeRailReconciler == null) return
+  if (activeRailReconciler == null) {
+    throw new Error(RAIL_RECONCILER_NOT_STARTED)
+  }
   await activeRailReconciler.refresh(rail)
 }
 
@@ -227,17 +227,36 @@ export function startRailReconciler(
   }
   let stopped = false
   const idleWaiters: Array<() => void> = []
+  const railIdleWaiters: Record<RailId, Array<() => void>> = {
+    onchain: [],
+    lightning: [],
+    arkade: [],
+    bark: [],
+  }
+
+  function railIsIdle(rail: RailId): boolean {
+    return !slots[rail].applyInFlight && !slots[rail].applyQueued
+  }
 
   function railsAreIdle(): boolean {
-    return RAIL_IDS.every((rail) => !slots[rail].applyInFlight && !slots[rail].applyQueued)
+    return RAIL_IDS.every((rail) => railIsIdle(rail))
+  }
+
+  function resolveWaiters(waiters: Array<() => void>): void {
+    const pendingWaiters = waiters.splice(0, waiters.length)
+    for (const waiter of pendingWaiters) {
+      waiter()
+    }
   }
 
   function notifyIdleWaiters(): void {
-    if (!railsAreIdle()) return
-    const waiters = idleWaiters.splice(0, idleWaiters.length)
-    for (const waiter of waiters) {
-      waiter()
+    for (const rail of RAIL_IDS) {
+      if (railIsIdle(rail)) {
+        resolveWaiters(railIdleWaiters[rail])
+      }
     }
+    if (!railsAreIdle()) return
+    resolveWaiters(idleWaiters)
   }
 
   function adoptRunningKeyFromSnapshot(
@@ -261,8 +280,6 @@ export function startRailReconciler(
     const context = readWalletSessionContext()
     const nextIdentity = unlockedIdentityFromContext(context)
     const slot = slots[rail]
-    // Same desired key, forced restart. Lightning connection changes need this
-    // until Lightning can apply those changes without tearing the rail down.
     const forceRefresh = slot.forceRefresh
     slot.forceRefresh = false
 
@@ -378,12 +395,17 @@ export function startRailReconciler(
     })
   }
 
+  function waitUntilRailIdle(rail: RailId): Promise<void> {
+    if (stopped || railIsIdle(rail)) return Promise.resolve()
+    return new Promise((resolve) => {
+      railIdleWaiters[rail].push(resolve)
+    })
+  }
+
   async function refreshRunningRail(rail: RailId): Promise<void> {
-    // Lightning connection add/remove is the current caller. Handling Lightning
-    // more gracefully is planned.
     slots[rail].forceRefresh = true
     scheduleRail(rail)
-    await waitUntilIdle()
+    await waitUntilRailIdle(rail)
   }
 
   reconcileAllRails()
@@ -400,6 +422,9 @@ export function startRailReconciler(
 
   return () => {
     stopped = true
+    for (const rail of RAIL_IDS) {
+      resolveWaiters(railIdleWaiters[rail])
+    }
     notifyIdleWaiters()
     if (activeRailReconciler?.idle === waitUntilIdle) {
       activeRailReconciler = null

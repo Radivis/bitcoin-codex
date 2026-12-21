@@ -839,18 +839,12 @@ describe('startRailReconciler', () => {
     expect(drivers.onchain.start).not.toHaveBeenCalled()
   })
 
-  it('descriptor identity change restarts on-chain and leaves Lightning running', async () => {
+  it('descriptor identity change restarts on-chain when the snapshot still has the old address type', async () => {
     useFeatureStore.setState({ isLightningEnabled: true })
     markLightningLoaded()
     start()
     await flushReconcile()
 
-    onchainLoadSnapshot.railScope = {
-      walletId: ACTIVE_WALLET_ID,
-      networkMode: 'signet',
-      addressType: AddressType.SegWit,
-      accountId: 0,
-    }
     useWalletStore.setState({
       addressType: AddressType.SegWit,
       loadedDescriptorWallet: {
@@ -863,7 +857,101 @@ describe('startRailReconciler', () => {
 
     expect(drivers.lightning.stop).not.toHaveBeenCalled()
     expect(drivers.lightning.start).not.toHaveBeenCalled()
-    expect(drivers.onchain.start).not.toHaveBeenCalled()
+    expect(drivers.onchain.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.onchain.start).toHaveBeenCalledTimes(1)
+    expect(drivers.onchain.start).toHaveBeenCalledWith({
+      rail: 'onchain',
+      scope: {
+        walletId: ACTIVE_WALLET_ID,
+        networkMode: 'signet',
+        addressType: AddressType.SegWit,
+        accountId: 0,
+      },
+    })
+  })
+
+  it('unlocked wallet identity change restarts Arkade', async () => {
+    useFeatureStore.setState({ isArkadeEnabled: true })
+    arkadeLoadSnapshot.loadPhase = 'loaded'
+    arkadeLoadSnapshot.networkMode = 'signet'
+    arkadeLoadSnapshot.railScope = {
+      walletId: ACTIVE_WALLET_ID,
+      networkMode: 'signet',
+      arkadeAccountId: 'acct-1',
+    }
+    lastArkadeLoadParams.current = {
+      walletId: ACTIVE_WALLET_ID,
+      networkMode: 'signet',
+    }
+    start()
+    await flushReconcile()
+
+    useWalletStore.setState({ activeWalletId: 8 })
+    await flushReconcile()
+
+    expect(drivers.arkade.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.arkade.start).toHaveBeenCalledTimes(1)
+    expect(drivers.arkade.start).toHaveBeenCalledWith({
+      rail: 'arkade',
+      scope: { walletId: 8, networkMode: 'signet' },
+    })
+  })
+
+  it('unlocked wallet identity change restarts Bark', async () => {
+    useFeatureStore.setState({ isBarkEnabled: true })
+    barkLoadSnapshot.loadPhase = 'loaded'
+    barkLoadSnapshot.networkMode = 'signet'
+    barkLoadSnapshot.railScope = {
+      walletId: ACTIVE_WALLET_ID,
+      networkMode: 'signet',
+    }
+    start()
+    await flushReconcile()
+
+    useWalletStore.setState({ activeWalletId: 8 })
+    await flushReconcile()
+
+    expect(drivers.bark.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.bark.start).toHaveBeenCalledTimes(1)
+    expect(drivers.bark.start).toHaveBeenCalledWith({
+      rail: 'bark',
+      scope: { walletId: 8, networkMode: 'signet' },
+    })
+  })
+
+  it('refreshRail throws when the reconciler is not started', async () => {
+    await expect(refreshRail('lightning')).rejects.toThrow('Rail reconciler is not started')
+  })
+
+  it('refreshRail resolves when the refreshed rail is idle even if another rail is still starting', async () => {
+    let releaseArkadeStart: (() => void) | undefined
+    drivers.arkade.start.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseArkadeStart = resolve
+        }),
+    )
+    useFeatureStore.setState({ isLightningEnabled: true })
+    markLightningLoaded()
+    start()
+    await flushReconcile()
+
+    useFeatureStore.setState({ isArkadeEnabled: true })
+    await flushReconcile()
+    expect(drivers.arkade.start).toHaveBeenCalledTimes(1)
+
+    let refreshFinished = false
+    const refreshPromise = refreshRail('lightning').then(() => {
+      refreshFinished = true
+    })
+    await flushReconcile()
+
+    expect(refreshFinished).toBe(true)
+    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledTimes(1)
+
+    releaseArkadeStart?.()
+    await refreshPromise
   })
 
   it('refresh restarts Lightning for the same desired key', async () => {

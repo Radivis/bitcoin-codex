@@ -1,8 +1,5 @@
 import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
-import { reportArkadeSessionOpenError } from '@/lib/arkade/arkade-session-open-error-toast'
 import { tearDownArkadeWorkerAndClientState } from '@/lib/arkade/arkade-session-teardown'
-import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
-import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
 import {
   awaitArkadeLoadQuiescence,
   getArkadeLoadLifecycleSnapshot,
@@ -109,27 +106,6 @@ export async function openArkadeSessionForWallet(params: {
 /** @deprecated Use awaitArkadeLoadQuiescence or check load lifecycle snapshot. */
 export async function awaitArkadeSessionReady(): Promise<void> {
   await awaitArkadeLoadQuiescence()
-}
-
-export async function refreshArkadeSessionAfterNetworkSwitch(params: {
-  walletId: number | null
-  networkMode: NetworkMode
-}): Promise<void> {
-  if (params.walletId == null) return
-  if (
-    !isArkadeActiveForNetworkMode(params.networkMode) ||
-    !isArkadeSupportedNetworkMode(params.networkMode)
-  ) {
-    return
-  }
-  try {
-    await openArkadeSessionForWallet({
-      walletId: params.walletId,
-      networkMode: params.networkMode,
-    })
-  } catch (error) {
-    reportArkadeSessionOpenError(error)
-  }
 }
 
 export { awaitArkadeLoadQuiescence } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'

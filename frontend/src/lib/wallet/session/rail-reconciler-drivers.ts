@@ -5,6 +5,7 @@ import {
 import { tearDownArkadeWorkerAndClientState } from '@/lib/arkade/arkade-session-teardown'
 import { reportArkadeSessionOpenError } from '@/lib/arkade/arkade-session-open-error-toast'
 import {
+  abortBarkSessionForNetworkSwitch,
   closeBarkSession,
   closeBarkSessionForWalletChange,
 } from '@/lib/bark/bark-session-service'
@@ -26,6 +27,7 @@ import {
 import {
   awaitLightningLoadQuiescence,
   forceResetLightningLoadLifecycleForTeardown,
+  getLastLightningLoadParams,
   getLightningLoadLifecycleSnapshot,
   orchestrateLightningLoad,
 } from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
@@ -59,6 +61,7 @@ function assertUnlockedWalletForDriverStart(): void {
 function lightningWalletIdForStop(): number | null {
   return (
     getLightningLoadLifecycleSnapshot().railScope?.walletId ??
+    getLastLightningLoadParams()?.walletId ??
     useWalletStore.getState().activeWalletId
   )
 }
@@ -153,12 +156,17 @@ function resetLightningLifecyclesAfterStop(): void {
 async function stopLightningRail(): Promise<void> {
   await awaitLightningRailQuiescence()
   const walletId = lightningWalletIdForStop()
-  useLightningStore.getState().purgeLightningConnectionsFromMemory()
-  if (walletId != null) {
-    await forgetLightningWalletInWorker(walletId)
+  try {
+    useLightningStore.getState().purgeLightningConnectionsFromMemory()
+    if (walletId != null) {
+      await forgetLightningWalletInWorker(walletId)
+    }
+  } catch {
+    // Lifecycle reset still runs in finally.
+  } finally {
+    resetLightningLifecyclesAfterStop()
+    removeLightningConnectionsHydrationQueries()
   }
-  resetLightningLifecyclesAfterStop()
-  removeLightningConnectionsHydrationQueries()
 }
 
 async function stopArkadeRail(): Promise<void> {
@@ -174,11 +182,15 @@ async function stopArkadeRail(): Promise<void> {
 }
 
 async function stopBarkRail(): Promise<void> {
-  if (getBarkLoadLifecycleSnapshot().loadPhase !== 'loaded') {
-    await closeBarkSessionForWalletChange()
-    return
+  try {
+    if (getBarkLoadLifecycleSnapshot().loadPhase !== 'loaded') {
+      await closeBarkSessionForWalletChange()
+      return
+    }
+    await closeBarkSession()
+  } catch {
+    abortBarkSessionForNetworkSwitch()
   }
-  await closeBarkSession()
 }
 
 async function startArkadeRail(desired: DesiredRailScope): Promise<void> {

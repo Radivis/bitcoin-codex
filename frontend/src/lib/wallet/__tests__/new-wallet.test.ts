@@ -14,8 +14,6 @@ const mockStartAutoLockTimer = vi.hoisted(() => vi.fn())
 const mockEnsureWalletSecretsSession = vi.hoisted(() => vi.fn())
 const mockEnsureSecretsChannel = vi.hoisted(() => vi.fn())
 const mockCommitActiveDashboardScope = vi.hoisted(() => vi.fn())
-const mockStartArkadeSessionForNewWallet = vi.hoisted(() => vi.fn())
-const mockStartBarkSessionForNewWallet = vi.hoisted(() => vi.fn())
 const mockCloseBarkSessionForWalletChange = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const mockCloseArkadeSessionForWalletSwitch = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
@@ -71,14 +69,6 @@ vi.mock('@/workers/secrets-channel', () => ({
 
 vi.mock('@/lib/wallet/session/sync-active-dashboard-scopes', () => ({
   commitActiveDashboardScope: (...args: unknown[]) => mockCommitActiveDashboardScope(...args),
-}))
-
-vi.mock('@/lib/wallet/new-wallet-dashboard-session', () => ({
-  releasePreviousWalletDashboardSession: vi.fn(),
-  startArkadeSessionForNewWallet: (...args: unknown[]) =>
-    mockStartArkadeSessionForNewWallet(...args),
-  startBarkSessionForNewWallet: (...args: unknown[]) =>
-    mockStartBarkSessionForNewWallet(...args),
 }))
 
 vi.mock('@/lib/bark/bark-session-service', () => ({
@@ -220,8 +210,6 @@ describe('new wallet helpers', () => {
     expect(setActiveWallet).toHaveBeenCalledWith(4)
     expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
     expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
-    expect(mockStartArkadeSessionForNewWallet).not.toHaveBeenCalled()
-    expect(mockStartBarkSessionForNewWallet).not.toHaveBeenCalled()
     expect(clearArkadeDashboardState).not.toHaveBeenCalled()
     expect(setWalletStatus).toHaveBeenCalledWith('unlocked')
     expect(mockSyncLockLifecycleFromWalletStore).toHaveBeenCalled()
@@ -247,6 +235,26 @@ describe('new wallet helpers', () => {
       },
       { initialSyncErrorMessage: null },
     )
+  })
+
+  it('persistAndActivateNewWallet while a previous wallet is active does not close or start Arkade or Bark', async () => {
+    walletStoreMock.activeWalletId = 2
+    const insertWalletRow = vi.fn().mockResolvedValue(4)
+    const queryClient = new QueryClient()
+
+    await persistAndActivateNewWallet({
+      encryptedBlobs: encryptedBlobs(),
+      firstAddress: 'tb1add',
+      markNoMnemonicBackup: false,
+      existingWalletNames: ['Main Wallet'],
+      insertWalletRow,
+      queryClient,
+    })
+
+    expect(setActiveWallet).toHaveBeenCalledWith(4)
+    expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
+    expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
+    expect(mockCommitActiveDashboardScope).toHaveBeenCalledOnce()
   })
 
   it('sets the no-mnemonic-backup flag only when requested', async () => {

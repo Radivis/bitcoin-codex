@@ -320,6 +320,10 @@ export async function orchestrateLock(): Promise<void> {
     setOperation('locking')
     const { awaitRailReconcilerIdle } = await import('@/lib/wallet/session/rail-reconciler')
     await awaitRailReconcilerIdle()
+    const { dropLeftoverLayer2Sessions } = await import(
+      '@/lib/wallet/session/drop-leftover-layer2-sessions'
+    )
+    dropLeftoverLayer2Sessions()
     let lockPurgeError: unknown
     try {
       await useCryptoStore.getState().lockAndPurgeSensitiveRuntimeState()

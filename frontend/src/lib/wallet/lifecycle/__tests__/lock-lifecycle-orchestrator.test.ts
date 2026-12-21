@@ -22,7 +22,7 @@ const syncArkadeSyncLifecycleWithLockPhase = vi.fn()
 const syncArkadeSaveLifecycleWithLockPhase = vi.fn()
 const orchestrateLightningLoad = vi.fn()
 const awaitLightningLoadQuiescence = vi.fn()
-const startBarkLoadAfterUnlock = vi.fn()
+const orchestrateBarkLoad = vi.fn()
 const awaitBarkLoadQuiescence = vi.fn()
 const syncBarkLoadLifecycleWithLockPhase = vi.fn()
 const syncBarkSyncLifecycleWithLockPhase = vi.fn()
@@ -38,6 +38,7 @@ const endWalletSecretsSession = vi.fn()
 const isWalletSecretsSessionActive = vi.fn()
 const runPendingWalletDataMigrationsForUnlock = vi.fn()
 const awaitRailReconcilerIdle = vi.fn()
+const dropLeftoverLayer2Sessions = vi.fn()
 
 vi.mock('@/db/data-migrations/run-pending-wallet-data-migrations', () => ({
   runPendingWalletDataMigrationsForUnlock: (...args: unknown[]) =>
@@ -114,11 +115,8 @@ vi.mock('@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator', () => ({
     syncLightningLoadLifecycleWithLockPhase(...args),
 }))
 
-vi.mock('@/lib/bark/bark-session-service', () => ({
-  startBarkLoadAfterUnlock: (...args: unknown[]) => startBarkLoadAfterUnlock(...args),
-}))
-
 vi.mock('@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator', () => ({
+  orchestrateBarkLoad: (...args: unknown[]) => orchestrateBarkLoad(...args),
   awaitBarkLoadQuiescence: (...args: unknown[]) => awaitBarkLoadQuiescence(...args),
   syncBarkLoadLifecycleWithLockPhase: (...args: unknown[]) =>
     syncBarkLoadLifecycleWithLockPhase(...args),
@@ -163,6 +161,10 @@ vi.mock('@/lib/wallet/session/rail-reconciler', () => ({
   awaitRailReconcilerIdle: (...args: unknown[]) => awaitRailReconcilerIdle(...args),
 }))
 
+vi.mock('@/lib/wallet/session/drop-leftover-layer2-sessions', () => ({
+  dropLeftoverLayer2Sessions: (...args: unknown[]) => dropLeftoverLayer2Sessions(...args),
+}))
+
 vi.mock('@/workers/crypto-factory', () => ({
   waitForCryptoWorkerHealthy: vi.fn().mockResolvedValue(undefined),
 }))
@@ -172,10 +174,6 @@ vi.mock('@/lib/shared/app-query-client', () => ({
     cancelQueries: vi.fn().mockResolvedValue(undefined),
     removeQueries: vi.fn(),
   },
-}))
-
-vi.mock('@/lib/arkade/arkade-utils', () => ({
-  isArkadeActiveForNetworkMode: () => true,
 }))
 
 const walletStoreState = {
@@ -219,6 +217,7 @@ describe('lock-lifecycle-orchestrator', () => {
     vi.clearAllMocks()
     lockAndPurgeSensitiveRuntimeState.mockResolvedValue(undefined)
     awaitRailReconcilerIdle.mockResolvedValue(undefined)
+    dropLeftoverLayer2Sessions.mockReset()
     orchestrateOnchainLoad.mockImplementation(async () => {
       walletStoreState.walletStatus = 'unlocked'
     })
@@ -413,7 +412,7 @@ describe('lock-lifecycle-orchestrator', () => {
 
     expect(orchestrateOnchainLoad).not.toHaveBeenCalled()
     expect(orchestrateArkadeLoad).not.toHaveBeenCalled()
-    expect(startBarkLoadAfterUnlock).not.toHaveBeenCalled()
+    expect(orchestrateBarkLoad).not.toHaveBeenCalled()
     expect(orchestrateLightningLoad).not.toHaveBeenCalled()
     expect(endWalletSecretsSession).toHaveBeenCalledTimes(1)
     expect(getLockLifecycleSnapshot()).toEqual({
@@ -463,7 +462,7 @@ describe('lock-lifecycle-orchestrator', () => {
     })
     expect(orchestrateOnchainPostUnlockSync).toHaveBeenCalled()
     expect(orchestrateArkadeLoad).not.toHaveBeenCalled()
-    expect(startBarkLoadAfterUnlock).not.toHaveBeenCalled()
+    expect(orchestrateBarkLoad).not.toHaveBeenCalled()
     expect(orchestrateLightningLoad).not.toHaveBeenCalled()
   })
 
@@ -485,6 +484,28 @@ describe('lock-lifecycle-orchestrator', () => {
     await orchestrateLock()
 
     expect(callOrder).toEqual(['reconciler-idle', 'purge'])
+  })
+
+  it('orchestrateLock drops leftover L2 sessions after idle and before purge', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+
+    const callOrder: string[] = []
+    awaitRailReconcilerIdle.mockImplementation(async () => {
+      callOrder.push('reconciler-idle')
+    })
+    dropLeftoverLayer2Sessions.mockImplementation(() => {
+      callOrder.push('drop-leftover')
+    })
+    lockAndPurgeSensitiveRuntimeState.mockImplementation(async () => {
+      callOrder.push('purge')
+    })
+
+    await orchestrateLock()
+
+    expect(callOrder).toEqual(['reconciler-idle', 'drop-leftover', 'purge'])
   })
 
   it('orchestrateBootstrapUnlock no-ops when wallet is already unlocked', async () => {

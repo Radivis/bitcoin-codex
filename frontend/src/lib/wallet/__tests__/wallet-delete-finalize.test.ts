@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useWalletStore } from '@/stores/walletStore'
+import {
+  getLockLifecycleSnapshot,
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+  syncLockLifecycleWithActiveWallet,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import { readWalletSessionContext } from '@/lib/wallet/session/wallet-session-context'
 
 const discardArkadeSessionForWalletDeletion = vi.hoisted(() => vi.fn())
 const closeArkadeSession = vi.hoisted(() => vi.fn())
@@ -26,6 +33,8 @@ vi.mock('@/workers/secrets-channel', () => ({
 }))
 
 const terminateWorker = vi.hoisted(() => vi.fn())
+const dropLeftoverLayer2Sessions = vi.hoisted(() => vi.fn())
+const awaitRailReconcilerIdle = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 
 vi.mock('@/stores/cryptoStore', () => ({
   useCryptoStore: {
@@ -44,6 +53,14 @@ vi.mock('@/workers/lightning/factory', () => ({
   getLightningWorkerIfExists: () => lightningWorkerIfExists.current,
 }))
 
+vi.mock('@/lib/wallet/session/rail-reconciler', () => ({
+  awaitRailReconcilerIdle: (...args: unknown[]) => awaitRailReconcilerIdle(...args),
+}))
+
+vi.mock('@/lib/wallet/session/drop-leftover-layer2-sessions', () => ({
+  dropLeftoverLayer2Sessions: (...args: unknown[]) => dropLeftoverLayer2Sessions(...args),
+}))
+
 import { finalizeWalletDeletion } from '@/lib/wallet/wallet-delete-finalize'
 import {
   resetLightningRpcInFlightForTests,
@@ -59,8 +76,11 @@ describe('finalizeWalletDeletion', () => {
     terminateLightningWorker.mockReset()
     forgetLightningWallet.mockReset()
     forgetLightningWallet.mockResolvedValue(undefined)
+    dropLeftoverLayer2Sessions.mockReset()
+    awaitRailReconcilerIdle.mockReset().mockResolvedValue(undefined)
     lightningWorkerIfExists.current = { forgetLightningWallet }
     resetLightningRpcInFlightForTests()
+    resetLockLifecycleStateForTests()
     useWalletStore.getState().resetWallet()
     useWalletStore.getState().setActiveWallet(2)
   })
@@ -126,5 +146,50 @@ describe('finalizeWalletDeletion', () => {
     })
 
     expect(purgeLightningConnectionsFromMemory).not.toHaveBeenCalled()
+  })
+
+  it('finalizeWalletDeletion locks the session before changing activeWalletId', async () => {
+    useWalletStore.setState({ walletStatus: 'unlocked' })
+    syncLockLifecycleWithActiveWallet(2)
+    syncLockLifecycleFromWalletStore()
+    expect(getLockLifecycleSnapshot().phase).toBe('unlocked')
+
+    const sessionKindsWhenActiveWalletChanges: string[] = []
+    const unsubscribe = useWalletStore.subscribe((state, previousState) => {
+      if (state.activeWalletId === previousState.activeWalletId) return
+      sessionKindsWhenActiveWalletChanges.push(readWalletSessionContext().kind)
+    })
+
+    await finalizeWalletDeletion({
+      deletedWalletId: 2,
+      wasActiveWallet: true,
+      nextActiveWalletId: 1,
+    })
+    unsubscribe()
+
+    expect(sessionKindsWhenActiveWalletChanges).toEqual(['locked'])
+    expect(useWalletStore.getState().activeWalletId).toBe(1)
+    expect(readWalletSessionContext()).toEqual({ kind: 'locked', walletId: 1 })
+  })
+
+  it('finalizeWalletDeletion drops leftover L2 sessions after reconciler idle', async () => {
+    const callOrder: string[] = []
+    awaitRailReconcilerIdle.mockImplementation(async () => {
+      callOrder.push('reconcilerIdle')
+    })
+    dropLeftoverLayer2Sessions.mockImplementation(() => {
+      callOrder.push('dropLeftover')
+    })
+    terminateWorker.mockImplementation(() => {
+      callOrder.push('terminateWorker')
+    })
+
+    await finalizeWalletDeletion({
+      deletedWalletId: 2,
+      wasActiveWallet: true,
+      nextActiveWalletId: 1,
+    })
+
+    expect(callOrder).toEqual(['reconcilerIdle', 'dropLeftover', 'terminateWorker'])
   })
 })

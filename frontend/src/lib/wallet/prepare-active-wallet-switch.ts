@@ -1,5 +1,6 @@
 import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
 import { syncLockLifecycleFromWalletStore } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import { dropLeftoverLayer2Sessions } from '@/lib/wallet/session/drop-leftover-layer2-sessions'
 import { awaitRailReconcilerIdle } from '@/lib/wallet/session/rail-reconciler'
 import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
 import { useWalletStore } from '@/stores/walletStore'
@@ -16,8 +17,12 @@ import { useWalletStore } from '@/stores/walletStore'
 export async function prepareActiveWalletSwitch(walletId: number): Promise<void> {
   await awaitInFlightWalletSecretsWrites()
   useWalletStore.getState().lockWallet()
-  useWalletStore.getState().setActiveWallet(walletId)
+  // Session context follows the lock phase, not walletStatus. Lock the phase
+  // before changing activeWalletId so the reconciler never treats the next
+  // wallet as unlocked.
   syncLockLifecycleFromWalletStore()
+  useWalletStore.getState().setActiveWallet(walletId)
   commitActiveDashboardScope()
   await awaitRailReconcilerIdle()
+  dropLeftoverLayer2Sessions()
 }

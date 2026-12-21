@@ -326,8 +326,6 @@ export const useLightningStore = create<LightningState>()(
             return updatedActiveIds
           },
         })
-        // Desired Lightning key is unchanged. Refresh restarts the rail so the
-        // new connection set is loaded. Handling Lightning more gracefully is planned.
         await refreshRail('lightning')
         return { id, label: labelToStore }
       },
@@ -355,8 +353,6 @@ export const useLightningStore = create<LightningState>()(
               remainingForWallet,
             }),
         })
-        // Desired Lightning key is unchanged. Refresh restarts the rail so the
-        // remaining connection set is loaded. Handling Lightning more gracefully is planned.
         await refreshRail('lightning')
       },
 

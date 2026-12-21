@@ -132,7 +132,6 @@ export const mockResolveDescriptorWallet = vi.fn().mockResolvedValue({
 })
 export const mockUpdateDescriptorWalletChangeset = vi.fn().mockResolvedValue(undefined)
 export const mockCloseArkadeSession = vi.fn().mockResolvedValue(undefined)
-export const mockRefreshArkadeSessionAfterNetworkSwitch = vi.fn().mockResolvedValue(undefined)
 export const mockTryLoadNearZeroSessionIntoMemory = vi.fn().mockResolvedValue(false)
 
 /** Mocked sonner toast — import this in settings tests instead of `sonner` directly. */
@@ -372,7 +371,6 @@ vi.mock('@/lib/arkade/arkade-session-service', () => ({
   abortArkadeSessionForNetworkSwitch: mockCloseArkadeSession,
   abortArkadeSessionForFactoryReset: mockCloseArkadeSession,
   closeArkadeSession: mockCloseArkadeSession,
-  refreshArkadeSessionAfterNetworkSwitch: mockRefreshArkadeSessionAfterNetworkSwitch,
 }))
 
 vi.mock('@/components/MnemonicGrid', () => ({
@@ -504,7 +502,6 @@ export function resetSettingsPageTestState(): void {
   })
   mockUpdateDescriptorWalletChangeset.mockResolvedValue(undefined)
   mockCloseArkadeSession.mockResolvedValue(undefined)
-  mockRefreshArkadeSessionAfterNetworkSwitch.mockResolvedValue(undefined)
   mockLoadDescriptorWalletAndSync.mockResolvedValue(undefined)
   mockLoadDescriptorWalletWithoutSync.mockResolvedValue(undefined)
   mockTryLoadNearZeroSessionIntoMemory.mockResolvedValue(false)
