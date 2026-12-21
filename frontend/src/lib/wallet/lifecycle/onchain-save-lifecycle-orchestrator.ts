@@ -1,4 +1,5 @@
 import { exportChangesetForPersistenceBypass } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
+import { onchainWasmStillHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import {
   awaitUnlessOnchainSyncIsTornDown,
   isOnchainSyncTornDownError,
@@ -37,6 +38,18 @@ function persistWasSuperseded(params: OnchainSaveParams): boolean {
   return params.shouldSkipPersist?.() === true
 }
 
+function wasmNoLongerHoldsSaveScope(params: OnchainSaveParams): boolean {
+  return !onchainWasmStillHoldsOperationScope(descriptorScopeFromParams(params))
+}
+
+function persistShouldSkip(params: OnchainSaveParams): boolean {
+  return (
+    params.teardownSignal?.aborted === true ||
+    persistWasSuperseded(params) ||
+    wasmNoLongerHoldsSaveScope(params)
+  )
+}
+
 async function awaitOnchainSaveStep<T>(
   work: Promise<T>,
   teardownSignal: AbortSignal | undefined,
@@ -56,14 +69,14 @@ async function runPersistPostEsploraSync(params: OnchainSaveParams): Promise<voi
 
 async function persistPostEsploraSync(params: OnchainSaveParams): Promise<void> {
   const teardownSignal = params.teardownSignal
-  if (teardownSignal?.aborted || persistWasSuperseded(params)) return
+  if (persistShouldSkip(params)) return
 
   if (params.persistChangesetOnly) {
     const changesetJson = await awaitOnchainSaveStep(
       exportChangesetForPersistenceBypass(),
       teardownSignal,
     )
-    if (teardownSignal?.aborted || persistWasSuperseded(params)) return
+    if (persistShouldSkip(params)) return
     const coordinates = params.descriptorWalletCoordinates
     // The write is not raced against teardown. Abort stops the export above.
     // Once this promise has started, the save keeps the writer lock until it settles.
@@ -81,7 +94,7 @@ async function persistPostEsploraSync(params: OnchainSaveParams): Promise<void> 
     exportChangesetForPersistenceBypass(),
     teardownSignal,
   )
-  if (teardownSignal?.aborted || persistWasSuperseded(params)) return
+  if (persistShouldSkip(params)) return
 
   const syncedAtIso = new Date().toISOString()
 

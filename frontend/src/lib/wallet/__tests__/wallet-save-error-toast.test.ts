@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
 import { ArkadeSaveBlockingLockError } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator'
-import { reportOnchainSaveBlockingLock, reportWalletSaveBlockingLock } from '@/lib/wallet/wallet-save-error-toast'
+import {
+  reportOnchainSaveBlockingLock,
+  reportWalletSaveBlockingLock,
+  reportWalletSwitchError,
+} from '@/lib/wallet/wallet-save-error-toast'
 
 vi.mock('sonner', () => ({
   toast: {
@@ -27,5 +31,19 @@ describe('wallet-save-error-toast', () => {
     expect(toast.error).toHaveBeenCalledWith(
       "Latest wallet data couldn't be saved. Use Retry on the dashboard before locking.",
     )
+  })
+
+  it('wallet switch save-error shows toast asking to retry before switching', () => {
+    reportWalletSwitchError(new OnchainSaveBlockingLockError())
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "Latest wallet data couldn't be saved. Use Retry on the dashboard before switching wallets.",
+    )
+  })
+
+  it('wallet switch failure shows the sanitized error', () => {
+    reportWalletSwitchError(new Error('target load failed'))
+
+    expect(toast.error).toHaveBeenCalledWith('target load failed')
   })
 })

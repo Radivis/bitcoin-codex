@@ -143,7 +143,7 @@ If attach fails, the page port is gone with the failed child. The next `whenRead
 
 `ensureSecretsChannel()` does not create ports. It waits until the crypto worker is ready, then waits for Arkade, Bark, and Lightning only when those workers already exist.
 
-Manual lock closes the Arkade and Bark sessions, which flush and then terminate those workers. It then terminates the crypto worker, ends the secrets session, terminates the Lightning worker, and clears the secrets-channel ready flags (`resetSecretsChannel`). The encryption worker keeps running. The next `get()` of a terminated rail worker attaches a new child and a new secrets port.
+Manual lock sets the lock phase to locking so the session is locked. The reconciler stops Arkade, Bark, and Lightning. After idle, leftover live L2 sessions are dropped. Lock purge then terminates the crypto worker, ends the secrets session, terminates the Lightning worker, and clears the secrets-channel ready flags (`resetSecretsChannel`). The encryption worker keeps running. The next `get()` of a terminated rail worker attaches a new child and a new secrets port.
 
 ### Ciphertext host
 

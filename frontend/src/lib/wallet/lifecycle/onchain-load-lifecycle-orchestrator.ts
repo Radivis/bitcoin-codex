@@ -1,4 +1,5 @@
 import { useWalletStore } from '@/stores/walletStore'
+import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import {
@@ -96,6 +97,17 @@ export function noteOnchainWasmDescriptorScope(scope: OnchainRailDescriptorScope
 /** Record a destination that is in WASM before its load phase finishes. */
 export function noteOnchainWasmDescriptorLoading(scope: OnchainRailDescriptorScope): void {
   wasmDescriptorLoad = { scope, loadPhase: 'loading' }
+}
+
+/** Publish a loading snapshot so the reconciler can adopt this descriptor. */
+export function publishOnchainLoadStarting(scope: OnchainRailDescriptorScope): void {
+  lastLoadParams = { ...scope }
+  setSnapshot({
+    loadPhase: 'loading',
+    networkMode: scope.networkMode,
+    railScope: scope,
+    errorMessage: null,
+  })
 }
 
 /** Remember a destination load that did not finish. Do not persist it. */
@@ -199,8 +211,10 @@ function publishLoadedOnchainSnapshot(params: OnchainLoadParams): void {
 }
 
 /**
- * A live descriptor switch loads WASM outside orchestrateOnchainLoad. Publish its
- * committed descriptor so a load phase left by an earlier aborted load cannot block sync.
+ * A live descriptor switch loads WASM outside orchestrateOnchainLoad. Publish the
+ * destination snapshot before the caller commits that identity, so a load phase
+ * left by an earlier aborted load cannot block sync and the reconciler adopts
+ * the loaded rail instead of starting a second on-chain load.
  */
 export function publishCommittedOnchainDescriptorSwitch(scope: OnchainRailDescriptorScope): void {
   noteOnchainWasmDescriptorScope(scope)
@@ -243,6 +257,18 @@ function isOnchainLoadFailedForScope(params: OnchainLoadParams): boolean {
     return current.networkMode === params.networkMode
   }
   return onchainRailDescriptorScopesEqual(current.railScope, descriptorScopeFromLoad(params))
+}
+
+function onchainLoadAlreadyHoldsScope(params: OnchainLoadParams): boolean {
+  const current = getOnchainLoadLifecycleSnapshot()
+  const requestedScope = descriptorScopeFromLoad(params)
+  if (current.loadPhase !== 'loaded' || current.railScope == null) {
+    return false
+  }
+  if (!onchainRailDescriptorScopesEqual(current.railScope, requestedScope)) {
+    return false
+  }
+  return onchainWasmStillHoldsOperationScope(requestedScope)
 }
 
 function loadKey(params: OnchainLoadParams): string {
@@ -326,6 +352,9 @@ async function runWasmLoad(
     { walletId, networkMode, addressType, accountId },
     { currentAddress: address },
   )
+  // Publish before committing identity so an unlocked reconciler adopts this
+  // loaded snapshot instead of starting a second on-chain load.
+  publishLoadedOnchainSnapshot(params)
   loadedWalletState.commitLoadedDescriptorWallet({
     networkMode,
     addressType,
@@ -388,8 +417,8 @@ export async function awaitOnchainLoadQuiescence(): Promise<void> {
 }
 
 /**
- * Import/create paths hydrate WASM outside orchestrateOnchainLoad. Mark the rail loaded and
- * configure sync/save so dashboard controls (e.g. rail-sync-onchain) appear without a second load.
+ * Test helper that marks the on-chain rail loaded without a WASM load.
+ * Create and import go through orchestrateOnchainLoad instead.
  */
 export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadParams): void {
   const current = getOnchainLoadLifecycleSnapshot()
@@ -404,12 +433,14 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
     return
   }
 
+  const loadedScope = descriptorScopeFromLoad(params)
   setSnapshot({
     loadPhase: 'loaded',
     networkMode: params.networkMode,
-    railScope: descriptorScopeFromLoad(params),
+    railScope: loadedScope,
     errorMessage: null,
   })
+  noteOnchainWasmDescriptorScope(loadedScope)
   if (params.networkMode !== 'lab') {
     configureOnchainSyncForLoadedRail({
       walletId: params.walletId,
@@ -420,8 +451,20 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
   }
 }
 
+const WALLET_DATA_LOAD_REQUIRES_UNLOCKED = 'Wallet data load requires an unlocked wallet'
+
+function assertWalletUnlockedForDataLoad(): void {
+  if (!walletIsUnlockedOrSyncing(useWalletStore.getState().walletStatus)) {
+    throw new Error(WALLET_DATA_LOAD_REQUIRES_UNLOCKED)
+  }
+}
+
 export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise<void> {
+  assertWalletUnlockedForDataLoad()
   if (isOnchainLoadFailedForScope(params) && !params.allowRetryFromError) {
+    return
+  }
+  if (onchainLoadAlreadyHoldsScope(params)) {
     return
   }
 

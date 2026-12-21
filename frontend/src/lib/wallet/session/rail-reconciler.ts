@@ -50,6 +50,7 @@ function createIdleRailSlot(): RailSlot {
     lastAppliedIdentity: null,
     applyInFlight: false,
     applyQueued: false,
+    forceRefresh: false,
   }
 }
 
@@ -58,6 +59,7 @@ type RailSlot = {
   lastAppliedIdentity: UnlockedIdentity | null
   applyInFlight: boolean
   applyQueued: boolean
+  forceRefresh: boolean
 }
 
 const UNDESIRED_RUNNING_RAIL_KEY_PREFIX = 'running:'
@@ -96,14 +98,6 @@ function desiredScopeForRail(
   rail: RailId,
 ): DesiredRailScope | null {
   return desiredScopes.find((desired) => desired.rail === rail) ?? null
-}
-
-function lightningBecameDesiredAndIdle(
-  rail: RailId,
-  desired: DesiredRailScope | null,
-  runningKey: string | null,
-): desired is DesiredRailScope {
-  return rail === 'lightning' && desired != null && runningKey == null
 }
 
 function lightningEmptyLoadMatchesDesired(desired: DesiredRailScope): boolean {
@@ -197,6 +191,33 @@ function snapshotShowsRailRunning(rail: RailId): boolean {
   }
 }
 
+type ActiveRailReconciler = {
+  refresh: (rail: RailId) => Promise<void>
+  idle: () => Promise<void>
+}
+
+let activeRailReconciler: ActiveRailReconciler | null = null
+
+const RAIL_RECONCILER_NOT_STARTED = 'Rail reconciler is not started'
+
+/**
+ * Restart a rail whose desired key did not change.
+ * Lightning connection add/remove is the current caller.
+ */
+export async function refreshRail(rail: RailId): Promise<void> {
+  if (activeRailReconciler == null) {
+    throw new Error(RAIL_RECONCILER_NOT_STARTED)
+  }
+  await activeRailReconciler.refresh(rail)
+}
+
+export async function awaitRailReconcilerIdle(): Promise<void> {
+  if (activeRailReconciler == null) {
+    throw new Error(RAIL_RECONCILER_NOT_STARTED)
+  }
+  await activeRailReconciler.idle()
+}
+
 export function startRailReconciler(
   drivers: Record<RailId, RailDriver>,
 ): () => void {
@@ -207,6 +228,38 @@ export function startRailReconciler(
     bark: createIdleRailSlot(),
   }
   let stopped = false
+  const idleWaiters: Array<() => void> = []
+  const railIdleWaiters: Record<RailId, Array<() => void>> = {
+    onchain: [],
+    lightning: [],
+    arkade: [],
+    bark: [],
+  }
+
+  function railIsIdle(rail: RailId): boolean {
+    return !slots[rail].applyInFlight && !slots[rail].applyQueued
+  }
+
+  function railsAreIdle(): boolean {
+    return RAIL_IDS.every((rail) => railIsIdle(rail))
+  }
+
+  function resolveWaiters(waiters: Array<() => void>): void {
+    const pendingWaiters = waiters.splice(0, waiters.length)
+    for (const waiter of pendingWaiters) {
+      waiter()
+    }
+  }
+
+  function notifyIdleWaiters(): void {
+    for (const rail of RAIL_IDS) {
+      if (railIsIdle(rail)) {
+        resolveWaiters(railIdleWaiters[rail])
+      }
+    }
+    if (!railsAreIdle()) return
+    resolveWaiters(idleWaiters)
+  }
 
   function adoptRunningKeyFromSnapshot(
     rail: RailId,
@@ -229,28 +282,27 @@ export function startRailReconciler(
     const context = readWalletSessionContext()
     const nextIdentity = unlockedIdentityFromContext(context)
     const slot = slots[rail]
+    const forceRefresh = slot.forceRefresh
+    slot.forceRefresh = false
 
     if (nextIdentity == null) {
-      slot.runningKey = null
+      adoptRunningKeyFromSnapshot(rail, null)
+      await stopRunningRailIfNeeded(rail)
       slot.lastAppliedIdentity = null
       return
     }
 
     const desiredScopes = desiredRailScopes(context)
     const desired = desiredScopeForRail(desiredScopes, rail)
-    const identityUnchanged = unlockedIdentitiesEqual(
-      slot.lastAppliedIdentity,
-      nextIdentity,
-    )
-    const identityJustUnlocked = slot.lastAppliedIdentity == null
+    slot.lastAppliedIdentity = nextIdentity
 
-    if (!identityJustUnlocked && !identityUnchanged) {
-      await applyUnlockedIdentityChange(rail, desired, nextIdentity)
+    if (forceRefresh && desired != null) {
+      await stopRunningRailIfNeeded(rail)
+      await startDesiredRail(rail, desired)
       return
     }
 
     adoptRunningKeyFromSnapshot(rail, desired)
-    slot.lastAppliedIdentity = nextIdentity
 
     if (desired != null) {
       await startDesiredRailIfNeeded(rail, desired)
@@ -258,20 +310,6 @@ export function startRailReconciler(
     }
 
     await stopRunningRailIfNeeded(rail)
-  }
-
-  async function applyUnlockedIdentityChange(
-    rail: RailId,
-    desired: DesiredRailScope | null,
-    nextIdentity: UnlockedIdentity,
-  ): Promise<void> {
-    const slot = slots[rail]
-    adoptRunningKeyFromSnapshot(rail, desired)
-    slot.lastAppliedIdentity = nextIdentity
-    if (!lightningBecameDesiredAndIdle(rail, desired, slot.runningKey)) {
-      return
-    }
-    await startDesiredRail(rail, desired)
   }
 
   async function startDesiredRailIfNeeded(
@@ -282,8 +320,7 @@ export function startRailReconciler(
     const desiredKey = desiredRailScopeKey(desired)
     if (slot.runningKey === desiredKey) return
     if (slot.runningKey != null && slot.runningKey !== desiredKey) {
-      // Network, wallet, and descriptor changes stay with the existing handlers.
-      return
+      await stopRunningRailIfNeeded(rail)
     }
     await startDesiredRail(rail, desired)
   }
@@ -315,7 +352,7 @@ export function startRailReconciler(
     try {
       await drivers[rail].stop()
     } catch {
-      return
+      // Stop errors stay with leftover drop. Clear the key so a later start is not skipped.
     }
     slot.runningKey = null
   }
@@ -340,6 +377,7 @@ export function startRailReconciler(
         if (slot.applyQueued && !stopped) {
           scheduleRail(rail)
         }
+        notifyIdleWaiters()
       }
     })()
   }
@@ -351,6 +389,26 @@ export function startRailReconciler(
     }
   }
 
+  function waitUntilIdle(): Promise<void> {
+    if (stopped || railsAreIdle()) return Promise.resolve()
+    return new Promise((resolve) => {
+      idleWaiters.push(resolve)
+    })
+  }
+
+  function waitUntilRailIdle(rail: RailId): Promise<void> {
+    if (stopped || railIsIdle(rail)) return Promise.resolve()
+    return new Promise((resolve) => {
+      railIdleWaiters[rail].push(resolve)
+    })
+  }
+
+  async function refreshRunningRail(rail: RailId): Promise<void> {
+    slots[rail].forceRefresh = true
+    scheduleRail(rail)
+    await waitUntilRailIdle(rail)
+  }
+
   reconcileAllRails()
   const unsubscribeWallet = useWalletStore.subscribe(reconcileAllRails)
   const unsubscribeFeatures = useFeatureStore.subscribe(reconcileAllRails)
@@ -358,8 +416,20 @@ export function startRailReconciler(
     reconcileAllRails()
   })
 
+  activeRailReconciler = {
+    refresh: refreshRunningRail,
+    idle: waitUntilIdle,
+  }
+
   return () => {
     stopped = true
+    for (const rail of RAIL_IDS) {
+      resolveWaiters(railIdleWaiters[rail])
+    }
+    notifyIdleWaiters()
+    if (activeRailReconciler?.idle === waitUntilIdle) {
+      activeRailReconciler = null
+    }
     unsubscribeWallet()
     unsubscribeFeatures()
     unsubscribeLock()

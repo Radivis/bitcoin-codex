@@ -61,6 +61,7 @@ const mockSetLastSyncTime = vi.fn()
 const mockCommitLoadedDescriptorWallet = vi.fn()
 const mockSetImportInitialSyncErrorMessage = vi.fn()
 const walletStoreState = {
+  activeWalletId: null as number | null,
   networkMode: 'signet',
   walletStatus: 'unlocked',
   addressType: 'taproot',
@@ -141,6 +142,19 @@ const { mockOrchestrateOnchainSetupAfterPersist, mockRetryImportInitialSync } = 
 
 vi.mock('@/lib/wallet/lifecycle/onchain-setup-lifecycle', () => ({
   orchestrateOnchainSetupAfterPersist: mockOrchestrateOnchainSetupAfterPersist,
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
+  orchestrateOnchainLoad: vi.fn().mockResolvedValue(undefined),
+  publishOnchainLoadStarting: vi.fn(),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
+  syncLockLifecycleFromWalletStore: vi.fn(),
+}))
+
+vi.mock('@/lib/wallet/session/sync-active-dashboard-scopes', () => ({
+  commitActiveDashboardScope: vi.fn(),
 }))
 
 vi.mock('@/lib/wallet/wallet-utils', () => ({

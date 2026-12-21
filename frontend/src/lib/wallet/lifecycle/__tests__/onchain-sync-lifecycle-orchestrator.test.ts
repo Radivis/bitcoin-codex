@@ -11,9 +11,21 @@ const terminateWorker = vi.fn()
 const resetSecretsChannel = vi.fn()
 
 const loadSnapshot = {
-  loadPhase: 'loaded' as const,
+  loadPhase: 'loaded' as 'loaded' | 'not-configured' | 'loading',
   networkMode: 'testnet' as NetworkMode,
+  railScope: {
+    walletId: 1,
+    networkMode: 'testnet' as NetworkMode,
+    addressType: AddressType.Taproot,
+    accountId: 0,
+  } as {
+    walletId: number
+    networkMode: NetworkMode
+    addressType: typeof AddressType.Taproot
+    accountId: number
+  } | null,
 }
+const wasmHoldsSyncScope = { current: true }
 let loadHydration: {
   fullScanDone: boolean
   usedEmptyChainFallback: boolean
@@ -32,6 +44,7 @@ vi.mock('@/lib/wallet/wallet-utils', () => ({
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   getOnchainLoadLifecycleSnapshot: () => loadSnapshot,
   getOnchainLoadHydrationForPostUnlock: () => loadHydration,
+  onchainWasmStillHoldsOperationScope: () => wasmHoldsSyncScope.current,
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator', () => ({
@@ -109,6 +122,13 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
     vi.clearAllMocks()
     loadSnapshot.loadPhase = 'loaded'
     loadSnapshot.networkMode = 'testnet'
+    loadSnapshot.railScope = {
+      walletId: 1,
+      networkMode: 'testnet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    wasmHoldsSyncScope.current = true
     loadHydration = {
       fullScanDone: true,
       usedEmptyChainFallback: false,
@@ -220,6 +240,29 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
     await expect(orchestrateOnchainSyncThenSave(syncParams)).rejects.toThrow(
       'On-chain sync requires loaded WASM wallet',
     )
+  })
+
+  it('sync rejected when the loaded snapshot names another wallet', async () => {
+    loadSnapshot.railScope = {
+      walletId: 2,
+      networkMode: 'testnet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+
+    await expect(orchestrateOnchainSyncThenSave(syncParams)).rejects.toThrow(
+      'On-chain sync requires the loaded WASM wallet',
+    )
+    expect(syncActiveWalletAndUpdateState).not.toHaveBeenCalled()
+  })
+
+  it('sync rejected when WASM holds another wallet', async () => {
+    wasmHoldsSyncScope.current = false
+
+    await expect(orchestrateOnchainSyncThenSave(syncParams)).rejects.toThrow(
+      'On-chain sync requires the loaded WASM wallet',
+    )
+    expect(syncActiveWalletAndUpdateState).not.toHaveBeenCalled()
   })
 
   it('sync success syncing to not-syncing before save starts', async () => {
@@ -372,6 +415,13 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
 
       detachInFlightOnchainSyncForWalletReplacement()
       walletStoreState.networkMode = 'signet'
+      loadSnapshot.networkMode = 'signet'
+      loadSnapshot.railScope = {
+        walletId: 1,
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      }
       const replacementSync = startBackgroundSync({
         networkMode: 'signet',
         syncKind: 'descriptorSwitch',

@@ -8,9 +8,6 @@ import {
 import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { switchDescriptorWalletNow } from '@/lib/wallet/settings-switch-wallet'
 import { terminateLabWorker } from '@/workers/lab-factory'
-import { refreshArkadeSessionAfterNetworkSwitch } from '@/lib/arkade/arkade-session-service'
-import { reportArkadeSessionOpenError } from '@/lib/arkade/arkade-session-open-error-toast'
-import { refreshBarkSessionAfterNetworkSwitch } from '@/lib/bark/bark-session-service'
 import { switchToLabNetworkNow } from '@/lib/lab/switch-to-lab-network'
 import type { NetworkSwitchPhaseReporter } from '@/lib/settings/network-switch-status-messages'
 import {
@@ -223,16 +220,6 @@ async function runNetworkSwitch(
   }
 
   if (networkSwitchWasAborted(signal)) return
-
-  const committedWalletId = useWalletStore.getState().activeWalletId
-  void refreshArkadeSessionAfterNetworkSwitch({
-    walletId: committedWalletId,
-    networkMode: targetNetwork,
-  }).catch(reportArkadeSessionOpenError)
-  void refreshBarkSessionAfterNetworkSwitch({
-    walletId: committedWalletId,
-    networkMode: targetNetwork,
-  })
 }
 
 /**

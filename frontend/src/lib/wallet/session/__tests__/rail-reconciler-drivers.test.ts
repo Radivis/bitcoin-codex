@@ -4,11 +4,18 @@ import { productionRailDrivers } from '@/lib/wallet/session/rail-reconciler-driv
 
 const orchestrateOnchainLoad = vi.fn()
 const orchestrateOnchainPostUnlockSync = vi.fn()
+const getOnchainLoadLifecycleSnapshot = vi.fn()
+const onchainWasmStillHoldsOperationScope = vi.fn()
 const orchestrateLightningLoad = vi.fn()
 const orchestrateArkadeLoad = vi.fn()
 const orchestrateBarkLoad = vi.fn()
 const closeArkadeSession = vi.fn()
+const closeArkadeSessionForWalletSwitch = vi.fn()
 const closeBarkSession = vi.fn()
+const closeBarkSessionForWalletChange = vi.fn()
+const abortBarkSessionForNetworkSwitch = vi.fn()
+const getArkadeLoadLifecycleSnapshot = vi.fn()
+const getBarkLoadLifecycleSnapshot = vi.fn()
 const removeLightningStateForWallet = vi.fn()
 const purgeLightningConnectionsFromMemory = vi.fn()
 const lockPhaseRef = { current: 'unlocked' as 'unlocked' | 'locked' }
@@ -20,8 +27,10 @@ const awaitLightningSyncQuiescence = vi.fn()
 const awaitLightningSaveQuiescence = vi.fn()
 const awaitLightningPaymentQuiescence = vi.fn()
 const getLightningLoadLifecycleSnapshot = vi.fn()
+const getLastLightningLoadParams = vi.fn()
 const forgetLightningWallet = vi.fn()
 const getLightningWorkerIfExists = vi.fn()
+const terminateLightningWorker = vi.fn()
 const tearDownArkadeWorkerAndClientState = vi.fn()
 const activeWalletIdRef = { current: 7 as number | null }
 const syncLightningLoadLifecycleWithLockPhase = vi.fn()
@@ -38,6 +47,10 @@ vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   orchestrateOnchainLoad: (...args: unknown[]) => orchestrateOnchainLoad(...args),
+  getOnchainLoadLifecycleSnapshot: (...args: unknown[]) =>
+    getOnchainLoadLifecycleSnapshot(...args),
+  onchainWasmStillHoldsOperationScope: (...args: unknown[]) =>
+    onchainWasmStillHoldsOperationScope(...args),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
@@ -55,6 +68,8 @@ vi.mock('@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator', () => ({
     awaitLightningLoadQuiescence(...args),
   getLightningLoadLifecycleSnapshot: (...args: unknown[]) =>
     getLightningLoadLifecycleSnapshot(...args),
+  getLastLightningLoadParams: (...args: unknown[]) =>
+    getLastLightningLoadParams(...args),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator', () => ({
@@ -77,14 +92,20 @@ vi.mock('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator', () => ({
   orchestrateArkadeLoad: (...args: unknown[]) => orchestrateArkadeLoad(...args),
+  getArkadeLoadLifecycleSnapshot: (...args: unknown[]) =>
+    getArkadeLoadLifecycleSnapshot(...args),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator', () => ({
   orchestrateBarkLoad: (...args: unknown[]) => orchestrateBarkLoad(...args),
+  getBarkLoadLifecycleSnapshot: (...args: unknown[]) =>
+    getBarkLoadLifecycleSnapshot(...args),
 }))
 
 vi.mock('@/lib/arkade/arkade-session-service', () => ({
   closeArkadeSession: (...args: unknown[]) => closeArkadeSession(...args),
+  closeArkadeSessionForWalletSwitch: (...args: unknown[]) =>
+    closeArkadeSessionForWalletSwitch(...args),
 }))
 
 vi.mock('@/lib/arkade/arkade-session-teardown', () => ({
@@ -102,6 +123,8 @@ vi.mock('@/lib/lightning/lightning-rpc-inflight', () => ({
 vi.mock('@/workers/lightning/factory', () => ({
   getLightningWorkerIfExists: (...args: unknown[]) =>
     getLightningWorkerIfExists(...args),
+  terminateLightningWorker: (...args: unknown[]) =>
+    terminateLightningWorker(...args),
 }))
 
 vi.mock('@/stores/walletStore', async (importOriginal) => {
@@ -118,6 +141,10 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
 
 vi.mock('@/lib/bark/bark-session-service', () => ({
   closeBarkSession: (...args: unknown[]) => closeBarkSession(...args),
+  closeBarkSessionForWalletChange: (...args: unknown[]) =>
+    closeBarkSessionForWalletChange(...args),
+  abortBarkSessionForNetworkSwitch: (...args: unknown[]) =>
+    abortBarkSessionForNetworkSwitch(...args),
 }))
 
 vi.mock('@/stores/lightningStore', () => ({
@@ -152,11 +179,34 @@ describe('productionRailDrivers', () => {
     vi.clearAllMocks()
     orchestrateOnchainLoad.mockResolvedValue(undefined)
     orchestrateOnchainPostUnlockSync.mockResolvedValue(undefined)
+    getOnchainLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'not-configured',
+      networkMode: null,
+      railScope: null,
+      errorMessage: null,
+    })
+    onchainWasmStillHoldsOperationScope.mockReturnValue(false)
     orchestrateLightningLoad.mockResolvedValue(undefined)
     orchestrateArkadeLoad.mockResolvedValue(undefined)
     orchestrateBarkLoad.mockResolvedValue(undefined)
     closeArkadeSession.mockResolvedValue(undefined)
+    closeArkadeSessionForWalletSwitch.mockResolvedValue(undefined)
     closeBarkSession.mockResolvedValue(undefined)
+    closeBarkSessionForWalletChange.mockResolvedValue(undefined)
+    abortBarkSessionForNetworkSwitch.mockReset()
+    getArkadeLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 7, networkMode: 'signet', arkadeAccountId: 'acct-1' },
+      errorMessage: null,
+    })
+    getBarkLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 7, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: null,
+    })
     awaitLightningLoadQuiescence.mockResolvedValue(undefined)
     awaitLightningSyncQuiescence.mockResolvedValue(undefined)
     awaitLightningSaveQuiescence.mockResolvedValue(undefined)
@@ -167,8 +217,13 @@ describe('productionRailDrivers', () => {
       railScope: { walletId: 7, networkMode: 'signet' },
       errorMessage: null,
     })
+    getLastLightningLoadParams.mockReturnValue({
+      walletId: 7,
+      networkMode: 'signet',
+    })
     forgetLightningWallet.mockResolvedValue(undefined)
     getLightningWorkerIfExists.mockReturnValue({ forgetLightningWallet })
+    terminateLightningWorker.mockReset()
     activeWalletIdRef.current = 7
     lockPhaseRef.current = 'unlocked'
   })
@@ -224,6 +279,30 @@ describe('productionRailDrivers', () => {
 
     await productionRailDrivers.onchain.stop()
     expect(orchestrateOnchainLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it('on-chain driver skips load when WASM and snapshot already hold the desired descriptor', async () => {
+    const desiredScope = {
+      walletId: 7,
+      networkMode: 'signet' as const,
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    getOnchainLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: desiredScope,
+      errorMessage: null,
+    })
+    onchainWasmStillHoldsOperationScope.mockReturnValue(true)
+
+    await productionRailDrivers.onchain.start({
+      rail: 'onchain',
+      scope: desiredScope,
+    })
+
+    expect(orchestrateOnchainLoad).not.toHaveBeenCalled()
+    expect(orchestrateOnchainPostUnlockSync).not.toHaveBeenCalled()
   })
 
   it('lightning driver starts load and stop waits for memory purge', async () => {
@@ -316,6 +395,31 @@ describe('productionRailDrivers', () => {
     expect(stopFinished).toBe(true)
   })
 
+  it('bark stop tears down when closeBarkSession rejects', async () => {
+    closeBarkSession.mockRejectedValueOnce(new Error('bark close failed'))
+
+    await productionRailDrivers.bark.stop()
+
+    expect(abortBarkSessionForNetworkSwitch).toHaveBeenCalledTimes(1)
+  })
+
+  it('lightning stop resets lifecycles when forgetLightningWallet rejects', async () => {
+    forgetLightningWallet.mockRejectedValueOnce(new Error('forget failed'))
+
+    await expect(productionRailDrivers.lightning.stop()).resolves.toBeUndefined()
+
+    expect(forceResetLightningLoadLifecycleForTeardown).toHaveBeenCalledTimes(1)
+    expect(removeLightningConnectionsHydrationQueries).toHaveBeenCalledTimes(1)
+  })
+
+  it('lightning stop terminates the worker when forgetLightningWallet rejects', async () => {
+    forgetLightningWallet.mockRejectedValueOnce(new Error('forget failed'))
+
+    await productionRailDrivers.lightning.stop()
+
+    expect(terminateLightningWorker).toHaveBeenCalledTimes(1)
+  })
+
   it('lightning stop waits for load, sync, save, and payment quiescence before purge', async () => {
     let releaseLoad: (() => void) | undefined
     awaitLightningLoadQuiescence.mockImplementation(
@@ -344,7 +448,7 @@ describe('productionRailDrivers', () => {
     expect(forgetLightningWallet).toHaveBeenCalledWith(7)
   })
 
-  it('lightning stop purges the active wallet when lastLightningWalletId is stale', async () => {
+  it('lightning stop forgets the snapshot wallet when lastLightningWalletId is stale', async () => {
     await productionRailDrivers.lightning.start({
       rail: 'lightning',
       scope: { walletId: 7, networkMode: 'signet' },
@@ -370,6 +474,20 @@ describe('productionRailDrivers', () => {
     expect(tearDownArkadeWorkerAndClientState).toHaveBeenCalledTimes(1)
   })
 
+  it('arkade driver stop drops an unfinished open immediately', async () => {
+    getArkadeLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loading',
+      networkMode: 'signet',
+      railScope: null,
+      errorMessage: null,
+    })
+
+    await productionRailDrivers.arkade.stop()
+
+    expect(closeArkadeSessionForWalletSwitch).toHaveBeenCalledTimes(1)
+    expect(closeArkadeSession).not.toHaveBeenCalled()
+  })
+
   it('lightning stop force-resets lifecycles after wrap-up', async () => {
     await productionRailDrivers.lightning.stop()
     expect(forceResetLightningLoadLifecycleForTeardown).toHaveBeenCalledTimes(1)
@@ -390,12 +508,32 @@ describe('productionRailDrivers', () => {
       railScope: null,
       errorMessage: null,
     })
+    getLastLightningLoadParams.mockReturnValue(null)
     activeWalletIdRef.current = 8
 
     await productionRailDrivers.lightning.stop()
 
     expect(forgetLightningWallet).toHaveBeenCalledWith(8)
     expect(purgeLightningConnectionsFromMemory).toHaveBeenCalledTimes(1)
+  })
+
+  it('lightning stop forgets last load wallet when snapshot has no railScope', async () => {
+    getLightningLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'not-configured',
+      networkMode: null,
+      railScope: null,
+      errorMessage: null,
+    })
+    getLastLightningLoadParams.mockReturnValue({
+      walletId: 7,
+      networkMode: 'signet',
+    })
+    activeWalletIdRef.current = 8
+
+    await productionRailDrivers.lightning.stop()
+
+    expect(forgetLightningWallet).toHaveBeenCalledWith(7)
+    expect(forgetLightningWallet).not.toHaveBeenCalledWith(8)
   })
 
   it('driver start refuses when the wallet is locked', async () => {

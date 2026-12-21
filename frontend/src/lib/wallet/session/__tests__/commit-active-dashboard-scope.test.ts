@@ -3,10 +3,11 @@ import { AddressType, useWalletStore } from '@/stores/walletStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import type { LockLifecycleSnapshot } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
-import { syncActiveDashboardScopesFromSession } from '@/lib/wallet/session/sync-active-dashboard-scopes'
+import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
+import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 const lockSnapshot: LockLifecycleSnapshot = {
-  phase: 'locked',
+  phase: 'unlocked',
   operation: 'none',
 }
 
@@ -22,7 +23,14 @@ vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
   getLockLifecycleSnapshot: () => lockSnapshot,
 }))
 
-describe('syncActiveDashboardScopesFromSession', () => {
+const PREVIOUS_ONCHAIN_SCOPE = {
+  walletId: 1,
+  networkMode: 'signet' as const,
+  addressType: AddressType.Taproot,
+  accountId: 0,
+}
+
+describe('commitActiveDashboardScope', () => {
   beforeEach(() => {
     lockSnapshot.phase = 'unlocked'
     useWalletStore.setState({
@@ -47,8 +55,8 @@ describe('syncActiveDashboardScopesFromSession', () => {
     useDashboardStore.getState().clearActiveDashboardScopes()
   })
 
-  it('temporary writer sets active scopes from the unlocked session', () => {
-    syncActiveDashboardScopesFromSession()
+  it('commitActiveDashboardScope writes desired scopes while unlocked', () => {
+    commitActiveDashboardScope()
 
     expect(useDashboardStore.getState().activeDashboardScopes).toEqual({
       onchain: {
@@ -63,15 +71,53 @@ describe('syncActiveDashboardScopesFromSession', () => {
     })
   })
 
-  it('temporary writer clears active scopes when the session is locked', () => {
+  it('commitActiveDashboardScope clears scopes when locked', () => {
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 1,
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: { walletId: 1, networkMode: 'signet' },
+      arkade: { walletId: 1, networkMode: 'signet', arkadeAccountId: 'conn-1' },
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
     lockSnapshot.phase = 'locked'
-    syncActiveDashboardScopesFromSession()
+    commitActiveDashboardScope()
 
     expect(useDashboardStore.getState().activeDashboardScopes).toEqual({
       onchain: null,
       lightning: null,
       arkade: null,
       bark: null,
+    })
+  })
+
+  it('commitActiveDashboardScope leaves previous keyed on-chain values in the map', () => {
+    useWalletStore.getState().writeOnchainDashboard(PREVIOUS_ONCHAIN_SCOPE, {
+      currentAddress: 'tb1qprevious',
+    })
+    useWalletStore.setState({
+      activeWalletId: 2,
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+    })
+
+    commitActiveDashboardScope()
+
+    const previousKey = onchainRailDescriptorScopeKey(PREVIOUS_ONCHAIN_SCOPE)
+    expect(useWalletStore.getState().onchainDashboardByScope[previousKey]?.currentAddress).toBe(
+      'tb1qprevious',
+    )
+    expect(useDashboardStore.getState().activeDashboardScopes.onchain).toEqual({
+      walletId: 2,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
     })
   })
 })

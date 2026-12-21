@@ -29,6 +29,7 @@ const writeOnchainDashboard = vi.fn()
 const commitLoadedDescriptorWallet = vi.fn()
 const walletState = {
   activeWalletId: 1 as number | null,
+  walletStatus: 'unlocked' as 'none' | 'locked' | 'unlocked',
   networkMode: 'testnet' as const,
   addressType: AddressType.Taproot,
   accountId: 0,
@@ -77,6 +78,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
     useWalletStore: {
       getState: () => ({
         activeWalletId: walletState.activeWalletId,
+        walletStatus: walletState.walletStatus,
         networkMode: walletState.networkMode,
         addressType: walletState.addressType,
         accountId: walletState.accountId,
@@ -115,6 +117,7 @@ import {
   onchainWasmStillHoldsOperationScope,
   orchestrateOnchainLoad,
   orchestrateOnchainRetryLoad,
+  publishOnchainLoadStarting,
   outgoingChangesetPersistScope,
   resetOnchainLoadLifecycleStateForTests,
   subscribeOnchainLoadLifecycle,
@@ -154,6 +157,7 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     refreshWalletStoreFromLoadedBdk.mockResolvedValue(undefined)
     startAutoLockTimer.mockReturnValue(undefined)
     walletState.activeWalletId = 1
+    walletState.walletStatus = 'unlocked'
     walletState.networkMode = 'testnet'
     walletState.addressType = AddressType.Taproot
     walletState.accountId = 0
@@ -173,6 +177,16 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     })
   })
 
+  it('orchestrateOnchainLoad refuses to load while the wallet is locked', async () => {
+    walletState.walletStatus = 'locked'
+
+    await expect(orchestrateOnchainLoad(loadParams)).rejects.toThrow(
+      'Wallet data load requires an unlocked wallet',
+    )
+    expect(resolveDescriptorWallet).not.toHaveBeenCalled()
+    expect(loadWallet).not.toHaveBeenCalled()
+  })
+
   it('orchestrateOnchainLoad transitions loading to loaded', async () => {
     const phases: string[] = []
     subscribeOnchainLoadLifecycle((next) => phases.push(next.loadPhase))
@@ -181,6 +195,27 @@ describe('onchain-load-lifecycle-orchestrator', () => {
 
     expect(phases).toContain('loading')
     expect(getOnchainLoadLifecycleSnapshot()).toEqual({
+      loadPhase: 'loaded',
+      networkMode: 'testnet',
+      railScope: {
+        walletId: loadParams.walletId,
+        networkMode: 'testnet',
+        addressType: loadParams.addressType,
+        accountId: loadParams.accountId,
+      },
+      errorMessage: null,
+    })
+  })
+
+  it('orchestrateOnchainLoad publishes the loaded snapshot before committing the descriptor', async () => {
+    let snapshotWhenDescriptorCommitted = getOnchainLoadLifecycleSnapshot()
+    commitLoadedDescriptorWallet.mockImplementation(() => {
+      snapshotWhenDescriptorCommitted = getOnchainLoadLifecycleSnapshot()
+    })
+
+    await orchestrateOnchainLoad(loadParams)
+
+    expect(snapshotWhenDescriptorCommitted).toEqual({
       loadPhase: 'loaded',
       networkMode: 'testnet',
       railScope: {
@@ -645,6 +680,39 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     await Promise.all([first, second])
 
     expect(withPersistedChainMismatchRetry).toHaveBeenCalledTimes(1)
+    expect(getOnchainLoadLifecycleSnapshot().loadPhase).toBe('loaded')
+  })
+
+  it('publishOnchainLoadStarting marks the descriptor loading for reconciler adopt', () => {
+    publishOnchainLoadStarting({
+      walletId: loadParams.walletId,
+      networkMode: loadParams.networkMode,
+      addressType: loadParams.addressType,
+      accountId: loadParams.accountId,
+    })
+
+    expect(getOnchainLoadLifecycleSnapshot()).toEqual({
+      loadPhase: 'loading',
+      networkMode: 'testnet',
+      railScope: {
+        walletId: loadParams.walletId,
+        networkMode: 'testnet',
+        addressType: loadParams.addressType,
+        accountId: loadParams.accountId,
+      },
+      errorMessage: null,
+    })
+  })
+
+  it('orchestrateOnchainLoad skips WASM reload when the descriptor is already loaded', async () => {
+    await orchestrateOnchainLoad(loadParams)
+    withPersistedChainMismatchRetry.mockClear()
+    loadWallet.mockClear()
+
+    await orchestrateOnchainLoad(loadParams)
+
+    expect(withPersistedChainMismatchRetry).not.toHaveBeenCalled()
+    expect(loadWallet).not.toHaveBeenCalled()
     expect(getOnchainLoadLifecycleSnapshot().loadPhase).toBe('loaded')
   })
 

@@ -35,15 +35,6 @@ vi.mock('@/workers/lab-factory', () => ({
   terminateLabWorker: vi.fn(),
 }))
 
-vi.mock('@/lib/arkade/arkade-session-service', () => ({
-  refreshArkadeSessionAfterNetworkSwitch: vi.fn().mockResolvedValue(undefined),
-  reportArkadeSessionOpenError: vi.fn(),
-}))
-
-vi.mock('@/lib/bark/bark-session-service', () => ({
-  refreshBarkSessionAfterNetworkSwitch: vi.fn(),
-}))
-
 vi.mock('@/stores/dashboardStore', () => ({
   useDashboardStore: {
     getState: () => ({
@@ -76,7 +67,7 @@ describe('executeNetworkSwitch lab failure', () => {
     expect(wrapUpRailsBeforeNetworkSwitch).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves rail wrap-up to the descriptor switch', async () => {
+  it('executeNetworkSwitch does not refresh Arkade or Bark after commit', async () => {
     await executeNetworkSwitch({ targetNetwork: 'signet' })
 
     expect(switchDescriptorWalletNow).toHaveBeenCalledWith(

@@ -18,7 +18,7 @@ import {
   type LightningConnectionCommand,
 } from '@/lib/lightning/lightning-wallet-secrets'
 import { orchestrateLightningSaveConnections } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
-import { reloadLightningRailAfterConnectionsChanged } from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
+import { refreshRail } from '@/lib/wallet/session/rail-reconciler'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
 import type { NetworkMode } from '@/stores/walletStore'
@@ -326,7 +326,7 @@ export const useLightningStore = create<LightningState>()(
             return updatedActiveIds
           },
         })
-        await reloadLightningRailAfterConnectionsChanged(walletId)
+        await refreshRail('lightning')
         return { id, label: labelToStore }
       },
 
@@ -353,7 +353,7 @@ export const useLightningStore = create<LightningState>()(
               remainingForWallet,
             }),
         })
-        await reloadLightningRailAfterConnectionsChanged(walletId)
+        await refreshRail('lightning')
       },
 
       renameConnection: async ({ connectionId, newLabel }) => {

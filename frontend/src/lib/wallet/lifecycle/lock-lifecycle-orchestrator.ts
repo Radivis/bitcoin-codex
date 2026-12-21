@@ -8,11 +8,6 @@ import {
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { awaitArkadeLoadQuiescence } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import { awaitBarkLoadQuiescence } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
-import { startBarkLoadAfterUnlock } from '@/lib/bark/bark-session-service'
-import {
-  startArkadeLoadAfterUnlock,
-  startLightningLoadAfterUnlock,
-} from '@/lib/wallet/lifecycle/rail-load-starters'
 import {
   awaitArkadeSaveQuiescence,
   isArkadeSaveBlockingLock,
@@ -137,10 +132,17 @@ function revertAfterUnlockFailure(): void {
     setSnapshot({ phase: 'no-lock', operation: 'none' })
     return
   }
+  useWalletStore.getState().setWalletStatus('locked')
   setSnapshot({ phase: 'locked', operation: 'none' })
 }
 
+function unlockWalletSessionBeforeDataLoad(): void {
+  useWalletStore.getState().setWalletStatus('unlocked')
+  setPhase('unlocked')
+}
+
 async function runUnlockLoad(params: UnlockLoadParams): Promise<void> {
+  unlockWalletSessionBeforeDataLoad()
   await runPendingWalletDataMigrationsForUnlock()
   await waitForCryptoWorkerHealthy()
   await orchestrateOnchainLoad({
@@ -151,10 +153,6 @@ async function runUnlockLoad(params: UnlockLoadParams): Promise<void> {
     clearLastSyncTime: params.networkMode !== 'lab',
     allowRetryFromError: true,
   })
-  const railLoadTarget = { walletId: params.walletId, networkMode: params.networkMode }
-  startArkadeLoadAfterUnlock(railLoadTarget)
-  startBarkLoadAfterUnlock(railLoadTarget)
-  startLightningLoadAfterUnlock(railLoadTarget)
   if (params.networkMode !== 'lab') {
     void orchestrateOnchainPostUnlockSync({
       walletId: params.walletId,
@@ -327,6 +325,12 @@ export async function orchestrateLock(): Promise<void> {
 
     setPhase('locking')
     setOperation('locking')
+    const { awaitRailReconcilerIdle } = await import('@/lib/wallet/session/rail-reconciler')
+    await awaitRailReconcilerIdle()
+    const { dropLeftoverLayer2Sessions } = await import(
+      '@/lib/wallet/session/drop-leftover-layer2-sessions'
+    )
+    dropLeftoverLayer2Sessions()
     let lockPurgeError: unknown
     try {
       await useCryptoStore.getState().lockAndPurgeSensitiveRuntimeState()
@@ -359,10 +363,6 @@ async function runManualUnlockWork(params: ManualUnlockParams): Promise<void> {
     } catch (error) {
       await endWalletSecretsSession()
       throw error
-    }
-    if (!isWalletStoreUnlocked()) {
-      await endWalletSecretsSession()
-      throw new Error('Wallet unlock did not complete')
     }
     setSnapshot({ phase: 'unlocked', operation: 'none' })
   } catch (error) {

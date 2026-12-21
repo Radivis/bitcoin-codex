@@ -188,12 +188,14 @@ export async function switchDescriptorWalletNow(params: {
       useWalletStore.getState().writeOnchainDashboard(targetScope, {
         currentAddress: address,
       })
+      // Publish before committing identity so the reconciler adopts this loaded
+      // snapshot instead of starting a second on-chain load.
+      publishCommittedOnchainDescriptorSwitch(targetScope)
       commitLoadedDescriptorWallet({
         networkMode: targetNetworkMode,
         addressType: targetAddressType,
         accountId: targetAccountId,
       })
-      publishCommittedOnchainDescriptorSwitch(targetScope)
 
       if (targetNetworkMode !== 'lab') {
         await refreshWalletStoreFromLoadedBdk(targetScope)

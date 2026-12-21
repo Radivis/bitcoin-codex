@@ -1,6 +1,13 @@
 import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
 import { removeLightningConnectionsHydrationQueries } from '@/lib/lightning/lightning-connections-hydration'
 import {
+  syncLockLifecycleFromWalletStore,
+  syncLockLifecycleWithActiveWallet,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import { dropLeftoverLayer2Sessions } from '@/lib/wallet/session/drop-leftover-layer2-sessions'
+import { awaitRailReconcilerIdle } from '@/lib/wallet/session/rail-reconciler'
+import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
+import {
   awaitLightningPaymentQuiescence,
   LightningWorkerTerminatedError,
   rejectOnLightningWorkerTermination,
@@ -53,14 +60,21 @@ export async function finalizeWalletDeletion(params: {
   clearAutoLockTimer()
   removeLightningConnectionsHydrationQueries()
   removeOnchainDashboardQueries()
-  useLightningStore.getState().purgeLightningConnectionsFromMemory()
 
   if (nextActiveWalletId === null) {
     useWalletStore.getState().resetWallet()
+    syncLockLifecycleWithActiveWallet(null)
   } else {
     useWalletStore.getState().lockWallet()
+    // Session context follows the lock phase, not walletStatus. Lock the phase
+    // before changing activeWalletId so the reconciler never treats the next
+    // wallet as unlocked.
+    syncLockLifecycleFromWalletStore()
     useWalletStore.getState().setActiveWallet(nextActiveWalletId)
   }
+  commitActiveDashboardScope()
+  await awaitRailReconcilerIdle()
+  dropLeftoverLayer2Sessions()
 
   useCryptoStore.getState().terminateWorker()
   resetSecretsChannel()

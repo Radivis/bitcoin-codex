@@ -63,6 +63,10 @@ import {
   abortOnchainSyncAwaitsForTeardown,
   onchainSyncTeardownSignal,
 } from '@/lib/wallet/lifecycle/onchain-sync-teardown'
+import {
+  noteOnchainWasmDescriptorScope,
+  resetOnchainLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 
 const saveParams = {
   walletId: 1,
@@ -72,13 +76,22 @@ const saveParams = {
   markFullScanDone: true,
 }
 
+const saveScope = {
+  walletId: saveParams.walletId,
+  networkMode: saveParams.networkMode,
+  addressType: saveParams.addressType,
+  accountId: saveParams.accountId,
+}
+
 describe('onchain-save-lifecycle-orchestrator', () => {
   beforeEach(() => {
     resetOnchainSaveLifecycleStateForTests()
+    resetOnchainLoadLifecycleStateForTests()
     vi.clearAllMocks()
     exportChangesetForPersistenceBypass.mockResolvedValue('{}')
     updateDescriptorWalletChangeset.mockResolvedValue(undefined)
     walletStoreState.loadedDescriptorWallet = null
+    noteOnchainWasmDescriptorScope(saveScope)
   })
 
   it('does not export or write when the sync attempt was detached', async () => {
@@ -90,6 +103,52 @@ describe('onchain-save-lifecycle-orchestrator', () => {
     expect(exportChangesetForPersistenceBypass).not.toHaveBeenCalled()
     expect(updateDescriptorWalletChangeset).not.toHaveBeenCalled()
     expect(writeOnchainDashboard).not.toHaveBeenCalled()
+  })
+
+  it('post-sync save skips the write when WASM holds another wallet', async () => {
+    noteOnchainWasmDescriptorScope({
+      ...saveScope,
+      walletId: 2,
+    })
+
+    await orchestrateOnchainSave(saveParams)
+
+    expect(updateDescriptorWalletChangeset).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
+  })
+
+  it('post-sync save skips the write when WASM scope changes during export', async () => {
+    exportChangesetForPersistenceBypass.mockImplementation(async () => {
+      noteOnchainWasmDescriptorScope({
+        ...saveScope,
+        walletId: 2,
+      })
+      return '{"wallet":2}'
+    })
+
+    await orchestrateOnchainSave(saveParams)
+
+    expect(exportChangesetForPersistenceBypass).toHaveBeenCalled()
+    expect(updateDescriptorWalletChangeset).not.toHaveBeenCalled()
+    expect(writeOnchainDashboard).not.toHaveBeenCalled()
+  })
+
+  it('persistChangesetOnly skips the write when WASM scope changes during export', async () => {
+    exportChangesetForPersistenceBypass.mockImplementation(async () => {
+      noteOnchainWasmDescriptorScope({
+        ...saveScope,
+        walletId: 2,
+      })
+      return '{"wallet":2}'
+    })
+
+    await orchestrateOnchainSave({
+      ...saveParams,
+      persistChangesetOnly: true,
+    })
+
+    expect(exportChangesetForPersistenceBypass).toHaveBeenCalled()
+    expect(updateDescriptorWalletChangeset).not.toHaveBeenCalled()
   })
 
   it('does not write a changeset exported after the sync attempt was detached', async () => {

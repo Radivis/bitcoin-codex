@@ -1,17 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AddressType } from '@/stores/walletStore'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
-import { useLightningStore } from '@/stores/lightningStore'
+import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 import { useWalletStore } from '@/stores/walletStore'
+import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
 
 const mockAwaitInFlightWalletSecretsWrites = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 )
-
-const mockPurgeLightningConnectionsFromMemory = vi.hoisted(() => vi.fn())
-
-const mockRemoveLightningConnectionsHydrationQueries = vi.hoisted(() => vi.fn())
-
-const mockRemoveOnchainDashboardQueries = vi.hoisted(() => vi.fn())
 
 const mockLockWallet = vi.hoisted(() => vi.fn())
 
@@ -23,23 +19,45 @@ const mockCloseArkadeSessionForWalletSwitch = vi.hoisted(() =>
 
 const mockCloseBarkSessionForWalletChange = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 
-const mockTearDownArkadeWorkerAndClientState = vi.hoisted(() => vi.fn())
+const mockCommitActiveDashboardScope = vi.hoisted(() => vi.fn())
 
-const mockReleasePreviousWalletDashboardSession = vi.hoisted(() => vi.fn())
+const mockAwaitRailReconcilerIdle = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 
-const mockSyncAllRailLifecyclesWithLockPhase = vi.hoisted(() => vi.fn())
+const mockDropLeftoverLayer2Sessions = vi.hoisted(() => vi.fn())
+
+const mockWrapUpOnchainBeforeDescriptorSwitch = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+)
+
+const mockShouldSkipOutgoingDescriptorSaveOnSyncError = vi.hoisted(() => vi.fn(() => false))
+
+const mockOutgoingChangesetPersistScope = vi.hoisted(() =>
+  vi.fn((scope: unknown) => scope),
+)
+
+const mockExportChangesetForNetworkSwitch = vi.hoisted(() =>
+  vi.fn().mockResolvedValue('{"wallet":1}'),
+)
+
+const mockUpdateDescriptorWalletChangeset = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+)
+
+const mockIsOnchainSaveBlockingLock = vi.hoisted(() => vi.fn(() => false))
+const mockIsArkadeSaveBlockingLock = vi.hoisted(() => vi.fn(() => false))
+const mockIsLightningSaveBlockingLock = vi.hoisted(() => vi.fn(() => false))
+
+const mockOrchestrateOnchainLoad = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const mockOrchestrateOnchainPostUnlockSync = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+)
+
+const mockWithWalletWriterLock = vi.hoisted(() =>
+  vi.fn(async (work: () => Promise<unknown>) => work()),
+)
 
 vi.mock('@/db/wallet-secrets-write-tracker', () => ({
   awaitInFlightWalletSecretsWrites: mockAwaitInFlightWalletSecretsWrites,
-}))
-
-vi.mock('@/lib/lightning/lightning-connections-hydration', () => ({
-  removeLightningConnectionsHydrationQueries:
-    mockRemoveLightningConnectionsHydrationQueries,
-}))
-
-vi.mock('@/lib/wallet/onchain-dashboard-sync', () => ({
-  removeOnchainDashboardQueries: mockRemoveOnchainDashboardQueries,
 }))
 
 vi.mock('@/lib/arkade/arkade-session-service', () => ({
@@ -52,112 +70,310 @@ vi.mock('@/lib/bark/bark-session-service', () => ({
     mockCloseBarkSessionForWalletChange(...args),
 }))
 
-vi.mock('@/lib/arkade/arkade-session-teardown', () => ({
-  tearDownArkadeWorkerAndClientState: (...args: unknown[]) =>
-    mockTearDownArkadeWorkerAndClientState(...args),
+vi.mock('@/lib/wallet/session/sync-active-dashboard-scopes', () => ({
+  commitActiveDashboardScope: (...args: unknown[]) => mockCommitActiveDashboardScope(...args),
 }))
 
-vi.mock('@/lib/wallet/new-wallet-dashboard-session', () => ({
-  releasePreviousWalletDashboardSession: (...args: unknown[]) =>
-    mockReleasePreviousWalletDashboardSession(...args),
+vi.mock('@/lib/wallet/session/rail-reconciler', () => ({
+  awaitRailReconcilerIdle: (...args: unknown[]) => mockAwaitRailReconcilerIdle(...args),
 }))
 
-vi.mock('@/lib/wallet/lifecycle/rail-lifecycle-lock-handoff', () => ({
-  syncAllRailLifecyclesWithLockPhase: (...args: unknown[]) =>
-    mockSyncAllRailLifecyclesWithLockPhase(...args),
+vi.mock('@/lib/wallet/session/drop-leftover-layer2-sessions', () => ({
+  dropLeftoverLayer2Sessions: (...args: unknown[]) => mockDropLeftoverLayer2Sessions(...args),
 }))
 
-vi.mock('@/stores/lightningStore', () => ({
-  useLightningStore: {
-    getState: vi.fn(),
+vi.mock('@/lib/wallet/lifecycle/wrap-up-rails-for-network-switch', () => ({
+  wrapUpOnchainBeforeDescriptorSwitch: (...args: unknown[]) =>
+    mockWrapUpOnchainBeforeDescriptorSwitch(...args),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
+  shouldSkipOutgoingDescriptorSaveOnSyncError: () =>
+    mockShouldSkipOutgoingDescriptorSaveOnSyncError(),
+  exportChangesetForNetworkSwitch: (...args: unknown[]) =>
+    mockExportChangesetForNetworkSwitch(...args),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
+  outgoingChangesetPersistScope: (scope: unknown) => mockOutgoingChangesetPersistScope(scope),
+  orchestrateOnchainLoad: (...args: unknown[]) => mockOrchestrateOnchainLoad(...args),
+  onchainWasmStillHoldsOperationScope: () => true,
+  publishOnchainLoadStarting: vi.fn(),
+}))
+
+vi.mock('@/lib/wallet/descriptor-wallet-manager', () => ({
+  updateDescriptorWalletChangeset: (...args: unknown[]) =>
+    mockUpdateDescriptorWalletChangeset(...args),
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    isOnchainSaveBlockingLock: () => mockIsOnchainSaveBlockingLock(),
+  }
+})
+
+vi.mock('@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    isArkadeSaveBlockingLock: () => mockIsArkadeSaveBlockingLock(),
+  }
+})
+
+vi.mock('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    isLightningSaveBlockingLock: () => mockIsLightningSaveBlockingLock(),
+  }
+})
+
+vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
+  orchestrateOnchainPostUnlockSync: (...args: unknown[]) =>
+    mockOrchestrateOnchainPostUnlockSync(...args),
+}))
+
+vi.mock('@/lib/shared/opfs-writer-lock', () => ({
+  withWalletWriterLock: (work: () => Promise<unknown>) => mockWithWalletWriterLock(work),
+}))
+
+vi.mock('@/stores/walletStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/stores/walletStore')>()
+  return {
+    ...actual,
+    useWalletStore: {
+      getState: vi.fn(),
+    },
+    getCommittedNetworkMode: () => 'signet',
+    getCommittedAddressType: () => actual.AddressType.Taproot,
+    getCommittedAccountId: () => 0,
+  }
+})
+
+const walletStoreState = {
+  activeWalletId: 1 as number | null,
+  walletStatus: 'unlocked' as const,
+  networkMode: 'signet' as const,
+  addressType: AddressType.Taproot,
+  accountId: 0,
+  loadedDescriptorWallet: {
+    networkMode: 'signet' as const,
+    addressType: AddressType.Taproot,
+    accountId: 0,
   },
-}))
-
-vi.mock('@/stores/walletStore', () => ({
-  useWalletStore: {
-    getState: vi.fn(),
-  },
-}))
+  lockWallet: mockLockWallet,
+  setActiveWallet: mockSetActiveWallet,
+}
 
 describe('prepareActiveWalletSwitch', () => {
   beforeEach(() => {
+    resetNetworkSwitchQueueForTests()
     vi.clearAllMocks()
-    mockCloseArkadeSessionForWalletSwitch.mockResolvedValue(undefined)
-
-    vi.mocked(useLightningStore.getState).mockReturnValue({
-      purgeLightningConnectionsFromMemory: mockPurgeLightningConnectionsFromMemory,
-    } as ReturnType<typeof useLightningStore.getState>)
-
-    vi.mocked(useWalletStore.getState).mockReturnValue({
-      lockWallet: mockLockWallet,
-      setActiveWallet: mockSetActiveWallet,
-    } as ReturnType<typeof useWalletStore.getState>)
+    mockAwaitInFlightWalletSecretsWrites.mockResolvedValue(undefined)
+    mockWrapUpOnchainBeforeDescriptorSwitch.mockResolvedValue(undefined)
+    mockShouldSkipOutgoingDescriptorSaveOnSyncError.mockReturnValue(false)
+    mockOutgoingChangesetPersistScope.mockImplementation((scope: unknown) => scope)
+    mockExportChangesetForNetworkSwitch.mockResolvedValue('{"wallet":1}')
+    mockUpdateDescriptorWalletChangeset.mockResolvedValue(undefined)
+    mockIsOnchainSaveBlockingLock.mockReturnValue(false)
+    mockIsArkadeSaveBlockingLock.mockReturnValue(false)
+    mockIsLightningSaveBlockingLock.mockReturnValue(false)
+    mockOrchestrateOnchainLoad.mockResolvedValue(undefined)
+    mockOrchestrateOnchainPostUnlockSync.mockResolvedValue(undefined)
+    mockAwaitRailReconcilerIdle.mockResolvedValue(undefined)
+    mockWithWalletWriterLock.mockImplementation(async (work: () => Promise<unknown>) => work())
+    walletStoreState.activeWalletId = 1
+    mockSetActiveWallet.mockImplementation((walletId: number) => {
+      walletStoreState.activeWalletId = walletId
+    })
+    vi.mocked(useWalletStore.getState).mockReturnValue(
+      walletStoreState as unknown as ReturnType<typeof useWalletStore.getState>,
+    )
   })
 
-  it('closes Arkade, releases the previous dashboard, locks, and sets the active wallet', async () => {
+  it('prepareActiveWalletSwitch wraps up and persists before changing wallet id', async () => {
+    const callOrder: string[] = []
+    mockWrapUpOnchainBeforeDescriptorSwitch.mockImplementation(async () => {
+      callOrder.push('wrapUp')
+    })
+    mockUpdateDescriptorWalletChangeset.mockImplementation(async () => {
+      callOrder.push('persist')
+    })
+    mockSetActiveWallet.mockImplementation((walletId: number) => {
+      walletStoreState.activeWalletId = walletId
+      callOrder.push('setActiveWallet')
+    })
+    mockOrchestrateOnchainLoad.mockImplementation(async () => {
+      callOrder.push('loadWasm')
+    })
+
+    await prepareActiveWalletSwitch(42)
+
+    expect(callOrder.indexOf('wrapUp')).toBeGreaterThanOrEqual(0)
+    expect(callOrder.indexOf('persist')).toBeGreaterThan(callOrder.indexOf('wrapUp'))
+    expect(callOrder.indexOf('setActiveWallet')).toBeGreaterThan(callOrder.indexOf('persist'))
+    expect(mockUpdateDescriptorWalletChangeset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletId: 1,
+        changesetJson: '{"wallet":1}',
+      }),
+    )
+  })
+
+  it('prepareActiveWalletSwitch persist failure does not change wallet id', async () => {
+    mockUpdateDescriptorWalletChangeset.mockRejectedValue(new Error('disk full'))
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toThrow('disk full')
+
+    expect(mockSetActiveWallet).not.toHaveBeenCalled()
+    expect(walletStoreState.activeWalletId).toBe(1)
+    expect(mockOrchestrateOnchainLoad).not.toHaveBeenCalled()
+  })
+
+  it('prepareActiveWalletSwitch skips persist on sync-error', async () => {
+    mockShouldSkipOutgoingDescriptorSaveOnSyncError.mockReturnValue(true)
+
+    await prepareActiveWalletSwitch(42)
+
+    expect(mockExportChangesetForNetworkSwitch).not.toHaveBeenCalled()
+    expect(mockUpdateDescriptorWalletChangeset).not.toHaveBeenCalled()
+    expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
+  })
+
+  it('prepareActiveWalletSwitch save-error blocks switch', async () => {
+    mockIsOnchainSaveBlockingLock.mockReturnValue(true)
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toBeInstanceOf(
+      OnchainSaveBlockingLockError,
+    )
+
+    expect(mockSetActiveWallet).not.toHaveBeenCalled()
+    expect(mockWrapUpOnchainBeforeDescriptorSwitch).not.toHaveBeenCalled()
+  })
+
+  it('prepareActiveWalletSwitch loads the target wallet after changing id', async () => {
+    const callOrder: string[] = []
+    mockSetActiveWallet.mockImplementation((walletId: number) => {
+      walletStoreState.activeWalletId = walletId
+      callOrder.push('setActiveWallet')
+    })
+    mockOrchestrateOnchainLoad.mockImplementation(async () => {
+      callOrder.push('loadWasm')
+    })
+    mockOrchestrateOnchainPostUnlockSync.mockImplementation(async () => {
+      callOrder.push('postUnlock')
+    })
+
+    await prepareActiveWalletSwitch(42)
+
+    expect(mockOrchestrateOnchainLoad).toHaveBeenCalledWith({
+      walletId: 42,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+      clearLastSyncTime: true,
+      signal: expect.any(AbortSignal),
+    })
+    expect(callOrder.indexOf('loadWasm')).toBeGreaterThan(callOrder.indexOf('setActiveWallet'))
+    expect(mockOrchestrateOnchainPostUnlockSync).toHaveBeenCalledWith({
+      walletId: 42,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    })
+  })
+
+  it('prepareActiveWalletSwitch load failure restores the outgoing wallet', async () => {
+    mockOrchestrateOnchainLoad
+      .mockRejectedValueOnce(new Error('target load failed'))
+      .mockResolvedValueOnce(undefined)
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toThrow('target load failed')
+
+    expect(mockSetActiveWallet).toHaveBeenNthCalledWith(1, 42)
+    expect(mockSetActiveWallet).toHaveBeenNthCalledWith(2, 1)
+    expect(mockOrchestrateOnchainLoad).toHaveBeenLastCalledWith({
+      walletId: 1,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+      clearLastSyncTime: true,
+    })
+  })
+
+  it('prepareActiveWalletSwitch stays unlocked and does not store-lock', async () => {
     const callOrder: string[] = []
 
     mockAwaitInFlightWalletSecretsWrites.mockImplementation(async () => {
       callOrder.push('awaitSecrets')
     })
-    mockCloseArkadeSessionForWalletSwitch.mockImplementation(async () => {
-      callOrder.push('closeArkadeSession')
+    mockWrapUpOnchainBeforeDescriptorSwitch.mockImplementation(async () => {
+      callOrder.push('wrapUp')
     })
-    mockCloseBarkSessionForWalletChange.mockImplementation(async () => {
-      callOrder.push('closeBarkSession')
-    })
-    mockReleasePreviousWalletDashboardSession.mockImplementation(() => {
-      callOrder.push('releasePreviousDashboard')
-    })
-    mockPurgeLightningConnectionsFromMemory.mockImplementation(() => {
-      callOrder.push('purgeLightning')
-    })
-    mockRemoveLightningConnectionsHydrationQueries.mockImplementation(() => {
-      callOrder.push('removeHydrationQueries')
-    })
-    mockSyncAllRailLifecyclesWithLockPhase.mockImplementation(() => {
-      callOrder.push('syncRailsLocked')
-    })
-    mockRemoveOnchainDashboardQueries.mockImplementation(() => {
-      callOrder.push('removeOnchainDashboardQueries')
+    mockUpdateDescriptorWalletChangeset.mockImplementation(async () => {
+      callOrder.push('persist')
     })
     mockLockWallet.mockImplementation(() => {
       callOrder.push('lockWallet')
     })
-    mockSetActiveWallet.mockImplementation(() => {
+    mockSetActiveWallet.mockImplementation((walletId: number) => {
+      walletStoreState.activeWalletId = walletId
       callOrder.push('setActiveWallet')
+    })
+    mockOrchestrateOnchainLoad.mockImplementation(async () => {
+      callOrder.push('loadWasm')
+    })
+    mockCommitActiveDashboardScope.mockImplementation(() => {
+      callOrder.push('commitDashboardScope')
+    })
+    mockAwaitRailReconcilerIdle.mockImplementation(async () => {
+      callOrder.push('reconcilerIdle')
+    })
+    mockDropLeftoverLayer2Sessions.mockImplementation(() => {
+      callOrder.push('dropLeftover')
     })
 
     await prepareActiveWalletSwitch(42)
 
-    expect(mockCloseArkadeSessionForWalletSwitch).toHaveBeenCalledOnce()
-    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledOnce()
-    expect(mockSyncAllRailLifecyclesWithLockPhase).toHaveBeenCalledWith('locked')
-    expect(mockLockWallet).toHaveBeenCalledOnce()
+    expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
+    expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
+    expect(mockLockWallet).not.toHaveBeenCalled()
+    expect(walletStoreState.walletStatus).toBe('unlocked')
     expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
-    expect(mockTearDownArkadeWorkerAndClientState).not.toHaveBeenCalled()
+    expect(mockCommitActiveDashboardScope).toHaveBeenCalledOnce()
     expect(callOrder).toEqual([
       'awaitSecrets',
-      'closeArkadeSession',
-      'closeBarkSession',
-      'releasePreviousDashboard',
-      'purgeLightning',
-      'removeHydrationQueries',
-      'syncRailsLocked',
-      'removeOnchainDashboardQueries',
-      'lockWallet',
+      'wrapUp',
+      'persist',
       'setActiveWallet',
+      'loadWasm',
+      'commitDashboardScope',
+      'reconcilerIdle',
+      'dropLeftover',
     ])
   })
 
-  it('still switches wallets when closing the Arkade session fails', async () => {
-    mockCloseArkadeSessionForWalletSwitch.mockRejectedValue(new Error('flush failed'))
+  it('prepareActiveWalletSwitch drops leftover L2 sessions after reconciler idle', async () => {
+    const callOrder: string[] = []
+    mockAwaitRailReconcilerIdle.mockImplementation(async () => {
+      callOrder.push('reconcilerIdle')
+    })
+    mockDropLeftoverLayer2Sessions.mockImplementation(() => {
+      callOrder.push('dropLeftover')
+    })
 
     await prepareActiveWalletSwitch(42)
 
-    expect(mockTearDownArkadeWorkerAndClientState).toHaveBeenCalledOnce()
-    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledOnce()
-    expect(mockLockWallet).toHaveBeenCalledOnce()
-    expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
+    expect(callOrder).toEqual(['reconcilerIdle', 'dropLeftover'])
+    expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
+    expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
   })
 })

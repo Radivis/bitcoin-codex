@@ -11,6 +11,8 @@ import {
   type RailId,
 } from '@/lib/wallet/session/desired-rail-scopes'
 import {
+  awaitRailReconcilerIdle,
+  refreshRail,
   startRailReconciler,
   type RailDriver,
 } from '@/lib/wallet/session/rail-reconciler'
@@ -206,20 +208,6 @@ function markLightningEmptyLoadFinished(): void {
   }
 }
 
-function markArkadeLoaded(): void {
-  arkadeLoadSnapshot.loadPhase = 'loaded'
-  arkadeLoadSnapshot.networkMode = 'signet'
-  arkadeLoadSnapshot.railScope = {
-    walletId: ACTIVE_WALLET_ID,
-    networkMode: 'signet',
-    arkadeAccountId: 'acct-1',
-  }
-  lastArkadeLoadParams.current = {
-    walletId: ACTIVE_WALLET_ID,
-    networkMode: 'signet',
-  }
-}
-
 function lightningDesiredScope(): DesiredRailScope {
   return {
     rail: 'lightning',
@@ -388,7 +376,7 @@ describe('startRailReconciler', () => {
     expect(drivers.arkade.stop).toHaveBeenCalledTimes(1)
   })
 
-  it('lock does not call driver stop', async () => {
+  it('lock stops running rails', async () => {
     useFeatureStore.setState({ isLightningEnabled: true })
     markLightningLoaded()
     start()
@@ -400,16 +388,23 @@ describe('startRailReconciler', () => {
     useWalletStore.setState({ walletStatus: 'locked' })
     await flushReconcile()
 
-    expect(drivers.lightning.stop).not.toHaveBeenCalled()
-    expect(drivers.onchain.stop).not.toHaveBeenCalled()
+    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).not.toHaveBeenCalled()
   })
 
-  it('network identity change does not restart rails', async () => {
+  it('network identity change restarts rails whose scope key changed', async () => {
     useFeatureStore.setState({ isLightningEnabled: true })
     markLightningLoaded()
     start()
     await flushReconcile()
 
+    onchainLoadSnapshot.networkMode = 'testnet'
+    onchainLoadSnapshot.railScope = {
+      walletId: ACTIVE_WALLET_ID,
+      networkMode: 'testnet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
     useWalletStore.setState({
       networkMode: 'testnet',
       loadedDescriptorWallet: {
@@ -420,23 +415,75 @@ describe('startRailReconciler', () => {
     })
     await flushReconcile()
 
-    expect(drivers.lightning.stop).not.toHaveBeenCalled()
-    expect(drivers.lightning.start).not.toHaveBeenCalled()
-    expect(drivers.onchain.stop).not.toHaveBeenCalled()
+    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledWith({
+      rail: 'lightning',
+      scope: { walletId: ACTIVE_WALLET_ID, networkMode: 'testnet' },
+    })
     expect(drivers.onchain.start).not.toHaveBeenCalled()
   })
 
-  it('wallet identity change does not restart rails', async () => {
-    useFeatureStore.setState({ isLightningEnabled: true })
-    markLightningLoaded()
+  it('unlocked wallet identity change adopts on-chain when the snapshot already holds the new wallet', async () => {
+    start()
+    await flushReconcile()
+
+    onchainLoadSnapshot.loadPhase = 'loaded'
+    onchainLoadSnapshot.railScope = {
+      walletId: 8,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    useWalletStore.setState({ activeWalletId: 8 })
+    await flushReconcile()
+
+    expect(drivers.onchain.start).not.toHaveBeenCalled()
+    expect(drivers.onchain.stop).not.toHaveBeenCalled()
+  })
+
+  it('unlocked wallet identity change restarts on-chain while the snapshot still names the previous wallet', async () => {
     start()
     await flushReconcile()
 
     useWalletStore.setState({ activeWalletId: 8 })
     await flushReconcile()
 
-    expect(drivers.lightning.stop).not.toHaveBeenCalled()
-    expect(drivers.lightning.start).not.toHaveBeenCalled()
+    expect(onchainLoadSnapshot.railScope?.walletId).toBe(ACTIVE_WALLET_ID)
+    expect(drivers.onchain.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.onchain.start).toHaveBeenCalledTimes(1)
+    expect(drivers.onchain.start).toHaveBeenCalledWith({
+      rail: 'onchain',
+      scope: {
+        walletId: 8,
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+    })
+  })
+
+  it('wallet identity change restarts rails', async () => {
+    useFeatureStore.setState({ isLightningEnabled: true })
+    markLightningLoaded()
+    start()
+    await flushReconcile()
+
+    useWalletStore.setState({ activeWalletId: 8 })
+    onchainLoadSnapshot.railScope = {
+      walletId: 8,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    await flushReconcile()
+
+    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledWith({
+      rail: 'lightning',
+      scope: { walletId: 8, networkMode: 'signet' },
+    })
   })
 
   it('lab to signet starts Lightning when it becomes desired and is not running', async () => {
@@ -481,7 +528,7 @@ describe('startRailReconciler', () => {
     expect(drivers.lightning.start).toHaveBeenCalledWith(lightningDesiredScope())
   })
 
-  it('reconciler stop rejection is caught and does not clear running state until stop succeeds', async () => {
+  it('reconciler stop rejection is caught and a later reconcile can stop again from the snapshot', async () => {
     useFeatureStore.setState({ isLightningEnabled: true })
     markLightningLoaded()
     start()
@@ -490,11 +537,12 @@ describe('startRailReconciler', () => {
     drivers.lightning.stop.mockRejectedValueOnce(new Error('stop failed'))
     useFeatureStore.setState({ isLightningEnabled: false })
     await flushReconcile()
-    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+    const stopsAfterFailedStop = drivers.lightning.stop.mock.calls.length
+    expect(stopsAfterFailedStop).toBeGreaterThanOrEqual(1)
 
     useFeatureStore.setState({ isPeriodicSyncEnabled: true })
     await flushReconcile()
-    expect(drivers.lightning.stop).toHaveBeenCalledTimes(2)
+    expect(drivers.lightning.stop.mock.calls.length).toBeGreaterThan(stopsAfterFailedStop)
   })
 
   it('late feature hydration starts optional rails that unlock skipped', async () => {
@@ -831,7 +879,7 @@ describe('startRailReconciler', () => {
     expect(drivers.onchain.start).not.toHaveBeenCalled()
   })
 
-  it('descriptor identity change does not restart rails', async () => {
+  it('descriptor identity change restarts on-chain when the snapshot still has the old address type', async () => {
     useFeatureStore.setState({ isLightningEnabled: true })
     markLightningLoaded()
     start()
@@ -849,7 +897,195 @@ describe('startRailReconciler', () => {
 
     expect(drivers.lightning.stop).not.toHaveBeenCalled()
     expect(drivers.lightning.start).not.toHaveBeenCalled()
-    expect(drivers.onchain.start).not.toHaveBeenCalled()
+    expect(drivers.onchain.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.onchain.start).toHaveBeenCalledTimes(1)
+    expect(drivers.onchain.start).toHaveBeenCalledWith({
+      rail: 'onchain',
+      scope: {
+        walletId: ACTIVE_WALLET_ID,
+        networkMode: 'signet',
+        addressType: AddressType.SegWit,
+        accountId: 0,
+      },
+    })
+  })
+
+  it('unlocked wallet identity change restarts Arkade', async () => {
+    useFeatureStore.setState({ isArkadeEnabled: true })
+    arkadeLoadSnapshot.loadPhase = 'loaded'
+    arkadeLoadSnapshot.networkMode = 'signet'
+    arkadeLoadSnapshot.railScope = {
+      walletId: ACTIVE_WALLET_ID,
+      networkMode: 'signet',
+      arkadeAccountId: 'acct-1',
+    }
+    lastArkadeLoadParams.current = {
+      walletId: ACTIVE_WALLET_ID,
+      networkMode: 'signet',
+    }
+    start()
+    await flushReconcile()
+
+    useWalletStore.setState({ activeWalletId: 8 })
+    await flushReconcile()
+
+    expect(drivers.arkade.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.arkade.start).toHaveBeenCalledTimes(1)
+    expect(drivers.arkade.start).toHaveBeenCalledWith({
+      rail: 'arkade',
+      scope: { walletId: 8, networkMode: 'signet' },
+    })
+  })
+
+  it('unlocked wallet identity change restarts Bark', async () => {
+    useFeatureStore.setState({ isBarkEnabled: true })
+    barkLoadSnapshot.loadPhase = 'loaded'
+    barkLoadSnapshot.networkMode = 'signet'
+    barkLoadSnapshot.railScope = {
+      walletId: ACTIVE_WALLET_ID,
+      networkMode: 'signet',
+    }
+    start()
+    await flushReconcile()
+
+    useWalletStore.setState({ activeWalletId: 8 })
+    await flushReconcile()
+
+    expect(drivers.bark.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.bark.start).toHaveBeenCalledTimes(1)
+    expect(drivers.bark.start).toHaveBeenCalledWith({
+      rail: 'bark',
+      scope: { walletId: 8, networkMode: 'signet' },
+    })
+  })
+
+  it('refreshRail throws when the reconciler is not started', async () => {
+    await expect(refreshRail('lightning')).rejects.toThrow('Rail reconciler is not started')
+  })
+
+  it('awaitRailReconcilerIdle throws when the reconciler is not started', async () => {
+    await expect(awaitRailReconcilerIdle()).rejects.toThrow('Rail reconciler is not started')
+  })
+
+  it('failed rail stop clears runningKey so the rail can start again', async () => {
+    useFeatureStore.setState({ isLightningEnabled: true })
+    markLightningLoaded()
+    start()
+    await flushReconcile()
+
+    drivers.lightning.stop.mockRejectedValueOnce(new Error('stop failed'))
+    setLockPhase('locked')
+    useWalletStore.setState({ walletStatus: 'locked' })
+    await flushReconcile()
+    expect(drivers.lightning.stop.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+    lightningLoadSnapshot.loadPhase = 'not-configured'
+    lightningLoadSnapshot.networkMode = null
+    lightningLoadSnapshot.railScope = null
+    lastLightningLoadParams.current = null
+    setLockPhase('unlocked')
+    useWalletStore.setState({ walletStatus: 'unlocked' })
+    await flushReconcile()
+
+    expect(drivers.lightning.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshRail resolves when the refreshed rail is idle even if another rail is still starting', async () => {
+    let releaseArkadeStart: (() => void) | undefined
+    drivers.arkade.start.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseArkadeStart = resolve
+        }),
+    )
+    useFeatureStore.setState({ isLightningEnabled: true })
+    markLightningLoaded()
+    start()
+    await flushReconcile()
+
+    useFeatureStore.setState({ isArkadeEnabled: true })
+    await flushReconcile()
+    expect(drivers.arkade.start).toHaveBeenCalledTimes(1)
+
+    let refreshFinished = false
+    const refreshPromise = refreshRail('lightning').then(() => {
+      refreshFinished = true
+    })
+    await flushReconcile()
+
+    expect(refreshFinished).toBe(true)
+    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledTimes(1)
+
+    releaseArkadeStart?.()
+    await refreshPromise
+  })
+
+  it('refresh restarts Lightning for the same desired key', async () => {
+    useFeatureStore.setState({ isLightningEnabled: true })
+    markLightningLoaded()
+    start()
+    await flushReconcile()
+    expect(drivers.lightning.start).not.toHaveBeenCalled()
+
+    await refreshRail('lightning')
+    await flushReconcile()
+
+    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledWith(lightningDesiredScope())
+  })
+
+  it('awaitRailReconcilerIdle waits for an in-flight stop', async () => {
+    let releaseStop: (() => void) | undefined
+    drivers.lightning.stop.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseStop = () => {
+            lightningLoadSnapshot.loadPhase = 'not-configured'
+            lightningLoadSnapshot.networkMode = null
+            lightningLoadSnapshot.railScope = null
+            lastLightningLoadParams.current = null
+            resolve()
+          }
+        }),
+    )
+    useFeatureStore.setState({ isLightningEnabled: true })
+    markLightningLoaded()
+    start()
+    await flushReconcile()
+
+    setLockPhase('locked')
+    useWalletStore.setState({ walletStatus: 'locked' })
+    await flushReconcile()
+    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+
+    let idleFinished = false
+    const idlePromise = awaitRailReconcilerIdle().then(() => {
+      idleFinished = true
+    })
+    await flushReconcile()
+    expect(idleFinished).toBe(false)
+
+    releaseStop?.()
+    await idlePromise
+    expect(idleFinished).toBe(true)
+  })
+
+  it('unlock becoming unlocked starts desired optional rails', async () => {
+    lockSnapshot.phase = 'locked'
+    useWalletStore.setState({ walletStatus: 'locked' })
+    useFeatureStore.setState({ isLightningEnabled: true })
+    start()
+    await flushReconcile()
+    expect(drivers.lightning.start).not.toHaveBeenCalled()
+
+    setLockPhase('unlocked')
+    useWalletStore.setState({ walletStatus: 'unlocked' })
+    await flushReconcile()
+
+    expect(drivers.lightning.start).toHaveBeenCalledTimes(1)
+    expect(drivers.lightning.start).toHaveBeenCalledWith(lightningDesiredScope())
   })
 
   it('disposed reconciler ignores in-flight start completion', async () => {

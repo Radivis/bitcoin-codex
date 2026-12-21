@@ -54,8 +54,8 @@ export async function goToArkadeManagementPanel(page: Page): Promise<void> {
 /**
  * Import deterministic wallet, enable regtest + Arkade, wait for Arkade session.
  *
- * Arkade must be enabled **before** switching to regtest so
- * `refreshArkadeSessionAfterNetworkSwitch` opens a session (same order as mock E2E:
+ * Arkade must be enabled **before** switching to regtest so the reconciler
+ * opens a session after the committed network changes (same order as mock E2E:
  * enable Arkade → switch network).
  */
 export async function setupRegtestArkadeWallet(

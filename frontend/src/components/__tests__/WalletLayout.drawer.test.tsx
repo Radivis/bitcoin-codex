@@ -19,6 +19,10 @@ import { createTestQueryClient } from '@/test-utils/test-utils'
 import { usePostLockPrivacyRedirectStore } from '@/stores/postLockPrivacyRedirectStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
+import {
+  resetNetworkSwitchQueueForTests,
+  trackWalletSwitch,
+} from '@/lib/settings/network-switch-abort'
 
 vi.mock('@/db/storage-adapter', () => ({
   sqliteStorage: {
@@ -34,6 +38,7 @@ const walletListState = vi.hoisted(() => ({
 
 const prepareActiveWalletSwitchMock = vi.hoisted(() => vi.fn())
 const unreadCountState = vi.hoisted(() => ({ count: 0 }))
+const toastErrorMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/db/hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/db/hooks')>()),
@@ -46,6 +51,13 @@ vi.mock('@/db/hooks', async (importOriginal) => ({
 
 vi.mock('@/lib/wallet/prepare-active-wallet-switch', () => ({
   prepareActiveWalletSwitch: prepareActiveWalletSwitchMock,
+}))
+
+vi.mock('sonner', () => ({
+  toast: {
+    error: toastErrorMock,
+    success: vi.fn(),
+  },
 }))
 
 vi.mock('@/db/database', () => ({
@@ -106,8 +118,10 @@ function renderSetupLayout() {
 describe('WalletLayout side drawer', () => {
   beforeEach(() => {
     walletListState.wallets = []
+    resetNetworkSwitchQueueForTests()
     prepareActiveWalletSwitchMock.mockReset()
     prepareActiveWalletSwitchMock.mockResolvedValue(undefined)
+    toastErrorMock.mockReset()
     unreadCountState.count = 0
     useFeatureStore.setState({
       isSecurityNoticesEnabled: true,
@@ -116,6 +130,7 @@ describe('WalletLayout side drawer', () => {
   })
 
   afterEach(() => {
+    resetNetworkSwitchQueueForTests()
     usePostLockPrivacyRedirectStore.getState().dismissPrivacyRedirectBanner()
     useWalletStore.setState({
       walletStatus: 'none',
@@ -329,6 +344,88 @@ describe('WalletLayout side drawer', () => {
     })
     expect(screen.getByText('setup')).toBeInTheDocument()
     expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps wallet choices available while a switch is running', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    let releaseSwitch = () => {}
+    prepareActiveWalletSwitchMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSwitch = resolve
+        }),
+    )
+    renderSetupLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Wallets' }))
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+
+    expect(screen.getByRole('button', { name: 'Alpha' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Beta' })).toBeEnabled()
+
+    releaseSwitch()
+  })
+
+  it('re-selects the committed wallet while a switch is running', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    let releaseSwitch = () => {}
+    const inFlightSwitch = new Promise<void>((resolve) => {
+      releaseSwitch = resolve
+    })
+    trackWalletSwitch(inFlightSwitch, 2)
+    prepareActiveWalletSwitchMock.mockReturnValue(inFlightSwitch)
+    renderSetupLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Wallets' }))
+    await user.click(screen.getByRole('button', { name: 'Alpha' }))
+
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(1)
+
+    releaseSwitch()
+  })
+
+  it('shows the switch error when selecting another wallet fails', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    prepareActiveWalletSwitchMock.mockRejectedValue(new Error('target load failed'))
+    renderSetupLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Wallets' }))
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith('target load failed')
+    })
+    expect(screen.getByRole('dialog', { name: 'Select wallet' })).toBeInTheDocument()
   })
 
   it('shows the unread count on the menu button and the inbox row', async () => {

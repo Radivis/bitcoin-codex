@@ -190,6 +190,12 @@ const TRANSIENT_DEFAULTS: TransientWalletState = {
   arkadeDashboardByScope: {},
 }
 
+const LOCKED_WALLET_SESSION_FIELDS = {
+  walletStatus: 'locked' as const,
+  loadedDescriptorWallet: null,
+  activeArkadeAccountId: null,
+}
+
 export const useWalletStore = create<WalletState>()(
   persist(
     (set, get) => ({
@@ -223,9 +229,7 @@ export const useWalletStore = create<WalletState>()(
       lockWallet: () =>
         set({
           ...TRANSIENT_DEFAULTS,
-          walletStatus: 'locked',
-          loadedDescriptorWallet: null,
-          activeArkadeAccountId: null,
+          ...LOCKED_WALLET_SESSION_FIELDS,
         }),
 
       resetWallet: () =>

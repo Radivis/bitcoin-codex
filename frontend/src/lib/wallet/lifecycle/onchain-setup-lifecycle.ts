@@ -1,7 +1,6 @@
 import { getEsploraUrl } from '@/lib/wallet/bitcoin-utils'
 import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'
 import { loadCustomEsploraUrl } from '@/lib/wallet/wallet-utils'
-import { orchestrateOnchainLoad } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { orchestrateOnchainSyncThenSave } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import type { AddressType, NetworkMode } from '@/stores/walletStore'
 
@@ -14,22 +13,14 @@ export type OnchainSetupAfterPersistParams = {
 }
 
 /**
- * Post-create/import gate: reload from persisted secrets, then start one
- * setupInitial full scan. The scan does not block navigation; failures are
+ * Post-create/import gate: start one setupInitial full scan after WASM already
+ * holds the new wallet. The scan does not block navigation; failures are
  * reported through onSyncError and the sync lifecycle.
  */
 export async function orchestrateOnchainSetupAfterPersist(
   params: OnchainSetupAfterPersistParams,
 ): Promise<void> {
   const { walletId, networkMode, addressType, accountId, onSyncError } = params
-
-  await orchestrateOnchainLoad({
-    walletId,
-    networkMode,
-    addressType,
-    accountId,
-    clearLastSyncTime: true,
-  })
 
   const customUrl = await loadCustomEsploraUrl(networkMode)
   const esploraUrl = getEsploraUrl(networkMode, customUrl)

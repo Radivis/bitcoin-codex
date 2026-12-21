@@ -87,4 +87,21 @@ describe('walletStore scoped dashboard values', () => {
     expect(state.arkadeDashboardByScope[secondKey]?.balance?.totalSats).toBe(22)
     expect(state.arkadeDashboardByScope[secondKey]?.receiveAddress).toBe('tark1qsecond')
   })
+
+  it('lockWallet clears keyed dashboard values', () => {
+    useWalletStore.getState().writeOnchainDashboard(firstOnchainScope, {
+      currentAddress: 'tb1qkeep',
+    })
+    useWalletStore.getState().writeArkadeDashboard(firstArkadeScope, {
+      receiveAddress: 'tark1qkeep',
+    })
+
+    useWalletStore.getState().lockWallet()
+
+    const state = useWalletStore.getState()
+    expect(state.walletStatus).toBe('locked')
+    expect(state.loadedDescriptorWallet).toBeNull()
+    expect(state.onchainDashboardByScope).toEqual({})
+    expect(state.arkadeDashboardByScope).toEqual({})
+  })
 })

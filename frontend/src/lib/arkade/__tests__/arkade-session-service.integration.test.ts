@@ -172,7 +172,6 @@ import {
   closeArkadeSessionForWalletSwitch,
   discardArkadeSessionForWalletDeletion,
   openArkadeSessionForWallet,
-  refreshArkadeSessionAfterNetworkSwitch,
 } from '@/lib/arkade/arkade-session-service'
 import {
   getArkadeLoadLifecycleSnapshot,
@@ -731,19 +730,4 @@ describe('openArkadeSessionForWallet (integration)', () => {
     })
   })
 
-  it('refreshArkadeSessionAfterNetworkSwitch reports open errors without rethrowing', async () => {
-    const reportSpy = vi.spyOn(
-      await import('@/lib/arkade/arkade-session-open-error-toast'),
-      'reportArkadeSessionOpenError',
-    )
-    workerMocks.openSession.mockRejectedValueOnce(new Error('operator down'))
-
-    await refreshArkadeSessionAfterNetworkSwitch({
-      walletId: 7,
-      networkMode: 'mutinynet',
-    })
-
-    expect(reportSpy).toHaveBeenCalled()
-    reportSpy.mockRestore()
-  })
 })

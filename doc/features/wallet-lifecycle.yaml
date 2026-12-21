@@ -5,6 +5,8 @@ feature:
     Complements LockLifecycle (lock/unlock). Full architecture: docs/wallet-rail-lifecycle.md.
   requirements:
     - LockLifecycle gates all rails; no load/sync/save when phase is no-lock or locking
+    - No wallet data may be loaded while the wallet is locked. Unlock happens before decrypting wallet_secrets or opening the on-chain wallet in WASM
+    - Lock is a global session state. Changing the active wallet does not lock or unlock
     - Per-rail load, sync, and save proceed independently of the current URL; navigation must not cancel in-flight lifecycle work
     - Wallet hydration (near-zero session restore and bootstrap unlock load) may start only for operations that need a secrets session: the /wallet/* secrets gate, action-gated unlock, or wallet switch; browsing Library, Lab, or Settings must not restore the session
     - The near-zero in-memory active flag may be synced from SQLite on database ready for any route; that flag sync must not restore the secrets session or start bootstrap load
@@ -21,14 +23,14 @@ feature:
     - load-error is rare persistence/decrypt failure; rail data must not be shown
     - sync-error serves last loaded local data with stale/error indication
     - While on-chain syncPhase is sync-error, exportChangesetForPersistence is blocked; network/address switch may proceed but skips outgoing changeset save
-    - Create/import setup awaits wallet load, then navigates while the setupInitial full scan continues in the background
+    - Create/import setup unlocks the new wallet, then loads it into WASM, then navigates while the setupInitial full scan continues in the background
     - save-error must block or explicitly warn on lock until persist quiesces
     - walletStatus syncing removed; per-rail sync aggregation via isAnyRailSyncing / useAnyRailSyncing (L5)
     - Desired rails are a pure function of wallet session context. Unlocked on-chain is always desired, including Labnet. Lightning is desired when isLightningEnabled and the network supports Lightning. Arkade is desired when isArkadeEnabled, the network has an Arkade operator, and mainnet also has isMainnetAccessEnabled. Bark is desired when isBarkEnabled and the network is a Bark network, including the Playwright regtest exception carried on the unlocked context
     - Lightning and Bark do not consult isMainnetAccessEnabled. Mainnet access stays a network-selection concern for those rails. Arkade still requires isMainnetAccessEnabled on mainnet
     - Wallet session context ignores persisted-store hydration. Locked and unlocked come from the lock lifecycle phase, not walletStatus. Unlocking, locking, and no-lock with an active wallet map to locked
     - While unlocked, turning Lightning, Arkade, or Bark on starts that rail when it is desired for the current network. Turning it off stops that rail. Stop wrap-up finishes before any later start of the same rail
-    - Late feature-store hydration starts optional rails that unlock skipped because flags were still default-off. Unlock, network switch, wallet switch, and lock still start or stop rails through their current handlers until those triggers move
+    - Late feature-store hydration starts optional rails that unlock skipped because flags were still default-off. Unlock, network switch, wallet switch, create, import, delete, Lightning connection changes, and lock start or stop rails through the reconciler. Network switch still aborts Arkade and Bark before the committed network changes
     - Active dashboard scopes live on dashboardStore and are runtime-only. On-chain is walletId, networkMode, addressType, and accountId. Lightning is walletId and networkMode. Arkade is walletId, networkMode, and arkadeAccountId. Bark is walletId and networkMode. Dashboard components subscribe to those scopes; they do not keep a second copy
     - Dashboard scope equality uses the existing rail key helpers. Same wallet with a different network, address type, account, or Arkade account is a different scope
     - Dashboard values live under a rail scope key. The screen reads the active scope. Late work writes the operation scope that started it. Persistence writes that same operation scope and does not adopt the wallet that is active when the save finishes
@@ -53,7 +55,7 @@ feature:
   contracts:
     lock_handoff:
       - id: LIFE-LOCK-01
-        description: LockLifecycle unlock delegates on-chain load to OnchainLoadLifecycle
+        description: LockLifecycle unlocks the wallet session before on-chain load, then delegates that load to OnchainLoadLifecycle
         implemented_by: frontend/src/lib/wallet/lifecycle/__tests__/lock-lifecycle-orchestrator.test.ts
       - id: LIFE-LOCK-02
         description: orchestrateLock awaits on-chain, Arkade, and Lightning load/sync/save quiescence and wallet-secrets writes before worker purge; hard-blocks on on-chain, Arkade, or Lightning save-error (re-checked after save quiescence)
@@ -91,7 +93,7 @@ feature:
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-sync-lifecycle-orchestrator.test.ts
       - id: LIFE-ONC-SAVE-01
-        description: Changeset persist runs in OnchainSaveLifecycle after successful sync
+        description: Changeset persist runs in OnchainSaveLifecycle after successful sync. The save skips the write when WASM no longer holds the save scope, including when that scope changes during changeset export
         implemented_by: frontend/src/lib/wallet/lifecycle/__tests__/onchain-save-lifecycle-orchestrator.test.ts
       - id: LIFE-ONC-ERR-01
         description: Onchain sync-error still serves BDK-local balance and transactions
@@ -108,7 +110,7 @@ feature:
           - frontend/src/components/wallet/RailSyncErrorBanner.tsx
           - frontend/src/pages/wallet/DashboardPage.tsx
       - id: LIFE-ONC-SETUP-01
-        description: Setup orchestrator awaits load, then starts one setupInitial full scan without blocking dashboard navigation
+        description: Setup orchestrator starts one setupInitial full scan without a second on-chain load and without blocking dashboard navigation
         implemented_by: frontend/src/lib/wallet/lifecycle/__tests__/onchain-setup-lifecycle.test.ts
       - id: LIFE-ONC-GUARD-01
         description: exportChangesetForPersistence blocked while on-chain load/sync/save in flight
@@ -391,8 +393,48 @@ feature:
         description: A rail whose load ends in load-error stays recorded as running. The reconciler does not retry. User retry stays orchestrate*RetryLoad
         implemented_by: frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
       - id: LIFE-REC-06
-        description: Unlock, network switch, wallet switch, and lock still start or stop rails through their current handlers in this ticket. The reconciler does not stop rails on lock and does not restart them on a network or wallet identity change
+        description: Lock stops running rails through the reconciler. The reconciler does not start a rail while the session is locked
         implemented_by: frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+      - id: LIFE-REC-07
+        description: Unlock happens before wallet data load. Lock lifecycle unlocks the session, then loads on-chain. After the lock phase becomes unlocked, the reconciler starts desired rails, including Arkade, Bark, and Lightning. Unlock itself does not start those rails by hand
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+          - frontend/src/lib/wallet/lifecycle/__tests__/lock-lifecycle-orchestrator.test.ts
+      - id: LIFE-REC-08
+        description: A committed network or descriptor identity change restarts a rail whose desired scope key changed. Network and address-type switch publish the destination on-chain snapshot before committing the new descriptor identity, so the reconciler adopts that loaded snapshot and does not start a second on-chain load. An unlocked on-chain load does the same. The on-chain driver and orchestrateOnchainLoad skip reload when WASM and the load snapshot already hold the desired descriptor. The on-chain driver also skips post-unlock sync in that case. Network switch still aborts Arkade and Bark before the committed network changes. Network switch does not refresh Arkade or Bark after the commit
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+          - frontend/src/lib/settings/__tests__/network-mode-switch.lab.test.ts
+          - frontend/src/lib/wallet/__tests__/settings-switch-wallet.test.ts
+          - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler-drivers.test.ts
+      - id: LIFE-REC-09
+        description: Wallet switch wraps up the outgoing on-chain load and save, persists that wallet's changeset, then sets the active wallet id and stays unlocked. A failed persist does not change the wallet id. Save-error blocks the switch. Sync-error skips the outgoing persist. The switch then loads the target descriptor. If that load fails, the outgoing wallet id is restored and reloaded. Lock is global and does not trigger on a wallet change. Arkade, Bark, and Lightning restart because the reconciler sees the new unlocked wallet id. Wallet switch does not close those rails by hand. After reconciler idle, leftover Arkade, Bark, or Lightning sessions that still belong to the previous wallet are dropped. A leftover Arkade or Bark session whose snapshot railScope is empty still uses the last load params to decide the wallet. Sessions already started for the newly selected wallet stay. A Lightning worker that already forgot the previous wallet stays up. If Lightning forget fails, the worker is terminated so the previous wallet's NWC material cannot stay in memory
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
+          - frontend/src/lib/wallet/__tests__/new-wallet-reconciler-adopt.test.ts
+          - frontend/src/lib/wallet/session/__tests__/drop-leftover-layer2-sessions.test.ts
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler-drivers.test.ts
+          - frontend/src/lib/wallet/lifecycle/__tests__/bark-load-lifecycle-orchestrator.test.ts
+      - id: LIFE-REC-10
+        description: Create and import unlock the new wallet before loading WASM when the session is not already unlocked. If a previous wallet is unlocked, they wrap up and persist that wallet, stay unlocked, change the wallet id, load the new wallet, wait for reconciler idle, and drop leftover L2 sessions that still belong to the previous wallet. A failed outgoing persist does not change the wallet id. Lock is global and does not trigger on that wallet change. Create publishes the new wallet loading snapshot before the identity or unlock change, so the reconciler adopts on-chain and starts desired optional rails. Create skips a second WASM load when WASM and the snapshot already hold the new wallet. Create and import do not start or close those rails by hand. Setup after persist starts the setupInitial scan without a second on-chain load and without a postUnlock scan
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/new-wallet.test.ts
+          - frontend/src/lib/wallet/__tests__/new-wallet-reconciler-adopt.test.ts
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+      - id: LIFE-REC-11
+        description: Deleting the active wallet store-locks or resets the wallet. Lightning rail stop is left to the reconciler. Worker terminate and secrets cleanup stay on the delete path
+        implemented_by: frontend/src/lib/wallet/__tests__/wallet-delete-finalize.test.ts
+      - id: LIFE-REC-12
+        description: Adding or removing a Lightning connection refreshes the Lightning rail through the reconciler. The connection store does not call orchestrateLightningLoad itself
+        implemented_by: frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+      - id: LIFE-REC-13
+        description: User-facing lock sets the lock phase to locking so the session is locked, waits for reconciler rail stops, then purges secrets and terminates workers. Lock purge does not close Arkade or Bark by hand. After reconciler idle, leftover Arkade, Bark, or Lightning sessions are dropped if they are still live. A Lightning worker that already forgot the previous wallet stays up until lock purge terminates it
+        implemented_by:
+          - frontend/src/lib/wallet/lifecycle/__tests__/lock-lifecycle-orchestrator.test.ts
+          - frontend/src/stores/__tests__/auto-lock-security.test.ts
+          - frontend/src/lib/wallet/session/__tests__/drop-leftover-layer2-sessions.test.ts
     dashboard_scope:
       - id: LIFE-SCOPE-01
         description: Active dashboard scopes live on dashboardStore and are runtime-only. On-chain includes walletId, networkMode, addressType, and accountId. Lightning includes walletId and networkMode. Arkade includes walletId, networkMode, and arkadeAccountId. Bark includes walletId and networkMode. Each rail starts as none. Network-switch loading and active scopes are independent fields
@@ -452,18 +494,26 @@ feature:
         implemented_by:
           - frontend/src/lib/wallet/__tests__/keyed-dashboard-writes.test.ts
           - frontend/src/hooks/__tests__/useActiveDashboardValues.test.tsx
+      - id: LIFE-SCOPE-13
+        description: commitActiveDashboardScope is the writer of active dashboard scopes. Unlock writes the desired scopes. Lock sets every active scope to none. Create and import commit the new keys. Wallet switch stays unlocked and commits the new wallet's keys. Create, import, and wallet switch do not clear keyed dashboard values from the previous scope. User-facing lockWallet still clears them
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/commit-active-dashboard-scope.test.ts
+          - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
+          - frontend/src/lib/wallet/__tests__/new-wallet.test.ts
+          - frontend/src/stores/__tests__/walletStore-scoped-dashboard.test.ts
     wallet_switch:
       - id: LIFE-WSW-01
         description: >
           Unlocked wallet switch with a live secrets session stays unlocked.
-          It wraps up the outgoing wallet first: on-chain load and save settle,
-          a loaded Arkade session is flushed and closed, Bark is closed, and
-          Lightning runtime state for the outgoing wallet is cleared. Then it
-          persists the outgoing on-chain changeset under the outgoing wallet's
-          descriptor key, detaches in-flight Esplora for that wallet, unloads
-          the outgoing descriptor from the crypto worker, loads the target
-          wallet, hydrates the dashboard from the loaded wallet, and starts
-          that wallet's rails. It does not store-lock and then bootstrap.
+          It wraps up the outgoing on-chain load and save, then persists the
+          outgoing on-chain changeset under the outgoing wallet's descriptor
+          key. It publishes the destination loading snapshot, sets the active
+          wallet id, loads the target wallet, and hydrates the dashboard from
+          the loaded wallet. Arkade, Bark, and Lightning restart because the
+          reconciler sees the new unlocked wallet id. Wallet switch does not
+          close those rails by hand. After reconciler idle, leftover sessions
+          that still belong to the previous wallet are dropped. It does not
+          store-lock and then bootstrap.
       - id: LIFE-WSW-02
         description: While on-chain syncPhase is sync-error, wallet switch skips the outgoing changeset save and keeps the last good persisted outgoing state (LIFE-ONC-GUARD-02)
       - id: LIFE-WSW-03

@@ -5,27 +5,32 @@ import {
   persistNewWalletWithSecrets,
   type SplitWalletSecretsEncryptedBlobs,
 } from '@/db/wallet-persistence'
-import { closeArkadeSessionForWalletSwitch } from '@/lib/arkade/arkade-session-service'
-import { closeBarkSessionForWalletChange } from '@/lib/bark/bark-session-service'
+import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
 import { suggestDefaultWalletName } from '@/lib/wallet/default-wallet-name'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
+import {
+  orchestrateOnchainLoad,
+  publishOnchainLoadStarting,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { orchestrateOnchainSetupAfterPersist } from '@/lib/wallet/lifecycle/onchain-setup-lifecycle'
-import { orchestrateLock } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import { syncLockLifecycleFromWalletStore } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import {
+  readOutgoingWalletDescriptor,
+  restoreOutgoingWalletAfterFailedLoad,
+  wrapUpAndPersistOutgoingWalletForChange,
+} from '@/lib/wallet/outgoing-wallet-change'
+import { dropLeftoverLayer2Sessions } from '@/lib/wallet/session/drop-leftover-layer2-sessions'
+import { awaitRailReconcilerIdle } from '@/lib/wallet/session/rail-reconciler'
+import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
 import { retryInitialEsploraSyncWithWalletStatus } from '@/lib/wallet/wallet-utils'
 import { showInitialSyncFailureToast } from '@/lib/wallet/wallet-sync-error-toast'
 import { invalidateWalletRelatedQueriesAndNotifyOtherTabs } from '@/lib/wallet/wallet-query-cache-sync'
 import { ensureWalletSecretsSession } from '@/lib/wallet/wallet-secrets-session'
 import { sanitizeErrorMessageForUi } from '@/lib/shared/sanitize-error-for-ui'
 import { errorMessage } from '@/lib/shared/utils'
-import { startAutoLockTimer } from '@/stores/sessionStore'
 import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
 import { ensureSecretsChannel } from '@/workers/secrets-channel'
-import {
-  releasePreviousWalletDashboardSession,
-  startArkadeSessionForNewWallet,
-  startBarkSessionForNewWallet,
-} from '@/lib/wallet/new-wallet-dashboard-session'
-import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 export type NewWalletRowInsert = {
   name: string
@@ -73,29 +78,60 @@ export async function prepareNewWalletEncryption(
   return toBitcoinNetwork(networkMode)
 }
 
-function activateNewWallet(walletId: number, firstAddress: string): void {
+function activateCreatedWalletIdentity(
+  descriptorScope: OnchainRailDescriptorScope,
+  sessionAlreadyUnlocked: boolean,
+): void {
+  // Publish loading before the identity or unlock change so the reconciler
+  // adopts this create load instead of starting on-chain and postUnlock.
+  if (sessionAlreadyUnlocked) {
+    publishOnchainLoadStarting(descriptorScope)
+  }
+  // Lock is a global session state. Changing the active wallet does not lock.
+  useWalletStore.getState().setActiveWallet(descriptorScope.walletId)
+  if (sessionAlreadyUnlocked) return
+  publishOnchainLoadStarting(descriptorScope)
+  // Unlock before any wallet data load. Locked sessions must not decrypt or open WASM.
+  useWalletStore.getState().setWalletStatus('unlocked')
+  syncLockLifecycleFromWalletStore()
+}
+
+async function activateNewWallet(walletId: number, firstAddress: string): Promise<void> {
   const walletState = useWalletStore.getState()
-  releasePreviousWalletDashboardSession()
-  walletState.clearArkadeDashboardState()
-  walletState.setActiveWallet(walletId)
-  walletState.commitLoadedDescriptorWallet({
+  const previousWalletWasUnlocked =
+    walletState.activeWalletId != null && walletState.walletStatus === 'unlocked'
+  const outgoing = previousWalletWasUnlocked ? readOutgoingWalletDescriptor() : null
+  if (previousWalletWasUnlocked) {
+    await awaitInFlightWalletSecretsWrites()
+    await wrapUpAndPersistOutgoingWalletForChange()
+  }
+  const descriptorScope = {
+    walletId,
     networkMode: walletState.networkMode,
     addressType: walletState.addressType,
     accountId: walletState.accountId,
-  })
-  walletState.writeOnchainDashboard(
-    {
-      walletId,
-      networkMode: walletState.networkMode,
-      addressType: walletState.addressType,
-      accountId: walletState.accountId,
-    },
-    { currentAddress: firstAddress },
+  }
+  activateCreatedWalletIdentity(
+    descriptorScope,
+    useWalletStore.getState().walletStatus === 'unlocked',
   )
-  walletState.setWalletStatus('unlocked')
-  startArkadeSessionForNewWallet(walletId, walletState.networkMode)
-  startBarkSessionForNewWallet(walletId, walletState.networkMode)
-  startAutoLockTimer(() => void orchestrateLock())
+  try {
+    await orchestrateOnchainLoad({
+      ...descriptorScope,
+      clearLastSyncTime: true,
+    })
+  } catch (loadError) {
+    if (outgoing != null) {
+      await restoreOutgoingWalletAfterFailedLoad(outgoing)
+    }
+    throw loadError
+  }
+  if (previousWalletWasUnlocked) {
+    await awaitRailReconcilerIdle()
+    dropLeftoverLayer2Sessions()
+  }
+  useWalletStore.getState().writeOnchainDashboard(descriptorScope, { currentAddress: firstAddress })
+  commitActiveDashboardScope()
 }
 
 function recordInitialSyncFailure(
@@ -171,9 +207,7 @@ export async function persistAndActivateNewWallet(
     invalidateWalletRelatedQueriesAndNotifyOtherTabs(queryClient)
   }
 
-  await closeArkadeSessionForWalletSwitch()
-  await closeBarkSessionForWalletChange()
-  activateNewWallet(walletId, firstAddress)
+  await activateNewWallet(walletId, firstAddress)
   await runInitialOnchainSetup(walletId)
   return walletId
 }

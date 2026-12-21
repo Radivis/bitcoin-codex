@@ -5,11 +5,17 @@ type TrackedNetworkSwitch = {
   settled: Promise<void>
 }
 
+type TrackedWalletSwitch = {
+  targetWalletId: number
+  settled: Promise<void>
+}
+
 let activeNetworkSwitchController: AbortController | null = null
 let networkSwitchChain: Promise<unknown> = Promise.resolve()
 let activeNetworkSwitch: TrackedNetworkSwitch | null = null
+let activeWalletSwitch: TrackedWalletSwitch | null = null
 
-/** Abort any network switch still in progress and return the signal for the new one. */
+/** Abort any network or wallet switch still in progress and return the signal for the new one. */
 export function startNetworkSwitch(): AbortSignal {
   activeNetworkSwitchController?.abort()
   const controller = new AbortController()
@@ -18,7 +24,7 @@ export function startNetworkSwitch(): AbortSignal {
 }
 
 /**
- * Run one network or address-type switch at a time. The writer lock is
+ * Run one network, address-type, or wallet switch at a time. The writer lock is
  * reentrant for every caller while it is held, so a newer switch would
  * otherwise load its wallet before the switch it replaced has persisted
  * that wallet.
@@ -67,9 +73,39 @@ export function trackNetworkSwitch(
   })
 }
 
+/** True while a wallet switch tracked by {@link trackWalletSwitch} has not settled. */
+export function isWalletSwitchInFlight(): boolean {
+  return activeWalletSwitch != null
+}
+
+/** Wallet the tracked switch is loading, or null when no wallet switch is running. */
+export function inFlightWalletSwitchTarget(): number | null {
+  return activeWalletSwitch?.targetWalletId ?? null
+}
+
+/**
+ * Remember the wallet switch that started, so choosing that same wallet again
+ * can be ignored while it is still loading.
+ */
+export function trackWalletSwitch(
+  switchPromise: Promise<unknown>,
+  targetWalletId: number,
+): void {
+  const settled = switchPromise.then(
+    () => undefined,
+    () => undefined,
+  )
+  const trackedSwitch = { targetWalletId, settled }
+  activeWalletSwitch = trackedSwitch
+  void settled.then(() => {
+    if (activeWalletSwitch === trackedSwitch) activeWalletSwitch = null
+  })
+}
+
 export function resetNetworkSwitchQueueForTests(): void {
   networkSwitchChain = Promise.resolve()
   activeNetworkSwitch = null
+  activeWalletSwitch = null
   activeNetworkSwitchController = null
 }
 
