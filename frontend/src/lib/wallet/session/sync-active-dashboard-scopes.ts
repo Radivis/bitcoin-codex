@@ -48,11 +48,6 @@ export function commitActiveDashboardScope(): void {
   setActiveDashboardScopes(nextScopes)
 }
 
-/** @deprecated Use commitActiveDashboardScope. Kept for the existing WSW-04 tests. */
-export function syncActiveDashboardScopesFromSession(): void {
-  commitActiveDashboardScope()
-}
-
 export function startActiveDashboardScopeWriter(): () => void {
   commitActiveDashboardScope()
   const unsubscribeWallet = useWalletStore.subscribe(commitActiveDashboardScope)

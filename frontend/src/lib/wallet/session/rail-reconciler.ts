@@ -59,6 +59,9 @@ type RailSlot = {
   lastAppliedIdentity: UnlockedIdentity | null
   applyInFlight: boolean
   applyQueued: boolean
+  // Lightning connection add/remove keeps the same desired key, so a normal
+  // reconcile would leave the rail as-is. Handling Lightning more gracefully
+  // is planned.
   forceRefresh: boolean
 }
 
@@ -198,6 +201,11 @@ type ActiveRailReconciler = {
 
 let activeRailReconciler: ActiveRailReconciler | null = null
 
+/**
+ * Restart a rail whose desired key did not change.
+ * Needed for Lightning connection add/remove at the moment. Handling Lightning
+ * more gracefully is planned.
+ */
 export async function refreshRail(rail: RailId): Promise<void> {
   if (activeRailReconciler == null) return
   await activeRailReconciler.refresh(rail)
@@ -253,6 +261,8 @@ export function startRailReconciler(
     const context = readWalletSessionContext()
     const nextIdentity = unlockedIdentityFromContext(context)
     const slot = slots[rail]
+    // Same desired key, forced restart. Lightning connection changes need this
+    // until Lightning can apply those changes without tearing the rail down.
     const forceRefresh = slot.forceRefresh
     slot.forceRefresh = false
 
@@ -369,6 +379,8 @@ export function startRailReconciler(
   }
 
   async function refreshRunningRail(rail: RailId): Promise<void> {
+    // Lightning connection add/remove is the current caller. Handling Lightning
+    // more gracefully is planned.
     slots[rail].forceRefresh = true
     scheduleRail(rail)
     await waitUntilIdle()
