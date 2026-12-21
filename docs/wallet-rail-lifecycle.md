@@ -191,7 +191,7 @@ async function requireUnlockedWallet(action: () => void | Promise<void>): Promis
 |------|---------------------|------------------------|
 | **Network drawer / address type** | The header network drawer and the Settings address-type card render while locked. | Applying a switch that loads a different descriptor → `requireUnlockedWallet`, then the descriptor-wallet switch mutation. |
 | **Lab** | Lab has **its own** chain DB, entities, and simulated wallets. Browsing blocks, lab entities, and lab-only mining do not require Bitcoin Codex wallet hydration. | Operations that credit **your** Bitcoin Codex wallet (e.g. mine block reward to “Wallet”, lab sends that use the live receive address) → `requireUnlockedWallet` before proceeding. Lab may still switch **network mode** to `lab` on entry (`runLabRouteBeforeLoad`); that is network UX, not a substitute for unlock on wallet-backed actions. |
-| **Setup** | Create/import flows manage their own password/session steps. | After persist, await load inside `orchestrateOnchainSetupAfterPersist`, then navigate. The `setupInitial` full scan continues in the background and must not block that navigation. |
+| **Setup** | Create/import flows manage their own password/session steps. | After persist, unlock the new wallet if the session is not already unlocked, then load WASM, then navigate. Lock is global, so adding a wallet while unlocked does not lock. `orchestrateOnchainSetupAfterPersist` starts the `setupInitial` full scan without a second load. The scan continues in the background and must not block that navigation. |
 
 **Anti-pattern:** Treating `/settings` or `/lab` like `/wallet` for route-wide hydration so bootstrap runs on navigation.
 

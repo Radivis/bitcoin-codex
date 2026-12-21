@@ -1,4 +1,5 @@
 import { useWalletStore } from '@/stores/walletStore'
+import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import {
@@ -393,8 +394,8 @@ export async function awaitOnchainLoadQuiescence(): Promise<void> {
 }
 
 /**
- * Import/create paths hydrate WASM outside orchestrateOnchainLoad. Mark the rail loaded and
- * configure sync/save so dashboard controls (e.g. rail-sync-onchain) appear without a second load.
+ * Test helper that marks the on-chain rail loaded without a WASM load.
+ * Create and import go through orchestrateOnchainLoad instead.
  */
 export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadParams): void {
   const current = getOnchainLoadLifecycleSnapshot()
@@ -425,7 +426,16 @@ export function markOnchainRailLoadedAfterExternalHydration(params: OnchainLoadP
   }
 }
 
+const WALLET_DATA_LOAD_REQUIRES_UNLOCKED = 'Wallet data load requires an unlocked wallet'
+
+function assertWalletUnlockedForDataLoad(): void {
+  if (!walletIsUnlockedOrSyncing(useWalletStore.getState().walletStatus)) {
+    throw new Error(WALLET_DATA_LOAD_REQUIRES_UNLOCKED)
+  }
+}
+
 export async function orchestrateOnchainLoad(params: OnchainLoadParams): Promise<void> {
+  assertWalletUnlockedForDataLoad()
   if (isOnchainLoadFailedForScope(params) && !params.allowRetryFromError) {
     return
   }

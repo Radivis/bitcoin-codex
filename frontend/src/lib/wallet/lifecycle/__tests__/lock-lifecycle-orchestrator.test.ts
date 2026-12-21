@@ -179,6 +179,9 @@ vi.mock('@/lib/shared/app-query-client', () => ({
 const walletStoreState = {
   activeWalletId: null as number | null,
   walletStatus: 'none' as 'none' | 'locked' | 'unlocked' | 'syncing',
+  setWalletStatus: (walletStatus: 'none' | 'locked' | 'unlocked' | 'syncing') => {
+    walletStoreState.walletStatus = walletStatus
+  },
 }
 
 vi.mock('@/stores/walletStore', async (importOriginal) => {
@@ -218,9 +221,7 @@ describe('lock-lifecycle-orchestrator', () => {
     lockAndPurgeSensitiveRuntimeState.mockResolvedValue(undefined)
     awaitRailReconcilerIdle.mockResolvedValue(undefined)
     dropLeftoverLayer2Sessions.mockReset()
-    orchestrateOnchainLoad.mockImplementation(async () => {
-      walletStoreState.walletStatus = 'unlocked'
-    })
+    orchestrateOnchainLoad.mockResolvedValue(undefined)
     orchestrateOnchainPostUnlockSync.mockResolvedValue(undefined)
     awaitOnchainLoadQuiescence.mockResolvedValue(undefined)
     awaitArkadeLoadQuiescence.mockResolvedValue(undefined)
@@ -276,7 +277,6 @@ describe('lock-lifecycle-orchestrator', () => {
       () =>
         new Promise<void>((resolve) => {
           releaseLoad = () => {
-            walletStoreState.walletStatus = 'unlocked'
             resolve()
           }
         }),
@@ -343,7 +343,6 @@ describe('lock-lifecycle-orchestrator', () => {
     )
     orchestrateOnchainLoad.mockImplementation(async () => {
       callOrder.push('unlock-load')
-      walletStoreState.walletStatus = 'unlocked'
     })
     lockAndPurgeSensitiveRuntimeState.mockImplementation(async () => {
       callOrder.push('lock')
@@ -421,25 +420,46 @@ describe('lock-lifecycle-orchestrator', () => {
     })
   })
 
-  it('orchestrateManualUnlock fails when on-chain load completes without unlocking wallet', async () => {
+  it('orchestrateManualUnlock unlocks before on-chain load', async () => {
     walletStoreState.activeWalletId = 1
     walletStoreState.walletStatus = 'locked'
     syncLockLifecycleWithActiveWallet(1)
-    orchestrateOnchainLoad.mockResolvedValue(undefined)
-
-    await expect(
-      orchestrateManualUnlock({
-        ...unlockParams,
-        password: 'secret',
-      }),
-    ).rejects.toThrow('Wallet unlock did not complete')
-
-    expect(endWalletSecretsSession).toHaveBeenCalledTimes(1)
-    expect(walletStoreState.walletStatus).toBe('locked')
-    expect(getLockLifecycleSnapshot()).toEqual({
-      phase: 'locked',
-      operation: 'none',
+    const callOrder: string[] = []
+    const originalSetWalletStatus = walletStoreState.setWalletStatus
+    walletStoreState.setWalletStatus = (walletStatus) => {
+      originalSetWalletStatus(walletStatus)
+      if (walletStatus === 'unlocked') {
+        callOrder.push('unlock')
+      }
+    }
+    orchestrateOnchainLoad.mockImplementation(async () => {
+      callOrder.push('load')
+      expect(walletStoreState.walletStatus).toBe('unlocked')
+      expect(getLockLifecycleSnapshot().phase).toBe('unlocked')
     })
+
+    await orchestrateManualUnlock({
+      ...unlockParams,
+      password: 'secret',
+    })
+
+    expect(callOrder).toEqual(['unlock', 'load'])
+    walletStoreState.setWalletStatus = originalSetWalletStatus
+  })
+
+  it('orchestrateBootstrapUnlock unlocks before on-chain load', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'locked'
+    syncLockLifecycleWithActiveWallet(1)
+    orchestrateOnchainLoad.mockImplementation(async () => {
+      expect(walletStoreState.walletStatus).toBe('unlocked')
+      expect(getLockLifecycleSnapshot().phase).toBe('unlocked')
+    })
+
+    await orchestrateBootstrapUnlock(unlockParams)
+
+    expect(orchestrateOnchainLoad).toHaveBeenCalledTimes(1)
+    expect(walletStoreState.walletStatus).toBe('unlocked')
   })
 
   it('orchestrateManualUnlock does not start Arkade Bark or Lightning', async () => {

@@ -5,25 +5,24 @@ import {
   persistNewWalletWithSecrets,
   type SplitWalletSecretsEncryptedBlobs,
 } from '@/db/wallet-persistence'
+import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
 import { suggestDefaultWalletName } from '@/lib/wallet/default-wallet-name'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
-import { markOnchainRailLoadedAfterExternalHydration } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import { orchestrateOnchainLoad } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { orchestrateOnchainSetupAfterPersist } from '@/lib/wallet/lifecycle/onchain-setup-lifecycle'
-import {
-  orchestrateLock,
-  syncLockLifecycleFromWalletStore,
-} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import { syncLockLifecycleFromWalletStore } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import { dropLeftoverLayer2Sessions } from '@/lib/wallet/session/drop-leftover-layer2-sessions'
+import { awaitRailReconcilerIdle } from '@/lib/wallet/session/rail-reconciler'
+import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
 import { retryInitialEsploraSyncWithWalletStatus } from '@/lib/wallet/wallet-utils'
 import { showInitialSyncFailureToast } from '@/lib/wallet/wallet-sync-error-toast'
 import { invalidateWalletRelatedQueriesAndNotifyOtherTabs } from '@/lib/wallet/wallet-query-cache-sync'
 import { ensureWalletSecretsSession } from '@/lib/wallet/wallet-secrets-session'
 import { sanitizeErrorMessageForUi } from '@/lib/shared/sanitize-error-for-ui'
 import { errorMessage } from '@/lib/shared/utils'
-import { startAutoLockTimer } from '@/stores/sessionStore'
 import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
 import { ensureSecretsChannel } from '@/workers/secrets-channel'
-import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
-import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 export type NewWalletRowInsert = {
   name: string
@@ -71,28 +70,36 @@ export async function prepareNewWalletEncryption(
   return toBitcoinNetwork(networkMode)
 }
 
-function activateNewWallet(walletId: number, firstAddress: string): void {
+async function activateNewWallet(walletId: number, firstAddress: string): Promise<void> {
   const walletState = useWalletStore.getState()
+  const previousWalletWasUnlocked =
+    walletState.activeWalletId != null && walletState.walletStatus === 'unlocked'
+  if (previousWalletWasUnlocked) {
+    await awaitInFlightWalletSecretsWrites()
+  }
   const descriptorScope = {
     walletId,
     networkMode: walletState.networkMode,
     addressType: walletState.addressType,
     accountId: walletState.accountId,
   }
-  // Mark loaded before the wallet id or unlock is visible so the reconciler
-  // adopts this snapshot instead of starting a second on-chain load.
-  markOnchainRailLoadedAfterExternalHydration(descriptorScope)
+  // Lock is a global session state. Changing the active wallet does not lock.
   walletState.setActiveWallet(walletId)
-  walletState.commitLoadedDescriptorWallet({
-    networkMode: descriptorScope.networkMode,
-    addressType: descriptorScope.addressType,
-    accountId: descriptorScope.accountId,
+  if (useWalletStore.getState().walletStatus !== 'unlocked') {
+    // Unlock before any wallet data load. Locked sessions must not decrypt or open WASM.
+    useWalletStore.getState().setWalletStatus('unlocked')
+    syncLockLifecycleFromWalletStore()
+  }
+  if (previousWalletWasUnlocked) {
+    await awaitRailReconcilerIdle()
+    dropLeftoverLayer2Sessions()
+  }
+  await orchestrateOnchainLoad({
+    ...descriptorScope,
+    clearLastSyncTime: true,
   })
-  walletState.writeOnchainDashboard(descriptorScope, { currentAddress: firstAddress })
-  walletState.setWalletStatus('unlocked')
-  syncLockLifecycleFromWalletStore()
+  useWalletStore.getState().writeOnchainDashboard(descriptorScope, { currentAddress: firstAddress })
   commitActiveDashboardScope()
-  startAutoLockTimer(() => void orchestrateLock())
 }
 
 function recordInitialSyncFailure(
@@ -168,7 +175,7 @@ export async function persistAndActivateNewWallet(
     invalidateWalletRelatedQueriesAndNotifyOtherTabs(queryClient)
   }
 
-  activateNewWallet(walletId, firstAddress)
+  await activateNewWallet(walletId, firstAddress)
   await runInitialOnchainSetup(walletId)
   return walletId
 }

@@ -29,6 +29,7 @@ const writeOnchainDashboard = vi.fn()
 const commitLoadedDescriptorWallet = vi.fn()
 const walletState = {
   activeWalletId: 1 as number | null,
+  walletStatus: 'unlocked' as 'none' | 'locked' | 'unlocked',
   networkMode: 'testnet' as const,
   addressType: AddressType.Taproot,
   accountId: 0,
@@ -77,6 +78,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
     useWalletStore: {
       getState: () => ({
         activeWalletId: walletState.activeWalletId,
+        walletStatus: walletState.walletStatus,
         networkMode: walletState.networkMode,
         addressType: walletState.addressType,
         accountId: walletState.accountId,
@@ -154,6 +156,7 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     refreshWalletStoreFromLoadedBdk.mockResolvedValue(undefined)
     startAutoLockTimer.mockReturnValue(undefined)
     walletState.activeWalletId = 1
+    walletState.walletStatus = 'unlocked'
     walletState.networkMode = 'testnet'
     walletState.addressType = AddressType.Taproot
     walletState.accountId = 0
@@ -171,6 +174,16 @@ describe('onchain-load-lifecycle-orchestrator', () => {
       syncPhase: 'not-configured',
       savePhase: 'not-configured',
     })
+  })
+
+  it('orchestrateOnchainLoad refuses to load while the wallet is locked', async () => {
+    walletState.walletStatus = 'locked'
+
+    await expect(orchestrateOnchainLoad(loadParams)).rejects.toThrow(
+      'Wallet data load requires an unlocked wallet',
+    )
+    expect(resolveDescriptorWallet).not.toHaveBeenCalled()
+    expect(loadWallet).not.toHaveBeenCalled()
   })
 
   it('orchestrateOnchainLoad transitions loading to loaded', async () => {

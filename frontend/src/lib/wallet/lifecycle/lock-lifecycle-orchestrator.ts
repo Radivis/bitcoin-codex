@@ -132,10 +132,17 @@ function revertAfterUnlockFailure(): void {
     setSnapshot({ phase: 'no-lock', operation: 'none' })
     return
   }
+  useWalletStore.getState().setWalletStatus('locked')
   setSnapshot({ phase: 'locked', operation: 'none' })
 }
 
+function unlockWalletSessionBeforeDataLoad(): void {
+  useWalletStore.getState().setWalletStatus('unlocked')
+  setPhase('unlocked')
+}
+
 async function runUnlockLoad(params: UnlockLoadParams): Promise<void> {
+  unlockWalletSessionBeforeDataLoad()
   await runPendingWalletDataMigrationsForUnlock()
   await waitForCryptoWorkerHealthy()
   await orchestrateOnchainLoad({
@@ -356,10 +363,6 @@ async function runManualUnlockWork(params: ManualUnlockParams): Promise<void> {
     } catch (error) {
       await endWalletSecretsSession()
       throw error
-    }
-    if (!isWalletStoreUnlocked()) {
-      await endWalletSecretsSession()
-      throw new Error('Wallet unlock did not complete')
     }
     setSnapshot({ phase: 'unlocked', operation: 'none' })
   } catch (error) {

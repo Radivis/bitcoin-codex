@@ -92,7 +92,7 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
     }
   })
 
-  it('runs load then starts one setupInitial full scan without waiting for it', async () => {
+  it('setup after persist starts setupInitial without a second on-chain load', async () => {
     let resolveSync: (() => void) | undefined
     orchestrateOnchainSyncThenSave.mockReturnValue(
       new Promise<void>((resolve) => {
@@ -102,13 +102,7 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
 
     await orchestrateOnchainSetupAfterPersist(setupParams)
 
-    expect(orchestrateOnchainLoad).toHaveBeenCalledWith({
-      walletId: 1,
-      networkMode: 'signet',
-      addressType: 'taproot',
-      accountId: 0,
-      clearLastSyncTime: true,
-    })
+    expect(orchestrateOnchainLoad).not.toHaveBeenCalled()
     expect(orchestrateOnchainSyncThenSave).toHaveBeenCalledTimes(1)
     expect(orchestrateOnchainSyncThenSave).toHaveBeenCalledWith({
       walletId: 1,
@@ -137,7 +131,7 @@ describe('LIFE-ONC-SETUP-01 orchestrateOnchainSetupAfterPersist', () => {
       networkMode: 'lab',
     })
 
-    expect(orchestrateOnchainLoad).toHaveBeenCalled()
+    expect(orchestrateOnchainLoad).not.toHaveBeenCalled()
     expect(orchestrateOnchainSyncThenSave).not.toHaveBeenCalled()
     expect(getBalance).toHaveBeenCalled()
     expect(getTransactionList).toHaveBeenCalled()

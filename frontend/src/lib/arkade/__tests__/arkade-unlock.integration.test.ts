@@ -145,7 +145,7 @@ describe('orchestrateArkadeLoad after unlock (integration)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     unlockCallOrder.length = 0
-    walletStoreState.walletStatus = 'none'
+    walletStoreState.walletStatus = 'unlocked'
     orchestrateArkadeLoadMock.mockResolvedValue(undefined)
   })
 

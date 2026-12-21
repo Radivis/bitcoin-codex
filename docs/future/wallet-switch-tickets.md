@@ -19,7 +19,7 @@ Each ticket writes or extends the yaml contracts first, then follows the TDD pro
 
 ## Why this order
 
-Wallet switching today store-locks, sets `activeWalletId`, and relies on bootstrap to load the next wallet. It does not persist the outgoing BDK changeset, does not go through `orchestrateLock`, and does not unload the crypto worker. Network switching already saves, loads, commits, and stays unlocked.
+Wallet switching today sets `activeWalletId` and stays unlocked. The reconciler restarts rails for the new wallet. It does not persist the outgoing BDK changeset, does not go through `orchestrateLock`, and does not unload the crypto worker. Network switching already saves, loads, commits, and stays unlocked.
 
 Two cleanups make that product work safe:
 

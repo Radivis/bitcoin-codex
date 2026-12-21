@@ -489,7 +489,7 @@ describe('startRailReconciler', () => {
     expect(drivers.lightning.start).toHaveBeenCalledWith(lightningDesiredScope())
   })
 
-  it('reconciler stop rejection is caught and does not clear running state until stop succeeds', async () => {
+  it('reconciler stop rejection is caught and a later reconcile can stop again from the snapshot', async () => {
     useFeatureStore.setState({ isLightningEnabled: true })
     markLightningLoaded()
     start()
@@ -498,11 +498,12 @@ describe('startRailReconciler', () => {
     drivers.lightning.stop.mockRejectedValueOnce(new Error('stop failed'))
     useFeatureStore.setState({ isLightningEnabled: false })
     await flushReconcile()
-    expect(drivers.lightning.stop).toHaveBeenCalledTimes(1)
+    const stopsAfterFailedStop = drivers.lightning.stop.mock.calls.length
+    expect(stopsAfterFailedStop).toBeGreaterThanOrEqual(1)
 
     useFeatureStore.setState({ isPeriodicSyncEnabled: true })
     await flushReconcile()
-    expect(drivers.lightning.stop).toHaveBeenCalledTimes(2)
+    expect(drivers.lightning.stop.mock.calls.length).toBeGreaterThan(stopsAfterFailedStop)
   })
 
   it('late feature hydration starts optional rails that unlock skipped', async () => {
@@ -921,6 +922,33 @@ describe('startRailReconciler', () => {
 
   it('refreshRail throws when the reconciler is not started', async () => {
     await expect(refreshRail('lightning')).rejects.toThrow('Rail reconciler is not started')
+  })
+
+  it('awaitRailReconcilerIdle throws when the reconciler is not started', async () => {
+    await expect(awaitRailReconcilerIdle()).rejects.toThrow('Rail reconciler is not started')
+  })
+
+  it('failed rail stop clears runningKey so the rail can start again', async () => {
+    useFeatureStore.setState({ isLightningEnabled: true })
+    markLightningLoaded()
+    start()
+    await flushReconcile()
+
+    drivers.lightning.stop.mockRejectedValueOnce(new Error('stop failed'))
+    setLockPhase('locked')
+    useWalletStore.setState({ walletStatus: 'locked' })
+    await flushReconcile()
+    expect(drivers.lightning.stop.mock.calls.length).toBeGreaterThanOrEqual(1)
+
+    lightningLoadSnapshot.loadPhase = 'not-configured'
+    lightningLoadSnapshot.networkMode = null
+    lightningLoadSnapshot.railScope = null
+    lastLightningLoadParams.current = null
+    setLockPhase('unlocked')
+    useWalletStore.setState({ walletStatus: 'unlocked' })
+    await flushReconcile()
+
+    expect(drivers.lightning.start).toHaveBeenCalledTimes(1)
   })
 
   it('refreshRail resolves when the refreshed rail is idle even if another rail is still starting', async () => {

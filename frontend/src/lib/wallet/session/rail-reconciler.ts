@@ -212,7 +212,9 @@ export async function refreshRail(rail: RailId): Promise<void> {
 }
 
 export async function awaitRailReconcilerIdle(): Promise<void> {
-  if (activeRailReconciler == null) return
+  if (activeRailReconciler == null) {
+    throw new Error(RAIL_RECONCILER_NOT_STARTED)
+  }
   await activeRailReconciler.idle()
 }
 
@@ -319,7 +321,6 @@ export function startRailReconciler(
     if (slot.runningKey === desiredKey) return
     if (slot.runningKey != null && slot.runningKey !== desiredKey) {
       await stopRunningRailIfNeeded(rail)
-      if (slot.runningKey != null) return
     }
     await startDesiredRail(rail, desired)
   }
@@ -351,7 +352,7 @@ export function startRailReconciler(
     try {
       await drivers[rail].stop()
     } catch {
-      return
+      // Stop errors stay with leftover drop. Clear the key so a later start is not skipped.
     }
     slot.runningKey = null
   }

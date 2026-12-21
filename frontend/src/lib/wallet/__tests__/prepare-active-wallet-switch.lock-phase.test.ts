@@ -50,7 +50,7 @@ describe('prepareActiveWalletSwitch lock phase', () => {
     syncLockLifecycleFromWalletStore()
   })
 
-  it('prepareActiveWalletSwitch syncs lock phase before setActiveWallet', async () => {
+  it('prepareActiveWalletSwitch keeps the session unlocked when activeWalletId changes', async () => {
     expect(getLockLifecycleSnapshot().phase).toBe('unlocked')
 
     const sessionKindsWhenActiveWalletChanges: string[] = []
@@ -62,9 +62,10 @@ describe('prepareActiveWalletSwitch lock phase', () => {
     await prepareActiveWalletSwitch(42)
     unsubscribe()
 
-    expect(sessionKindsWhenActiveWalletChanges).toEqual(['locked'])
+    expect(sessionKindsWhenActiveWalletChanges).toEqual(['unlocked'])
     expect(useWalletStore.getState().activeWalletId).toBe(42)
-    expect(getLockLifecycleSnapshot().phase).toBe('locked')
-    expect(readWalletSessionContext()).toEqual({ kind: 'locked', walletId: 42 })
+    expect(useWalletStore.getState().walletStatus).toBe('unlocked')
+    expect(getLockLifecycleSnapshot().phase).toBe('unlocked')
+    expect(readWalletSessionContext().kind).toBe('unlocked')
   })
 })

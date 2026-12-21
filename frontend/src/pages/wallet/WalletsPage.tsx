@@ -23,7 +23,7 @@ export function WalletsPage() {
 
   /**
    * Delete requires this wallet to be active and (for the mainnet check) eventually unlocked.
-   * Reuse the same lock/switch pattern as selecting a wallet, then open Management with
+   * Reuse the same wallet-switch path as selecting a wallet, then open Management with
    * `openDelete` so the delete flow runs there.
    */
   const handleDeleteWalletIntent = async (event: React.MouseEvent, walletId: number) => {

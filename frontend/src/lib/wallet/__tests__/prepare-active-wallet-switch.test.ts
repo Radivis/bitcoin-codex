@@ -82,7 +82,7 @@ describe('prepareActiveWalletSwitch', () => {
     } as ReturnType<typeof useWalletStore.getState>)
   })
 
-  it('prepareActiveWalletSwitch store-locks without closing rails by hand', async () => {
+  it('prepareActiveWalletSwitch stays unlocked and does not store-lock', async () => {
     const callOrder: string[] = []
 
     mockAwaitInFlightWalletSecretsWrites.mockImplementation(async () => {
@@ -93,9 +93,6 @@ describe('prepareActiveWalletSwitch', () => {
     })
     mockSetActiveWallet.mockImplementation(() => {
       callOrder.push('setActiveWallet')
-    })
-    mockSyncLockLifecycleFromWalletStore.mockImplementation(() => {
-      callOrder.push('syncLockPhase')
     })
     mockCommitActiveDashboardScope.mockImplementation(() => {
       callOrder.push('commitDashboardScope')
@@ -112,13 +109,11 @@ describe('prepareActiveWalletSwitch', () => {
     expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
     expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
     expect(mockPurgeLightningConnectionsFromMemory).not.toHaveBeenCalled()
-    expect(mockLockWalletKeepingKeyedDashboardMaps).toHaveBeenCalledOnce()
+    expect(mockLockWalletKeepingKeyedDashboardMaps).not.toHaveBeenCalled()
     expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
     expect(mockCommitActiveDashboardScope).toHaveBeenCalledOnce()
     expect(callOrder).toEqual([
       'awaitSecrets',
-      'lockWallet',
-      'syncLockPhase',
       'setActiveWallet',
       'commitDashboardScope',
       'reconcilerIdle',

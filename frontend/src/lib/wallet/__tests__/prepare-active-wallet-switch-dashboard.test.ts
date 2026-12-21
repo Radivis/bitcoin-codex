@@ -46,7 +46,7 @@ describe('prepareActiveWalletSwitch dashboard maps', () => {
 
     const previousKey = onchainRailDescriptorScopeKey(PREVIOUS_ONCHAIN_SCOPE)
     expect(useWalletStore.getState().activeWalletId).toBe(2)
-    expect(useWalletStore.getState().walletStatus).toBe('locked')
+    expect(useWalletStore.getState().walletStatus).toBe('unlocked')
     expect(useWalletStore.getState().onchainDashboardByScope[previousKey]?.currentAddress).toBe(
       'tb1qkeep',
     )

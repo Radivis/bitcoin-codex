@@ -448,7 +448,7 @@ describe('productionRailDrivers', () => {
     expect(forgetLightningWallet).toHaveBeenCalledWith(7)
   })
 
-  it('lightning stop purges the active wallet when lastLightningWalletId is stale', async () => {
+  it('lightning stop forgets the snapshot wallet when lastLightningWalletId is stale', async () => {
     await productionRailDrivers.lightning.start({
       rail: 'lightning',
       scope: { walletId: 7, networkMode: 'signet' },
