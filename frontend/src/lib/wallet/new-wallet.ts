@@ -5,12 +5,13 @@ import {
   persistNewWalletWithSecrets,
   type SplitWalletSecretsEncryptedBlobs,
 } from '@/db/wallet-persistence'
-import { closeArkadeSessionForWalletSwitch } from '@/lib/arkade/arkade-session-service'
-import { closeBarkSessionForWalletChange } from '@/lib/bark/bark-session-service'
 import { suggestDefaultWalletName } from '@/lib/wallet/default-wallet-name'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import { orchestrateOnchainSetupAfterPersist } from '@/lib/wallet/lifecycle/onchain-setup-lifecycle'
-import { orchestrateLock } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import {
+  orchestrateLock,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { retryInitialEsploraSyncWithWalletStatus } from '@/lib/wallet/wallet-utils'
 import { showInitialSyncFailureToast } from '@/lib/wallet/wallet-sync-error-toast'
 import { invalidateWalletRelatedQueriesAndNotifyOtherTabs } from '@/lib/wallet/wallet-query-cache-sync'
@@ -20,11 +21,7 @@ import { errorMessage } from '@/lib/shared/utils'
 import { startAutoLockTimer } from '@/stores/sessionStore'
 import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
 import { ensureSecretsChannel } from '@/workers/secrets-channel'
-import {
-  releasePreviousWalletDashboardSession,
-  startArkadeSessionForNewWallet,
-  startBarkSessionForNewWallet,
-} from '@/lib/wallet/new-wallet-dashboard-session'
+import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 export type NewWalletRowInsert = {
@@ -75,8 +72,6 @@ export async function prepareNewWalletEncryption(
 
 function activateNewWallet(walletId: number, firstAddress: string): void {
   const walletState = useWalletStore.getState()
-  releasePreviousWalletDashboardSession()
-  walletState.clearArkadeDashboardState()
   walletState.setActiveWallet(walletId)
   walletState.commitLoadedDescriptorWallet({
     networkMode: walletState.networkMode,
@@ -93,8 +88,8 @@ function activateNewWallet(walletId: number, firstAddress: string): void {
     { currentAddress: firstAddress },
   )
   walletState.setWalletStatus('unlocked')
-  startArkadeSessionForNewWallet(walletId, walletState.networkMode)
-  startBarkSessionForNewWallet(walletId, walletState.networkMode)
+  syncLockLifecycleFromWalletStore()
+  commitActiveDashboardScope()
   startAutoLockTimer(() => void orchestrateLock())
 }
 
@@ -171,8 +166,6 @@ export async function persistAndActivateNewWallet(
     invalidateWalletRelatedQueriesAndNotifyOtherTabs(queryClient)
   }
 
-  await closeArkadeSessionForWalletSwitch()
-  await closeBarkSessionForWalletChange()
   activateNewWallet(walletId, firstAddress)
   await runInitialOnchainSetup(walletId)
   return walletId

@@ -35,13 +35,18 @@ vi.mock('@/workers/lab-factory', () => ({
   terminateLabWorker: vi.fn(),
 }))
 
+const refreshArkadeSessionAfterNetworkSwitch = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+)
+const refreshBarkSessionAfterNetworkSwitch = vi.hoisted(() => vi.fn())
+
 vi.mock('@/lib/arkade/arkade-session-service', () => ({
-  refreshArkadeSessionAfterNetworkSwitch: vi.fn().mockResolvedValue(undefined),
+  refreshArkadeSessionAfterNetworkSwitch,
   reportArkadeSessionOpenError: vi.fn(),
 }))
 
 vi.mock('@/lib/bark/bark-session-service', () => ({
-  refreshBarkSessionAfterNetworkSwitch: vi.fn(),
+  refreshBarkSessionAfterNetworkSwitch,
 }))
 
 vi.mock('@/stores/dashboardStore', () => ({
@@ -76,13 +81,15 @@ describe('executeNetworkSwitch lab failure', () => {
     expect(wrapUpRailsBeforeNetworkSwitch).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves rail wrap-up to the descriptor switch', async () => {
+  it('executeNetworkSwitch does not refresh Arkade or Bark after commit', async () => {
     await executeNetworkSwitch({ targetNetwork: 'signet' })
 
     expect(switchDescriptorWalletNow).toHaveBeenCalledWith(
       expect.objectContaining({ targetNetworkMode: 'signet' }),
     )
     expect(wrapUpRailsBeforeNetworkSwitch).not.toHaveBeenCalled()
+    expect(refreshArkadeSessionAfterNetworkSwitch).not.toHaveBeenCalled()
+    expect(refreshBarkSessionAfterNetworkSwitch).not.toHaveBeenCalled()
   })
 
   it('leaves rail wrap-up to the lab switch', async () => {

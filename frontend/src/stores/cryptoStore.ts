@@ -11,8 +11,6 @@ import { useWalletStore } from '@/stores/walletStore';
 import { useLightningStore } from '@/stores/lightningStore';
 import { clearAutoLockTimer, clearLegacySessionState } from '@/stores/sessionStore';
 import { awaitArkadeSyncQuiescence } from '@/lib/wallet/lifecycle/arkade-sync-lifecycle-orchestrator';
-import { closeArkadeSession } from '@/lib/arkade/arkade-session-service';
-import { closeBarkSession } from '@/lib/bark/bark-session-service';
 import { endWalletSecretsSessionReliably } from '@/lib/wallet/wallet-secrets-session';
 import { getArkadeWorkerIfExists } from '@/workers/arkade-factory';
 import { awaitLightningPaymentQuiescence } from '@/lib/lightning/lightning-rpc-inflight';
@@ -395,40 +393,18 @@ export const useCryptoStore = create<CryptoState>((set, get) => {
       useLightningStore.getState().purgeLightningConnectionsFromMemory();
       removeLightningConnectionsHydrationQueries();
       removeOnchainDashboardQueries();
-      const closeSessionsPromise = Promise.allSettled([
-        closeArkadeSession(),
-        closeBarkSession(),
-      ]);
-
+      // An in-flight NWC pay has to settle first. Killing the worker mid-call makes the app
+      // report a failure after the hub may already have paid. Other Lightning calls are cut off.
+      await awaitLightningPaymentQuiescence();
+      terminateCryptoWorker();
       try {
-        const [arkadeResult, barkResult] = await closeSessionsPromise;
-        if (arkadeResult.status === 'rejected' && barkResult.status === 'rejected') {
-          throw new AggregateError(
-            [arkadeResult.reason, barkResult.reason],
-            'Failed to close wallet sessions',
-          );
-        }
-        if (arkadeResult.status === 'rejected') {
-          throw arkadeResult.reason;
-        }
-        if (barkResult.status === 'rejected') {
-          throw barkResult.reason;
-        }
+        await endWalletSecretsSessionReliably();
       } finally {
-        // Lock must drop the crypto worker and clear runtime secrets even if session teardown rejects.
-        // An in-flight NWC pay has to settle first. Killing the worker mid-call makes the app
-        // report a failure after the hub may already have paid. Other Lightning calls are cut off.
-        await awaitLightningPaymentQuiescence();
-        terminateCryptoWorker();
-        try {
-          await endWalletSecretsSessionReliably();
-        } finally {
-          // The session ends first, so a lightning worker that a late call starts cannot decrypt.
-          terminateLightningWorker();
-          resetSecretsChannel();
-          clearLegacySessionState();
-          set({ _worker: null, error: null, workerHealth: 'initializing', workerError: null });
-        }
+        // The session ends first, so a lightning worker that a late call starts cannot decrypt.
+        terminateLightningWorker();
+        resetSecretsChannel();
+        clearLegacySessionState();
+        set({ _worker: null, error: null, workerHealth: 'initializing', workerError: null });
       }
     },
 

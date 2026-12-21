@@ -8,7 +8,11 @@ const orchestrateLightningLoad = vi.fn()
 const orchestrateArkadeLoad = vi.fn()
 const orchestrateBarkLoad = vi.fn()
 const closeArkadeSession = vi.fn()
+const closeArkadeSessionForWalletSwitch = vi.fn()
 const closeBarkSession = vi.fn()
+const closeBarkSessionForWalletChange = vi.fn()
+const getArkadeLoadLifecycleSnapshot = vi.fn()
+const getBarkLoadLifecycleSnapshot = vi.fn()
 const removeLightningStateForWallet = vi.fn()
 const purgeLightningConnectionsFromMemory = vi.fn()
 const lockPhaseRef = { current: 'unlocked' as 'unlocked' | 'locked' }
@@ -77,14 +81,20 @@ vi.mock('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator', () => ({
   orchestrateArkadeLoad: (...args: unknown[]) => orchestrateArkadeLoad(...args),
+  getArkadeLoadLifecycleSnapshot: (...args: unknown[]) =>
+    getArkadeLoadLifecycleSnapshot(...args),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator', () => ({
   orchestrateBarkLoad: (...args: unknown[]) => orchestrateBarkLoad(...args),
+  getBarkLoadLifecycleSnapshot: (...args: unknown[]) =>
+    getBarkLoadLifecycleSnapshot(...args),
 }))
 
 vi.mock('@/lib/arkade/arkade-session-service', () => ({
   closeArkadeSession: (...args: unknown[]) => closeArkadeSession(...args),
+  closeArkadeSessionForWalletSwitch: (...args: unknown[]) =>
+    closeArkadeSessionForWalletSwitch(...args),
 }))
 
 vi.mock('@/lib/arkade/arkade-session-teardown', () => ({
@@ -118,6 +128,8 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
 
 vi.mock('@/lib/bark/bark-session-service', () => ({
   closeBarkSession: (...args: unknown[]) => closeBarkSession(...args),
+  closeBarkSessionForWalletChange: (...args: unknown[]) =>
+    closeBarkSessionForWalletChange(...args),
 }))
 
 vi.mock('@/stores/lightningStore', () => ({
@@ -156,7 +168,22 @@ describe('productionRailDrivers', () => {
     orchestrateArkadeLoad.mockResolvedValue(undefined)
     orchestrateBarkLoad.mockResolvedValue(undefined)
     closeArkadeSession.mockResolvedValue(undefined)
+    closeArkadeSessionForWalletSwitch.mockResolvedValue(undefined)
     closeBarkSession.mockResolvedValue(undefined)
+    closeBarkSessionForWalletChange.mockResolvedValue(undefined)
+    getArkadeLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 7, networkMode: 'signet', arkadeAccountId: 'acct-1' },
+      errorMessage: null,
+    })
+    getBarkLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 7, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: null,
+    })
     awaitLightningLoadQuiescence.mockResolvedValue(undefined)
     awaitLightningSyncQuiescence.mockResolvedValue(undefined)
     awaitLightningSaveQuiescence.mockResolvedValue(undefined)
@@ -368,6 +395,20 @@ describe('productionRailDrivers', () => {
     closeArkadeSession.mockRejectedValueOnce(new Error('flush failed'))
     await productionRailDrivers.arkade.stop()
     expect(tearDownArkadeWorkerAndClientState).toHaveBeenCalledTimes(1)
+  })
+
+  it('arkade driver stop drops an unfinished open immediately', async () => {
+    getArkadeLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loading',
+      networkMode: 'signet',
+      railScope: null,
+      errorMessage: null,
+    })
+
+    await productionRailDrivers.arkade.stop()
+
+    expect(closeArkadeSessionForWalletSwitch).toHaveBeenCalledTimes(1)
+    expect(closeArkadeSession).not.toHaveBeenCalled()
   })
 
   it('lightning stop force-resets lifecycles after wrap-up', async () => {

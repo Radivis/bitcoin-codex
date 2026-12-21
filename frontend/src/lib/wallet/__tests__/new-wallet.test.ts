@@ -13,13 +13,14 @@ const mockShowImportInitialSyncFailureToast = vi.hoisted(() => vi.fn())
 const mockStartAutoLockTimer = vi.hoisted(() => vi.fn())
 const mockEnsureWalletSecretsSession = vi.hoisted(() => vi.fn())
 const mockEnsureSecretsChannel = vi.hoisted(() => vi.fn())
-const mockReleasePreviousWalletDashboardSession = vi.hoisted(() => vi.fn())
+const mockCommitActiveDashboardScope = vi.hoisted(() => vi.fn())
 const mockStartArkadeSessionForNewWallet = vi.hoisted(() => vi.fn())
 const mockStartBarkSessionForNewWallet = vi.hoisted(() => vi.fn())
 const mockCloseBarkSessionForWalletChange = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const mockCloseArkadeSessionForWalletSwitch = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 )
+const mockSyncLockLifecycleFromWalletStore = vi.hoisted(() => vi.fn())
 
 vi.mock('@/db/database', () => ({
   ensureSchemaAndDataMigrated: mockEnsureSchemaAndDataMigrated,
@@ -44,6 +45,8 @@ vi.mock('@/lib/wallet/lifecycle/onchain-setup-lifecycle', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
   orchestrateLock: vi.fn(),
+  syncLockLifecycleFromWalletStore: (...args: unknown[]) =>
+    mockSyncLockLifecycleFromWalletStore(...args),
 }))
 
 vi.mock('@/lib/wallet/wallet-sync-error-toast', () => ({
@@ -66,9 +69,12 @@ vi.mock('@/workers/secrets-channel', () => ({
   ensureSecretsChannel: mockEnsureSecretsChannel,
 }))
 
+vi.mock('@/lib/wallet/session/sync-active-dashboard-scopes', () => ({
+  commitActiveDashboardScope: (...args: unknown[]) => mockCommitActiveDashboardScope(...args),
+}))
+
 vi.mock('@/lib/wallet/new-wallet-dashboard-session', () => ({
-  releasePreviousWalletDashboardSession: (...args: unknown[]) =>
-    mockReleasePreviousWalletDashboardSession(...args),
+  releasePreviousWalletDashboardSession: vi.fn(),
   startArkadeSessionForNewWallet: (...args: unknown[]) =>
     mockStartArkadeSessionForNewWallet(...args),
   startBarkSessionForNewWallet: (...args: unknown[]) =>
@@ -181,7 +187,7 @@ describe('new wallet helpers', () => {
     expect(mockEnsureSecretsChannel).toHaveBeenCalledTimes(1)
   })
 
-  it('inserts the default name, clears stale dashboard state, and skips the no-mnemonic flag', async () => {
+  it('persistAndActivateNewWallet commits dashboard scope without starting rails', async () => {
     const insertWalletRow = vi.fn().mockResolvedValue(4)
     const queryClient = new QueryClient()
 
@@ -210,14 +216,15 @@ describe('new wallet helpers', () => {
       },
       { currentAddress: 'tb1new' },
     )
-    expect(mockReleasePreviousWalletDashboardSession).toHaveBeenCalledOnce()
+    expect(mockCommitActiveDashboardScope).toHaveBeenCalledOnce()
     expect(setActiveWallet).toHaveBeenCalledWith(4)
-    expect(mockCloseArkadeSessionForWalletSwitch).toHaveBeenCalledOnce()
-    expect(mockCloseBarkSessionForWalletChange).toHaveBeenCalledOnce()
-    expect(mockStartArkadeSessionForNewWallet).toHaveBeenCalledWith(4, 'signet')
-    expect(mockStartBarkSessionForNewWallet).toHaveBeenCalledWith(4, 'signet')
-    expect(clearArkadeDashboardState).toHaveBeenCalled()
+    expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
+    expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
+    expect(mockStartArkadeSessionForNewWallet).not.toHaveBeenCalled()
+    expect(mockStartBarkSessionForNewWallet).not.toHaveBeenCalled()
+    expect(clearArkadeDashboardState).not.toHaveBeenCalled()
     expect(setWalletStatus).toHaveBeenCalledWith('unlocked')
+    expect(mockSyncLockLifecycleFromWalletStore).toHaveBeenCalled()
     expect(commitLoadedDescriptorWallet).toHaveBeenCalledWith({
       networkMode: 'signet',
       addressType: 'taproot',

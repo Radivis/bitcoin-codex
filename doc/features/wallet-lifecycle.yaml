@@ -28,7 +28,7 @@ feature:
     - Lightning and Bark do not consult isMainnetAccessEnabled. Mainnet access stays a network-selection concern for those rails. Arkade still requires isMainnetAccessEnabled on mainnet
     - Wallet session context ignores persisted-store hydration. Locked and unlocked come from the lock lifecycle phase, not walletStatus. Unlocking, locking, and no-lock with an active wallet map to locked
     - While unlocked, turning Lightning, Arkade, or Bark on starts that rail when it is desired for the current network. Turning it off stops that rail. Stop wrap-up finishes before any later start of the same rail
-    - Late feature-store hydration starts optional rails that unlock skipped because flags were still default-off. Unlock, network switch, wallet switch, and lock still start or stop rails through their current handlers until those triggers move
+    - Late feature-store hydration starts optional rails that unlock skipped because flags were still default-off. Unlock, network switch, wallet switch, create, import, delete, Lightning connection changes, and lock start or stop rails through the reconciler. Network switch still aborts Arkade and Bark before the committed network changes
     - Active dashboard scopes live on dashboardStore and are runtime-only. On-chain is walletId, networkMode, addressType, and accountId. Lightning is walletId and networkMode. Arkade is walletId, networkMode, and arkadeAccountId. Bark is walletId and networkMode. Dashboard components subscribe to those scopes; they do not keep a second copy
     - Dashboard scope equality uses the existing rail key helpers. Same wallet with a different network, address type, account, or Arkade account is a different scope
     - Dashboard values live under a rail scope key. The screen reads the active scope. Late work writes the operation scope that started it. Persistence writes that same operation scope and does not adopt the wallet that is active when the save finishes
@@ -391,8 +391,35 @@ feature:
         description: A rail whose load ends in load-error stays recorded as running. The reconciler does not retry. User retry stays orchestrate*RetryLoad
         implemented_by: frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
       - id: LIFE-REC-06
-        description: Unlock, network switch, wallet switch, and lock still start or stop rails through their current handlers in this ticket. The reconciler does not stop rails on lock and does not restart them on a network or wallet identity change
+        description: Lock stops running rails through the reconciler. The reconciler does not start a rail while the session is locked
         implemented_by: frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+      - id: LIFE-REC-07
+        description: Unlock keeps on-chain load on the lock lifecycle. After the lock phase becomes unlocked, the reconciler starts Arkade, Bark, and Lightning when those rails are desired. Unlock itself does not start those rails
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+          - frontend/src/lib/wallet/lifecycle/__tests__/lock-lifecycle-orchestrator.test.ts
+      - id: LIFE-REC-08
+        description: A committed network or descriptor identity change restarts a rail whose desired scope key changed. Network switch still aborts Arkade and Bark before the committed network changes. Network switch does not refresh Arkade or Bark after the commit
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+          - frontend/src/lib/settings/__tests__/network-mode-switch.lab.test.ts
+      - id: LIFE-REC-09
+        description: Wallet switch still store-locks and sets the active wallet id. Arkade, Bark, and Lightning teardown happens because the reconciler sees a locked session. Wallet switch does not close those rails by hand
+        implemented_by: frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
+      - id: LIFE-REC-10
+        description: Create and import commit the new wallet as unlocked. The reconciler starts desired Arkade and Bark rails. Create and import do not start those rails by hand
+        implemented_by: frontend/src/lib/wallet/__tests__/new-wallet.test.ts
+      - id: LIFE-REC-11
+        description: Deleting the active wallet store-locks or resets the wallet. Lightning rail stop is left to the reconciler. Worker terminate and secrets cleanup stay on the delete path
+        implemented_by: frontend/src/lib/wallet/__tests__/wallet-delete-finalize.test.ts
+      - id: LIFE-REC-12
+        description: Adding or removing a Lightning connection refreshes the Lightning rail through the reconciler. The connection store does not call orchestrateLightningLoad itself
+        implemented_by: frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
+      - id: LIFE-REC-13
+        description: User-facing lock sets the lock phase to locking so the session is locked, waits for reconciler rail stops, then purges secrets and terminates workers. Lock purge does not close Arkade or Bark by hand
+        implemented_by:
+          - frontend/src/lib/wallet/lifecycle/__tests__/lock-lifecycle-orchestrator.test.ts
+          - frontend/src/stores/__tests__/auto-lock-security.test.ts
     dashboard_scope:
       - id: LIFE-SCOPE-01
         description: Active dashboard scopes live on dashboardStore and are runtime-only. On-chain includes walletId, networkMode, addressType, and accountId. Lightning includes walletId and networkMode. Arkade includes walletId, networkMode, and arkadeAccountId. Bark includes walletId and networkMode. Each rail starts as none. Network-switch loading and active scopes are independent fields
@@ -452,6 +479,12 @@ feature:
         implemented_by:
           - frontend/src/lib/wallet/__tests__/keyed-dashboard-writes.test.ts
           - frontend/src/hooks/__tests__/useActiveDashboardValues.test.tsx
+      - id: LIFE-SCOPE-13
+        description: commitActiveDashboardScope is the writer of active dashboard scopes. Unlock writes the desired scopes. Lock sets every active scope to none. Create, import, and wallet switch commit the new keys and do not clear keyed dashboard values from the previous scope
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/commit-active-dashboard-scope.test.ts
+          - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
+          - frontend/src/lib/wallet/__tests__/new-wallet.test.ts
     wallet_switch:
       - id: LIFE-WSW-01
         description: >

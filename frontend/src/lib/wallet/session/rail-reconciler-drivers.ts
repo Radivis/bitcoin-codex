@@ -1,7 +1,13 @@
-import { closeArkadeSession } from '@/lib/arkade/arkade-session-service'
+import {
+  closeArkadeSession,
+  closeArkadeSessionForWalletSwitch,
+} from '@/lib/arkade/arkade-session-service'
 import { tearDownArkadeWorkerAndClientState } from '@/lib/arkade/arkade-session-teardown'
 import { reportArkadeSessionOpenError } from '@/lib/arkade/arkade-session-open-error-toast'
-import { closeBarkSession } from '@/lib/bark/bark-session-service'
+import {
+  closeBarkSession,
+  closeBarkSessionForWalletChange,
+} from '@/lib/bark/bark-session-service'
 import { reportBarkSessionOpenError } from '@/lib/bark/bark-session-open-error-toast'
 import { removeLightningConnectionsHydrationQueries } from '@/lib/lightning/lightning-connections-hydration'
 import {
@@ -9,8 +15,14 @@ import {
   LightningWorkerTerminatedError,
   rejectOnLightningWorkerTermination,
 } from '@/lib/lightning/lightning-rpc-inflight'
-import { orchestrateArkadeLoad } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
-import { orchestrateBarkLoad } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
+import {
+  getArkadeLoadLifecycleSnapshot,
+  orchestrateArkadeLoad,
+} from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
+import {
+  getBarkLoadLifecycleSnapshot,
+  orchestrateBarkLoad,
+} from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import {
   awaitLightningLoadQuiescence,
   forceResetLightningLoadLifecycleForTeardown,
@@ -126,14 +138,10 @@ async function startLightningRail(desired: DesiredRailScope): Promise<void> {
 }
 
 async function awaitLightningRailQuiescence(): Promise<void> {
-  try {
-    await awaitLightningLoadQuiescence()
-    await awaitLightningSyncQuiescence()
-    await awaitLightningSaveQuiescence()
-    await awaitLightningPaymentQuiescence()
-  } catch (error) {
-    throw error
-  }
+  await awaitLightningLoadQuiescence()
+  await awaitLightningSyncQuiescence()
+  await awaitLightningSaveQuiescence()
+  await awaitLightningPaymentQuiescence()
 }
 
 function resetLightningLifecyclesAfterStop(): void {
@@ -154,11 +162,23 @@ async function stopLightningRail(): Promise<void> {
 }
 
 async function stopArkadeRail(): Promise<void> {
+  if (getArkadeLoadLifecycleSnapshot().loadPhase !== 'loaded') {
+    await closeArkadeSessionForWalletSwitch()
+    return
+  }
   try {
     await closeArkadeSession()
   } catch {
     tearDownArkadeWorkerAndClientState()
   }
+}
+
+async function stopBarkRail(): Promise<void> {
+  if (getBarkLoadLifecycleSnapshot().loadPhase !== 'loaded') {
+    await closeBarkSessionForWalletChange()
+    return
+  }
+  await closeBarkSession()
 }
 
 async function startArkadeRail(desired: DesiredRailScope): Promise<void> {
@@ -212,6 +232,6 @@ export const productionRailDrivers: Record<RailId, RailDriver> = {
   },
   bark: {
     start: startBarkRail,
-    stop: closeBarkSession,
+    stop: stopBarkRail,
   },
 }

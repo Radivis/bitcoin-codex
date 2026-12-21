@@ -8,11 +8,6 @@ import {
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { awaitArkadeLoadQuiescence } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import { awaitBarkLoadQuiescence } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
-import { startBarkLoadAfterUnlock } from '@/lib/bark/bark-session-service'
-import {
-  startArkadeLoadAfterUnlock,
-  startLightningLoadAfterUnlock,
-} from '@/lib/wallet/lifecycle/rail-load-starters'
 import {
   awaitArkadeSaveQuiescence,
   isArkadeSaveBlockingLock,
@@ -151,10 +146,6 @@ async function runUnlockLoad(params: UnlockLoadParams): Promise<void> {
     clearLastSyncTime: params.networkMode !== 'lab',
     allowRetryFromError: true,
   })
-  const railLoadTarget = { walletId: params.walletId, networkMode: params.networkMode }
-  startArkadeLoadAfterUnlock(railLoadTarget)
-  startBarkLoadAfterUnlock(railLoadTarget)
-  startLightningLoadAfterUnlock(railLoadTarget)
   if (params.networkMode !== 'lab') {
     void orchestrateOnchainPostUnlockSync({
       walletId: params.walletId,
@@ -327,6 +318,8 @@ export async function orchestrateLock(): Promise<void> {
 
     setPhase('locking')
     setOperation('locking')
+    const { awaitRailReconcilerIdle } = await import('@/lib/wallet/session/rail-reconciler')
+    await awaitRailReconcilerIdle()
     let lockPurgeError: unknown
     try {
       await useCryptoStore.getState().lockAndPurgeSensitiveRuntimeState()

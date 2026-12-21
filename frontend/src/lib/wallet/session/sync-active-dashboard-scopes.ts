@@ -7,7 +7,7 @@ import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
 import type { ActiveDashboardScopes } from '@/stores/dashboardStore'
 
-export function syncActiveDashboardScopesFromSession(): void {
+export function commitActiveDashboardScope(): void {
   const context = readWalletSessionContext()
   if (context.kind !== 'unlocked') {
     clearActiveDashboardScopes()
@@ -48,13 +48,17 @@ export function syncActiveDashboardScopesFromSession(): void {
   setActiveDashboardScopes(nextScopes)
 }
 
-/** Stopgap until WSW-06 `commitActiveDashboardScope`. */
-export function startTemporaryActiveDashboardScopeWriter(): () => void {
-  syncActiveDashboardScopesFromSession()
-  const unsubscribeWallet = useWalletStore.subscribe(syncActiveDashboardScopesFromSession)
-  const unsubscribeFeatures = useFeatureStore.subscribe(syncActiveDashboardScopesFromSession)
+/** @deprecated Use commitActiveDashboardScope. Kept for the existing WSW-04 tests. */
+export function syncActiveDashboardScopesFromSession(): void {
+  commitActiveDashboardScope()
+}
+
+export function startActiveDashboardScopeWriter(): () => void {
+  commitActiveDashboardScope()
+  const unsubscribeWallet = useWalletStore.subscribe(commitActiveDashboardScope)
+  const unsubscribeFeatures = useFeatureStore.subscribe(commitActiveDashboardScope)
   const unsubscribeLock = subscribeLockLifecycle(() => {
-    syncActiveDashboardScopesFromSession()
+    commitActiveDashboardScope()
   })
   return () => {
     unsubscribeWallet()

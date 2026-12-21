@@ -37,8 +37,6 @@ import { invalidateOnchainDashboardQueries } from '@/lib/wallet/onchain-dashboar
 import {
   orchestrateOnchainLoad,
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
-import { startArkadeLoadAfterUnlock } from '@/lib/wallet/lifecycle/rail-load-starters'
-import { startBarkLoadAfterUnlock } from '@/lib/bark/bark-session-service'
 import type { OnchainSyncThenSaveParams } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-types'
 import { readSettingForgettingTestnet3Base } from '@/lib/esplora/esplora-fallback-settings'
 import { CUSTOM_ESPLORA_URL_KEY_PREFIX } from '@/lib/wallet/historical-signet-onchain-chain'
@@ -637,8 +635,6 @@ export async function loadDescriptorWalletWithoutSync(params: {
     signal,
   })
   if (signal?.aborted) return
-  startArkadeLoadAfterUnlock({ walletId, networkMode, allowRetryFromError: false })
-  startBarkLoadAfterUnlock({ walletId, networkMode })
 }
 
 /**
@@ -674,9 +670,6 @@ export async function loadDescriptorWalletAndSync(params: {
     accountId,
     clearLastSyncTime: true,
   })
-
-  startArkadeLoadAfterUnlock({ walletId, networkMode, allowRetryFromError: false })
-  startBarkLoadAfterUnlock({ walletId, networkMode })
 
   const { orchestrateOnchainPostUnlockSync } = await import(
     '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'

@@ -112,4 +112,19 @@ describe('finalizeWalletDeletion', () => {
     expect(useWalletStore.getState().walletStatus).toBe('locked')
     expect(terminateWorker).toHaveBeenCalledTimes(1)
   })
+
+  it('finalizeWalletDeletion does not purge Lightning as a rail stop', async () => {
+    const purgeLightningConnectionsFromMemory = vi.spyOn(
+      (await import('@/stores/lightningStore')).useLightningStore.getState(),
+      'purgeLightningConnectionsFromMemory',
+    )
+
+    await finalizeWalletDeletion({
+      deletedWalletId: 2,
+      wasActiveWallet: true,
+      nextActiveWalletId: 1,
+    })
+
+    expect(purgeLightningConnectionsFromMemory).not.toHaveBeenCalled()
+  })
 })

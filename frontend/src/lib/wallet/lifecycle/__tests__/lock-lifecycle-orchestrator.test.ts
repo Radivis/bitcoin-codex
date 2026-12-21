@@ -37,6 +37,7 @@ const ensureWalletSecretsSession = vi.fn()
 const endWalletSecretsSession = vi.fn()
 const isWalletSecretsSessionActive = vi.fn()
 const runPendingWalletDataMigrationsForUnlock = vi.fn()
+const awaitRailReconcilerIdle = vi.fn()
 
 vi.mock('@/db/data-migrations/run-pending-wallet-data-migrations', () => ({
   runPendingWalletDataMigrationsForUnlock: (...args: unknown[]) =>
@@ -158,6 +159,10 @@ vi.mock('@/lib/wallet/wallet-secrets-session', () => ({
   isWalletSecretsSessionActive: (...args: unknown[]) => isWalletSecretsSessionActive(...args),
 }))
 
+vi.mock('@/lib/wallet/session/rail-reconciler', () => ({
+  awaitRailReconcilerIdle: (...args: unknown[]) => awaitRailReconcilerIdle(...args),
+}))
+
 vi.mock('@/workers/crypto-factory', () => ({
   waitForCryptoWorkerHealthy: vi.fn().mockResolvedValue(undefined),
 }))
@@ -213,6 +218,7 @@ describe('lock-lifecycle-orchestrator', () => {
     walletStoreState.walletStatus = 'none'
     vi.clearAllMocks()
     lockAndPurgeSensitiveRuntimeState.mockResolvedValue(undefined)
+    awaitRailReconcilerIdle.mockResolvedValue(undefined)
     orchestrateOnchainLoad.mockImplementation(async () => {
       walletStoreState.walletStatus = 'unlocked'
     })
@@ -437,7 +443,7 @@ describe('lock-lifecycle-orchestrator', () => {
     })
   })
 
-  it('orchestrateManualUnlock success sets unlocked', async () => {
+  it('orchestrateManualUnlock does not start Arkade Bark or Lightning', async () => {
     walletStoreState.activeWalletId = 1
     syncLockLifecycleWithActiveWallet(1)
 
@@ -456,20 +462,29 @@ describe('lock-lifecycle-orchestrator', () => {
       allowRetryFromError: true,
     })
     expect(orchestrateOnchainPostUnlockSync).toHaveBeenCalled()
-    expect(orchestrateArkadeLoad).toHaveBeenCalledWith({
-      walletId: 1,
-      networkMode: 'testnet',
-      allowRetryFromError: true,
+    expect(orchestrateArkadeLoad).not.toHaveBeenCalled()
+    expect(startBarkLoadAfterUnlock).not.toHaveBeenCalled()
+    expect(orchestrateLightningLoad).not.toHaveBeenCalled()
+  })
+
+  it('orchestrateLock sets locking then waits for reconciler idle before purge', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+
+    const callOrder: string[] = []
+    awaitRailReconcilerIdle.mockImplementation(async () => {
+      callOrder.push('reconciler-idle')
+      expect(getLockLifecycleSnapshot().phase).toBe('locking')
     })
-    expect(startBarkLoadAfterUnlock).toHaveBeenCalledWith({
-      walletId: 1,
-      networkMode: 'testnet',
+    lockAndPurgeSensitiveRuntimeState.mockImplementation(async () => {
+      callOrder.push('purge')
     })
-    expect(orchestrateLightningLoad).toHaveBeenCalledWith({
-      walletId: 1,
-      networkMode: 'testnet',
-      allowRetryFromError: true,
-    })
+
+    await orchestrateLock()
+
+    expect(callOrder).toEqual(['reconciler-idle', 'purge'])
   })
 
   it('orchestrateBootstrapUnlock no-ops when wallet is already unlocked', async () => {

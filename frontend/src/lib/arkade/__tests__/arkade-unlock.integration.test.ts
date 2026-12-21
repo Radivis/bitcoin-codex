@@ -157,15 +157,7 @@ describe('orchestrateArkadeLoad after unlock (integration)', () => {
     orchestrateArkadeLoadMock.mockResolvedValue(undefined)
   })
 
-  it('UNLOCK-ARK-01 loadDescriptorWalletWithoutSync starts orchestrateArkadeLoad without blocking when Arkade is active', async () => {
-    let resolveLoad: (() => void) | undefined
-    orchestrateArkadeLoadMock.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveLoad = resolve
-        }),
-    )
-
+  it('loadDescriptorWalletWithoutSync does not start Arkade or Bark', async () => {
     await loadDescriptorWalletWithoutSync({
       walletId: 3,
       networkMode: 'mutinynet',
@@ -174,24 +166,10 @@ describe('orchestrateArkadeLoad after unlock (integration)', () => {
     })
 
     expect(waitForCryptoWorkerHealthyMock).toHaveBeenCalled()
-    expect(orchestrateArkadeLoadMock).toHaveBeenCalledWith({
-      walletId: 3,
-      networkMode: 'mutinynet',
-      allowRetryFromError: false,
-    })
-    expect(resolveLoad).toBeDefined()
-    resolveLoad!()
+    expect(orchestrateArkadeLoadMock).not.toHaveBeenCalled()
   })
 
-  it('UNLOCK-ARK-01 loadDescriptorWalletAndSync starts orchestrateArkadeLoad without blocking when Arkade is active', async () => {
-    let resolveLoad: (() => void) | undefined
-    orchestrateArkadeLoadMock.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveLoad = resolve
-        }),
-    )
-
+  it('loadDescriptorWalletAndSync does not start Arkade or Bark', async () => {
     await loadDescriptorWalletAndSync({
       walletId: 3,
       networkMode: 'mutinynet',
@@ -201,49 +179,6 @@ describe('orchestrateArkadeLoad after unlock (integration)', () => {
     })
 
     expect(waitForCryptoWorkerHealthyMock).toHaveBeenCalled()
-    expect(orchestrateArkadeLoadMock).toHaveBeenCalledWith({
-      walletId: 3,
-      networkMode: 'mutinynet',
-      allowRetryFromError: false,
-    })
-    expect(resolveLoad).toBeDefined()
-    resolveLoad!()
-  })
-
-  it('UNLOCK-ARK-02 starts Arkade load in parallel with on-chain load and still marks wallet unlocked', async () => {
-    await loadDescriptorWalletAndSync({
-      walletId: 3,
-      networkMode: 'mutinynet',
-      addressType: AddressType.Taproot,
-      accountId: 0,
-      awaitSync: false,
-    })
-
-    const unlockedIndex = unlockCallOrder.indexOf('setWalletStatus:unlocked')
-    const arkadeLoadIndex = unlockCallOrder.indexOf('orchestrateArkadeLoad')
-    const resolveDescriptorIndex = unlockCallOrder.indexOf('resolveDescriptorWallet')
-    expect(arkadeLoadIndex).toBeGreaterThanOrEqual(0)
-    expect(resolveDescriptorIndex).toBeGreaterThanOrEqual(0)
-    expect(unlockedIndex).toBeGreaterThan(resolveDescriptorIndex)
-  })
-
-  it('UNLOCK-ARK-04 Arkade load failure must not reject unlock', async () => {
-    const loadError = new Error('Mutinynet operator unreachable')
-    orchestrateArkadeLoadMock.mockRejectedValueOnce(loadError)
-
-    await expect(
-      loadDescriptorWalletAndSync({
-        walletId: 3,
-        networkMode: 'mutinynet',
-        addressType: AddressType.Taproot,
-        accountId: 0,
-        awaitSync: true,
-      }),
-    ).resolves.toBeUndefined()
-
-    expect(walletStoreState.setWalletStatus).toHaveBeenCalledWith('unlocked')
-    await vi.waitFor(() =>
-      expect(reportArkadeSessionOpenErrorMock).toHaveBeenCalledWith(loadError),
-    )
+    expect(orchestrateArkadeLoadMock).not.toHaveBeenCalled()
   })
 })

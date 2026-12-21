@@ -50,6 +50,7 @@ function createIdleRailSlot(): RailSlot {
     lastAppliedIdentity: null,
     applyInFlight: false,
     applyQueued: false,
+    forceRefresh: false,
   }
 }
 
@@ -58,6 +59,7 @@ type RailSlot = {
   lastAppliedIdentity: UnlockedIdentity | null
   applyInFlight: boolean
   applyQueued: boolean
+  forceRefresh: boolean
 }
 
 const UNDESIRED_RUNNING_RAIL_KEY_PREFIX = 'running:'
@@ -96,14 +98,6 @@ function desiredScopeForRail(
   rail: RailId,
 ): DesiredRailScope | null {
   return desiredScopes.find((desired) => desired.rail === rail) ?? null
-}
-
-function lightningBecameDesiredAndIdle(
-  rail: RailId,
-  desired: DesiredRailScope | null,
-  runningKey: string | null,
-): desired is DesiredRailScope {
-  return rail === 'lightning' && desired != null && runningKey == null
 }
 
 function lightningEmptyLoadMatchesDesired(desired: DesiredRailScope): boolean {
@@ -197,6 +191,23 @@ function snapshotShowsRailRunning(rail: RailId): boolean {
   }
 }
 
+type ActiveRailReconciler = {
+  refresh: (rail: RailId) => Promise<void>
+  idle: () => Promise<void>
+}
+
+let activeRailReconciler: ActiveRailReconciler | null = null
+
+export async function refreshRail(rail: RailId): Promise<void> {
+  if (activeRailReconciler == null) return
+  await activeRailReconciler.refresh(rail)
+}
+
+export async function awaitRailReconcilerIdle(): Promise<void> {
+  if (activeRailReconciler == null) return
+  await activeRailReconciler.idle()
+}
+
 export function startRailReconciler(
   drivers: Record<RailId, RailDriver>,
 ): () => void {
@@ -207,6 +218,19 @@ export function startRailReconciler(
     bark: createIdleRailSlot(),
   }
   let stopped = false
+  const idleWaiters: Array<() => void> = []
+
+  function railsAreIdle(): boolean {
+    return RAIL_IDS.every((rail) => !slots[rail].applyInFlight && !slots[rail].applyQueued)
+  }
+
+  function notifyIdleWaiters(): void {
+    if (!railsAreIdle()) return
+    const waiters = idleWaiters.splice(0, idleWaiters.length)
+    for (const waiter of waiters) {
+      waiter()
+    }
+  }
 
   function adoptRunningKeyFromSnapshot(
     rail: RailId,
@@ -229,28 +253,27 @@ export function startRailReconciler(
     const context = readWalletSessionContext()
     const nextIdentity = unlockedIdentityFromContext(context)
     const slot = slots[rail]
+    const forceRefresh = slot.forceRefresh
+    slot.forceRefresh = false
 
     if (nextIdentity == null) {
-      slot.runningKey = null
+      adoptRunningKeyFromSnapshot(rail, null)
+      await stopRunningRailIfNeeded(rail)
       slot.lastAppliedIdentity = null
       return
     }
 
     const desiredScopes = desiredRailScopes(context)
     const desired = desiredScopeForRail(desiredScopes, rail)
-    const identityUnchanged = unlockedIdentitiesEqual(
-      slot.lastAppliedIdentity,
-      nextIdentity,
-    )
-    const identityJustUnlocked = slot.lastAppliedIdentity == null
+    slot.lastAppliedIdentity = nextIdentity
 
-    if (!identityJustUnlocked && !identityUnchanged) {
-      await applyUnlockedIdentityChange(rail, desired, nextIdentity)
+    if (forceRefresh && desired != null) {
+      await stopRunningRailIfNeeded(rail)
+      await startDesiredRail(rail, desired)
       return
     }
 
     adoptRunningKeyFromSnapshot(rail, desired)
-    slot.lastAppliedIdentity = nextIdentity
 
     if (desired != null) {
       await startDesiredRailIfNeeded(rail, desired)
@@ -258,20 +281,6 @@ export function startRailReconciler(
     }
 
     await stopRunningRailIfNeeded(rail)
-  }
-
-  async function applyUnlockedIdentityChange(
-    rail: RailId,
-    desired: DesiredRailScope | null,
-    nextIdentity: UnlockedIdentity,
-  ): Promise<void> {
-    const slot = slots[rail]
-    adoptRunningKeyFromSnapshot(rail, desired)
-    slot.lastAppliedIdentity = nextIdentity
-    if (!lightningBecameDesiredAndIdle(rail, desired, slot.runningKey)) {
-      return
-    }
-    await startDesiredRail(rail, desired)
   }
 
   async function startDesiredRailIfNeeded(
@@ -282,8 +291,8 @@ export function startRailReconciler(
     const desiredKey = desiredRailScopeKey(desired)
     if (slot.runningKey === desiredKey) return
     if (slot.runningKey != null && slot.runningKey !== desiredKey) {
-      // Network, wallet, and descriptor changes stay with the existing handlers.
-      return
+      await stopRunningRailIfNeeded(rail)
+      if (slot.runningKey != null) return
     }
     await startDesiredRail(rail, desired)
   }
@@ -340,6 +349,7 @@ export function startRailReconciler(
         if (slot.applyQueued && !stopped) {
           scheduleRail(rail)
         }
+        notifyIdleWaiters()
       }
     })()
   }
@@ -351,6 +361,19 @@ export function startRailReconciler(
     }
   }
 
+  function waitUntilIdle(): Promise<void> {
+    if (stopped || railsAreIdle()) return Promise.resolve()
+    return new Promise((resolve) => {
+      idleWaiters.push(resolve)
+    })
+  }
+
+  async function refreshRunningRail(rail: RailId): Promise<void> {
+    slots[rail].forceRefresh = true
+    scheduleRail(rail)
+    await waitUntilIdle()
+  }
+
   reconcileAllRails()
   const unsubscribeWallet = useWalletStore.subscribe(reconcileAllRails)
   const unsubscribeFeatures = useFeatureStore.subscribe(reconcileAllRails)
@@ -358,8 +381,17 @@ export function startRailReconciler(
     reconcileAllRails()
   })
 
+  activeRailReconciler = {
+    refresh: refreshRunningRail,
+    idle: waitUntilIdle,
+  }
+
   return () => {
     stopped = true
+    notifyIdleWaiters()
+    if (activeRailReconciler?.idle === waitUntilIdle) {
+      activeRailReconciler = null
+    }
     unsubscribeWallet()
     unsubscribeFeatures()
     unsubscribeLock()

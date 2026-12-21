@@ -1,6 +1,12 @@
 import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
 import { removeLightningConnectionsHydrationQueries } from '@/lib/lightning/lightning-connections-hydration'
 import {
+  syncLockLifecycleFromWalletStore,
+  syncLockLifecycleWithActiveWallet,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import { awaitRailReconcilerIdle } from '@/lib/wallet/session/rail-reconciler'
+import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
+import {
   awaitLightningPaymentQuiescence,
   LightningWorkerTerminatedError,
   rejectOnLightningWorkerTermination,
@@ -53,14 +59,17 @@ export async function finalizeWalletDeletion(params: {
   clearAutoLockTimer()
   removeLightningConnectionsHydrationQueries()
   removeOnchainDashboardQueries()
-  useLightningStore.getState().purgeLightningConnectionsFromMemory()
 
   if (nextActiveWalletId === null) {
     useWalletStore.getState().resetWallet()
+    syncLockLifecycleWithActiveWallet(null)
   } else {
     useWalletStore.getState().lockWallet()
     useWalletStore.getState().setActiveWallet(nextActiveWalletId)
+    syncLockLifecycleFromWalletStore()
   }
+  commitActiveDashboardScope()
+  await awaitRailReconcilerIdle()
 
   useCryptoStore.getState().terminateWorker()
   resetSecretsChannel()
