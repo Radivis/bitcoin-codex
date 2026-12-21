@@ -1,25 +1,19 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
-import { ONCHAIN_DASHBOARD_QUERY_KEY } from '@/lib/wallet/onchain-dashboard-sync'
+import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
+import { railQueryKey } from '@/lib/wallet/session/rail-query-keys'
 import { readChangesetLocalTipHeight } from '@/lib/wallet/signet-mutinynet-chain-classifier'
 import { useCryptoStore } from '@/stores/cryptoStore'
-import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import type { TransactionDetails } from '@/workers/crypto-types'
 
 export function onchainLocalTipHeightQueryKey(
-  walletId: number | null,
-  networkMode: NetworkMode,
+  scopeKey: string | null,
   transactionListGeneration: number,
 ) {
-  return [
-    ...ONCHAIN_DASHBOARD_QUERY_KEY,
-    'local-tip-height',
-    walletId,
-    networkMode,
-    transactionListGeneration,
-  ] as const
+  return railQueryKey('onchain', scopeKey, 'local-tip-height', transactionListGeneration)
 }
 
 /**
@@ -41,18 +35,18 @@ function useTransactionListGeneration(transactions: TransactionDetails[]): numbe
 }
 
 export function useOnchainLocalTipHeightQuery() {
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
+  const onchainScope = useDashboardStore((state) => state.activeDashboardScopes.onchain)
+  const scopeKey = useActiveRailScopeKey('onchain')
+  const gate = useRailQueryGate('onchain')
   const transactions = useActiveOnchainDashboardValues().transactions
   const transactionListGeneration = useTransactionListGeneration(transactions)
 
   return useQuery({
-    queryKey: onchainLocalTipHeightQueryKey(
-      activeWalletId,
-      networkMode,
-      transactionListGeneration,
-    ),
-    enabled: networkMode !== 'lab',
+    queryKey: onchainLocalTipHeightQueryKey(scopeKey, transactionListGeneration),
+    enabled:
+      gate.desired != null &&
+      onchainScope != null &&
+      onchainScope.networkMode !== 'lab',
     queryFn: readLocalTipHeightFromLoadedWallet,
     refetchOnWindowFocus: false,
   })

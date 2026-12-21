@@ -1,4 +1,3 @@
-import { removeBarkWalletQueries } from '@/lib/bark/bark-wallet-queries'
 import { getBarkWorkerIfExists, terminateBarkWorker } from '@/workers/bark-factory'
 import {
   awaitBarkLoadQuiescence,
@@ -18,7 +17,6 @@ export function abortBarkSessionForNetworkSwitch(): void {
   forceResetBarkSyncLifecycleForTeardown()
   terminateBarkWorker()
   forceResetBarkLoadLifecycleForTeardown()
-  removeBarkWalletQueries()
 }
 
 /**
@@ -49,7 +47,6 @@ export async function closeBarkSession(): Promise<void> {
   terminateBarkWorker()
   forceResetBarkSyncLifecycleForTeardown()
   forceResetBarkLoadLifecycleForTeardown()
-  removeBarkWalletQueries()
 }
 
 /**

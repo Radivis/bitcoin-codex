@@ -32,11 +32,9 @@ export function lnNwcNetworkPlausibilityQueryKey(
 }
 
 /** Send-page connection picker balance (NWC live fetch). */
-export function sendPageLnBalanceQueryKey(connectionId: string) {
-  return [
-    ...WALLET_DB_QUERY_KEY_ROOT,
-    'lightning',
-    'send-page-balance',
-    connectionId,
-  ] as const
+export function sendPageLnBalanceQueryKey(
+  connectionId: string,
+  scopeKey: string | null = null,
+) {
+  return ['wallet', 'lightning', scopeKey ?? 'inactive', 'send-page-balance', connectionId] as const
 }

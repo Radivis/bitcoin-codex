@@ -4,7 +4,16 @@ import type { ArkadeUnilateralExitInProgressDto } from '@/workers/arkade-api'
 import { useWalletStore } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
 
-const mutateAsync = vi.hoisted(() => vi.fn(async () => 'ab'.repeat(32)))
+const mutateAsync = vi.hoisted(() =>
+  vi.fn(async () => ({
+    txid: 'ab'.repeat(32),
+    operationScope: {
+      walletId: 7,
+      networkMode: 'regtest' as const,
+      arkadeAccountId: 'acct-1',
+    },
+  })),
+)
 const completionFeeQueryState = vi.hoisted(() => ({
   data: undefined as
     | {
@@ -101,7 +110,14 @@ import { useCompleteUnilateralExitFlow } from '@/hooks/useCompleteUnilateralExit
 describe('useCompleteUnilateralExitFlow', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mutateAsync.mockResolvedValue('ab'.repeat(32))
+    mutateAsync.mockResolvedValue({
+      txid: 'ab'.repeat(32),
+      operationScope: {
+        walletId: 7,
+        networkMode: 'regtest',
+        arkadeAccountId: 'acct-1',
+      },
+    })
     completionFeeQueryState.data = undefined
     inProgressRows.current = [readyRow]
     const onchainScope = {

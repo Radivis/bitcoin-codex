@@ -2,46 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
+import { AddressType, useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { useFeatureStore } from '@/stores/featureStore'
+import { useLightningStore } from '@/stores/lightningStore'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 
 const fetchLightningPaymentsForActiveWallet = vi.hoisted(() => vi.fn())
 const orchestrateLightningSaveSnapshotPatches = vi.hoisted(() => vi.fn())
-const walletState = vi.hoisted(() => ({
-  activeWalletId: 1 as number | null,
-  networkMode: 'signet' as const,
-}))
-const lightningState = vi.hoisted(() => ({
-  connectedWallets: [
-    {
-      id: 'conn-1',
-      walletId: 1,
-      networkMode: 'signet' as const,
-      label: 'Wallet 1',
-      config: { type: 'nwc' as const },
-      createdAt: '2026-01-01T00:00:00.000Z',
-    },
-  ],
-}))
-
-vi.mock('@/stores/walletStore', () => ({
-  useWalletStore: Object.assign(
-    (selector: (state: typeof walletState) => unknown) => selector(walletState),
-    { getState: () => walletState },
-  ),
-}))
-
-vi.mock('@/stores/featureStore', () => ({
-  useFeatureStore: (selector: (state: { isLightningEnabled: boolean }) => unknown) =>
-    selector({ isLightningEnabled: true }),
-}))
-
-vi.mock('@/stores/lightningStore', () => ({
-  useLightningStore: (selector: (state: typeof lightningState) => unknown) =>
-    selector(lightningState),
-}))
-
-vi.mock('@/hooks/useLightningLifecycleSnapshots', () => ({
-  useIsLightningRailLoaded: () => true,
-}))
 
 vi.mock('@/lib/wallet/periodic-sync/usePeriodicSyncRefetchInterval', () => ({
   usePeriodicSyncRefetchInterval: () => false,
@@ -56,10 +27,24 @@ vi.mock('@/lib/lightning/lightning-dashboard-sync', async (importOriginal) => {
   }
 })
 
-vi.mock('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator', () => ({
-  orchestrateLightningSaveSnapshotPatches: (...args: unknown[]) =>
-    orchestrateLightningSaveSnapshotPatches(...args),
-}))
+vi.mock('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    orchestrateLightningSaveSnapshotPatches: (...args: unknown[]) =>
+      orchestrateLightningSaveSnapshotPatches(...args),
+  }
+})
+
+vi.mock('@/hooks/useLightningLifecycleSnapshots', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/useLightningLifecycleSnapshots')>()
+  return {
+    ...actual,
+    useIsLightningRailLoaded: () => true,
+  }
+})
 
 import { useLightningHistoryQuery } from '@/hooks/useLightningMutations'
 
@@ -76,8 +61,44 @@ function renderHistoryQuery() {
 describe('useLightningHistoryQuery persist scope', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    walletState.activeWalletId = 1
-    walletState.networkMode = 'signet'
+    resetLockLifecycleStateForTests()
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
+    useFeatureStore.setState({ isLightningEnabled: true })
+    useLightningStore.setState({
+      connectedWallets: [
+        {
+          id: 'conn-1',
+          walletId: 1,
+          networkMode: 'signet',
+          label: 'Wallet 1',
+          config: { type: 'nwc' },
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 1,
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: { walletId: 1, networkMode: 'signet' },
+      arkade: null,
+      bark: null,
+    })
     orchestrateLightningSaveSnapshotPatches.mockResolvedValue(undefined)
   })
 
@@ -99,7 +120,18 @@ describe('useLightningHistoryQuery persist scope', () => {
     renderHistoryQuery()
     await waitFor(() => expect(fetchLightningPaymentsForActiveWallet).toHaveBeenCalled())
 
-    walletState.activeWalletId = 2
+    useWalletStore.setState({ activeWalletId: 2 })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 2,
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+      lightning: { walletId: 2, networkMode: 'signet' },
+      arkade: null,
+      bark: null,
+    })
     resolveFetch?.({
       payments: [],
       patches: [{ connectionId: 'conn-1' }],

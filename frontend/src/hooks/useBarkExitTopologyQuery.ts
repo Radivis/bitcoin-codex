@@ -1,53 +1,46 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
-import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
-import { keepBarkQueryDataForSameWallet } from '@/lib/bark/bark-wallet-queries'
-import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
-import { useFeatureStore } from '@/stores/featureStore'
-import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
+import {
+  barkScopeQueryKey,
+  keepBarkQueryDataForSameWallet,
+} from '@/lib/bark/bark-wallet-queries'
+import type { BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { getBarkWorker } from '@/workers/bark-factory'
 
 export function barkExitTopologyQueryKey(
-  walletId: number | null,
-  networkMode: NetworkMode,
+  scope: BarkRailScope | null,
   vtxoIds: string[],
   lastSuccessfulSyncAt: string | null,
 ) {
-  return ['bark', 'exit-topology', walletId, networkMode, vtxoIds, lastSuccessfulSyncAt] as const
+  return barkScopeQueryKey(scope, 'exit-topology', vtxoIds, lastSuccessfulSyncAt)
 }
 
 export function useBarkExitTopologyQuery(vtxoIds: string[]) {
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
-  const loadSnapshot = useBarkLoadLifecycleSnapshot()
-  const barkRailLoaded = useIsBarkRailLoaded()
+  const barkScope = useDashboardStore((state) => state.activeDashboardScopes.bark)
+  const gate = useRailQueryGate('bark')
   const syncSnapshot = useBarkSyncLifecycleSnapshot()
   const sortedVtxoIds = useMemo(() => [...vtxoIds].sort(), [vtxoIds])
-  const sessionReady =
-    isBarkEnabled &&
-    isBarkActiveForNetworkMode(networkMode) &&
-    barkRailLoaded &&
-    loadSnapshot.networkMode === networkMode &&
-    activeWalletId != null
   const walletFreeForList = syncSnapshot.syncPhase !== 'syncing'
 
   return useQuery({
     queryKey: barkExitTopologyQueryKey(
-      activeWalletId,
-      networkMode,
+      barkScope,
       sortedVtxoIds,
       syncSnapshot.lastSuccessfulSyncAt,
     ),
-    enabled: sessionReady && walletFreeForList && sortedVtxoIds.length > 0,
+    enabled:
+      gate.enabled &&
+      barkScope != null &&
+      walletFreeForList &&
+      sortedVtxoIds.length > 0,
     placeholderData: (previousData, previousQuery) =>
       keepBarkQueryDataForSameWallet(
         previousData,
         previousQuery?.queryKey,
-        activeWalletId,
-        networkMode,
+        barkScope,
       ),
     retry: false,
     queryFn: () => getBarkWorker().exitTopology(sortedVtxoIds),

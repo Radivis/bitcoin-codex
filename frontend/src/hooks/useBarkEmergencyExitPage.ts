@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { useBarkEmergencyExitQuery } from '@/hooks/useBarkEmergencyExitQuery'
+import {
+  barkEmergencyExitQueryKey,
+  useBarkEmergencyExitQuery,
+} from '@/hooks/useBarkEmergencyExitQuery'
 import {
   barkPendingEmergencyClaimQueryKey,
   useBarkEmergencyExitPersistedState,
@@ -44,6 +47,7 @@ import { formatSats } from '@/lib/wallet/bitcoin-utils'
 import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
 import { useBarkEmergencyExitAutomationStore } from '@/stores/barkEmergencyExitAutomationStore'
 import { useBarkEmergencyExitFundingStore } from '@/stores/barkEmergencyExitFundingStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
 import type { BarkEmergencyExitEstimate, BarkVtxoRow } from '@/workers/bark-api'
@@ -164,24 +168,20 @@ export function useBarkEmergencyExitPage() {
   }
 
   async function reloadLists() {
+    const barkScope = useDashboardStore.getState().activeDashboardScopes.bark
     await Promise.all([
       queryClient.invalidateQueries({
-        queryKey: ['bark', 'emergency-exits', activeWalletId],
+        queryKey: barkEmergencyExitQueryKey(barkScope, syncSnapshot.lastSuccessfulSyncAt),
       }),
       queryClient.invalidateQueries({
-        queryKey: barkVtxoListQueryKey(
-          activeWalletId,
-          networkMode,
-          syncSnapshot.lastSuccessfulSyncAt,
-        ),
+        queryKey: barkVtxoListQueryKey(barkScope, syncSnapshot.lastSuccessfulSyncAt),
       }),
       queryClient.invalidateQueries({
-        queryKey: barkPendingEmergencyClaimQueryKey(activeWalletId, networkMode),
+        queryKey: barkPendingEmergencyClaimQueryKey(barkScope),
       }),
       queryClient.invalidateQueries({
         queryKey: barkExitTopologyQueryKey(
-          activeWalletId,
-          networkMode,
+          barkScope,
           topologyVtxoIds,
           syncSnapshot.lastSuccessfulSyncAt,
         ),

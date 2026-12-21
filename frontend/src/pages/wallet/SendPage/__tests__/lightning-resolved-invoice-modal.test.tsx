@@ -3,6 +3,12 @@ import { render, screen, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSendFlowLightning } from '../lightning'
 import type { ConnectedLightningWallet } from '@/lib/lightning/lightning-backend-service'
+import { AddressType, useWalletStore } from '@/stores/walletStore'
+import { useFeatureStore } from '@/stores/featureStore'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 
 const mockLightningPayMutate = vi.fn()
 vi.mock('@/hooks/useLightningMutations', () => ({
@@ -80,6 +86,21 @@ function TestHarness({
 describe('useSendFlowLightning resolved invoice modal', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resetLockLifecycleStateForTests()
+    useFeatureStore.setState({ isLightningEnabled: true })
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      networkMode: 'mutinynet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+      loadedDescriptorWallet: {
+        networkMode: 'mutinynet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
   })
 
   it('opens AppModal instead of window.confirm when resolved invoice is signet on mutinynet', async () => {

@@ -24,25 +24,30 @@ import {
   type NwcSnapshotPatch,
 } from '@/lib/lightning/lightning-wallet-snapshot-persistence'
 import type { NwcConnectionSnapshot } from '@/lib/wallet/wallet-domain-types'
-import { WALLET_DB_QUERY_KEY_ROOT } from '@/lib/wallet/wallet-query-key-root'
+import { getActiveLightningDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
+import { lightningRailScopeKey } from '@/lib/wallet/lifecycle/lightning-rail-types'
+import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
 
 /** React Query key prefix for dashboard Lightning data (invalidate all with prefix). */
-export const LIGHTNING_DASHBOARD_QUERY_KEY = [
-  ...WALLET_DB_QUERY_KEY_ROOT,
-  'lightning',
-  'dashboard',
-] as const
+export const LIGHTNING_DASHBOARD_QUERY_KEY = ['wallet', 'lightning'] as const
+
+function activeLightningScopeKey(): string | null {
+  const scope = getActiveLightningDashboardScope()
+  return scope == null ? null : lightningRailScopeKey(scope)
+}
 
 export function lightningDashboardHistoryQueryKey(
   connectionFingerprint: string,
-): readonly ['wallet_db', 'lightning', 'dashboard', 'history', string] {
-  return [...LIGHTNING_DASHBOARD_QUERY_KEY, 'history', connectionFingerprint]
+  scopeKey: string | null = activeLightningScopeKey(),
+): RailQueryKey<'lightning', readonly ['history', string]> {
+  return railQueryKey('lightning', scopeKey, 'history', connectionFingerprint)
 }
 
 export function lightningDashboardBalancesQueryKey(
   connectionFingerprint: string,
-): readonly ['wallet_db', 'lightning', 'dashboard', 'balances', string] {
-  return [...LIGHTNING_DASHBOARD_QUERY_KEY, 'balances', connectionFingerprint]
+  scopeKey: string | null = activeLightningScopeKey(),
+): RailQueryKey<'lightning', readonly ['balances', string]> {
+  return railQueryKey('lightning', scopeKey, 'balances', connectionFingerprint)
 }
 
 /** Stable key segment from matching connections (ids sorted). */
@@ -111,8 +116,11 @@ function lightningFetchScope(operationScope?: LightningRailScope): {
   if (operationScope != null) {
     return operationScope
   }
-  const { activeWalletId, networkMode } = useWalletStore.getState()
-  return { walletId: activeWalletId, networkMode }
+  const lightningScope = getActiveLightningDashboardScope()
+  return {
+    walletId: lightningScope?.walletId ?? null,
+    networkMode: lightningScope?.networkMode ?? useWalletStore.getState().networkMode,
+  }
 }
 
 /**
@@ -217,7 +225,7 @@ export function invalidateLightningDashboardQueries(): void {
 /** Refresh last-synced metadata without refetching NWC history/balance queries. */
 export function invalidateLightningSyncMetadataQueries(): void {
   void appQueryClient.invalidateQueries({
-    queryKey: [...LIGHTNING_DASHBOARD_QUERY_KEY, 'sync-metadata'],
+    queryKey: [...LIGHTNING_DASHBOARD_QUERY_KEY],
   })
 }
 
@@ -353,8 +361,9 @@ export type LightningSyncMetadataResult = {
 
 export function lightningSyncMetadataQueryKey(
   connectionFingerprint: string,
-): readonly ['wallet_db', 'lightning', 'dashboard', 'sync-metadata', string] {
-  return [...LIGHTNING_DASHBOARD_QUERY_KEY, 'sync-metadata', connectionFingerprint]
+  scopeKey: string | null = activeLightningScopeKey(),
+): RailQueryKey<'lightning', readonly ['sync-metadata', string]> {
+  return railQueryKey('lightning', scopeKey, 'sync-metadata', connectionFingerprint)
 }
 
 export async function resolveLightningSyncMetadata(): Promise<LightningSyncMetadataResult> {
@@ -365,14 +374,13 @@ export async function resolveLightningSyncMetadata(): Promise<LightningSyncMetad
     return { lastSyncedAt: null }
   }
 
+  const lightningScope = getActiveLightningDashboardScope()
   const matches = getMatchingLightningConnectionsForDashboard()
-  if (matches.length === 0) {
+  if (lightningScope == null || matches.length === 0) {
     return { lastSyncedAt: null }
   }
 
-  const snapshotMap = await readSnapshotMapForWallet(
-    useWalletStore.getState().activeWalletId,
-  )
+  const snapshotMap = await readSnapshotMapForWallet(lightningScope.walletId)
   let lastSyncedAt: string | undefined
   for (const connection of matches) {
     const connectionSnapshot = snapshotMap.get(connection.id)

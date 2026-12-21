@@ -1,49 +1,35 @@
 import { useQuery } from '@tanstack/react-query'
-import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
-import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
-import { keepBarkQueryDataForSameWallet } from '@/lib/bark/bark-wallet-queries'
-import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
-import { useFeatureStore } from '@/stores/featureStore'
-import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
+import {
+  barkScopeQueryKey,
+  keepBarkQueryDataForSameWallet,
+} from '@/lib/bark/bark-wallet-queries'
+import type { BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { getBarkWorker } from '@/workers/bark-factory'
 
 export function barkVtxoListQueryKey(
-  walletId: number | null,
-  networkMode: NetworkMode,
+  scope: BarkRailScope | null,
   lastSuccessfulSyncAt: string | null,
 ) {
-  return ['bark', 'vtxos', walletId, networkMode, lastSuccessfulSyncAt] as const
+  return barkScopeQueryKey(scope, 'vtxos', lastSuccessfulSyncAt)
 }
 
 export function useBarkVtxoListQuery() {
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
-  const loadSnapshot = useBarkLoadLifecycleSnapshot()
-  const barkRailLoaded = useIsBarkRailLoaded()
+  const barkScope = useDashboardStore((state) => state.activeDashboardScopes.bark)
+  const gate = useRailQueryGate('bark')
   const syncSnapshot = useBarkSyncLifecycleSnapshot()
-  const sessionReady =
-    isBarkEnabled &&
-    isBarkActiveForNetworkMode(networkMode) &&
-    barkRailLoaded &&
-    loadSnapshot.networkMode === networkMode &&
-    activeWalletId != null
   const walletFreeForList = syncSnapshot.syncPhase !== 'syncing'
 
   return useQuery({
-    queryKey: barkVtxoListQueryKey(
-      activeWalletId,
-      networkMode,
-      syncSnapshot.lastSuccessfulSyncAt,
-    ),
-    enabled: sessionReady && walletFreeForList,
+    queryKey: barkVtxoListQueryKey(barkScope, syncSnapshot.lastSuccessfulSyncAt),
+    enabled: gate.enabled && barkScope != null && walletFreeForList,
     placeholderData: (previousData, previousQuery) =>
       keepBarkQueryDataForSameWallet(
         previousData,
         previousQuery?.queryKey,
-        activeWalletId,
-        networkMode,
+        barkScope,
       ),
     retry: false,
     queryFn: () => getBarkWorker().listVtxos(),

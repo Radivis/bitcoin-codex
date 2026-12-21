@@ -3,8 +3,10 @@ import { useQueries } from '@tanstack/react-query'
 import type { ConnectedLightningWallet } from '@/lib/lightning/lightning-backend-service'
 import { getLightningConnectionBalance } from '@/lib/lightning/lightning-nwc-calls'
 import { getLightningConnectionsForActiveWallet } from '@/lib/lightning/lightning-connection-utils'
-import { sendPageLnBalanceQueryKey } from '@/lib/lightning/lightning-query-keys'
 import { LN_WALLET_BALANCE_STALE_MS } from '@/lib/lightning/lightning-query-timings'
+import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
+import { railQueryKey } from '@/lib/wallet/session/rail-query-keys'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import type { NetworkMode } from '@/stores/walletStore'
 
 /**
@@ -18,28 +20,22 @@ export function useSendLightningBalances(params: {
   connectedLightningWallets: ConnectedLightningWallet[]
   isLightningSendMode: boolean
 }) {
-  const {
-    isLightningEnabled,
-    networkMode,
-    activeWalletId,
-    connectedLightningWallets,
-    isLightningSendMode,
-  } = params
+  const { connectedLightningWallets, isLightningSendMode } = params
+  const lightningScope = useDashboardStore((state) => state.activeDashboardScopes.lightning)
+  const scopeKey = useActiveRailScopeKey('lightning')
+  const gate = useRailQueryGate('lightning')
 
   const matchingLightningConnections = useMemo(
     (): ConnectedLightningWallet[] =>
-      getLightningConnectionsForActiveWallet({
-        connectedLightningWallets,
-        activeWalletId,
-        networkMode,
-        isLightningEnabled: isLightningEnabled,
-      }),
-    [
-      isLightningEnabled,
-      networkMode,
-      activeWalletId,
-      connectedLightningWallets,
-    ],
+      lightningScope == null
+        ? []
+        : getLightningConnectionsForActiveWallet({
+            connectedLightningWallets,
+            activeWalletId: lightningScope.walletId,
+            networkMode: lightningScope.networkMode,
+            isLightningEnabled: gate.desired != null,
+          }),
+    [connectedLightningWallets, gate.desired, lightningScope],
   )
 
   const [selectedLightningConnectionId, setSelectedLightningConnectionId] =
@@ -64,13 +60,16 @@ export function useSendLightningBalances(params: {
 
   const balanceQueries = useQueries({
     queries: matchingLightningConnections.map((connection) => ({
-      queryKey: sendPageLnBalanceQueryKey(connection.id),
+      queryKey: railQueryKey('lightning', scopeKey, 'send-page-balance', connection.id),
       queryFn: () =>
         getLightningConnectionBalance({
           walletId: connection.walletId,
           connectionId: connection.id,
         }),
-      enabled: isLightningSendMode && matchingLightningConnections.length > 0,
+      enabled:
+        isLightningSendMode &&
+        gate.enabled &&
+        matchingLightningConnections.length > 0,
       staleTime: LN_WALLET_BALANCE_STALE_MS,
     })),
   })

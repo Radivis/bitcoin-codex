@@ -25,14 +25,12 @@ function getDocumentVisibilitySnapshot(): DocumentVisibilityState {
 
 /**
  * React Query refetchInterval for a rail when periodic sync is enabled and the tab is visible.
+ * Rail-desired checks live on `useRailQueryGate`.
  */
 export function usePeriodicSyncRefetchInterval(rail: DashboardRailId): number | false {
   const isPeriodicSyncEnabled = useFeatureStore(
     (featureState) => featureState.isPeriodicSyncEnabled,
   )
-  const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
-  const isArkadeEnabled = useFeatureStore((featureState) => featureState.isArkadeEnabled)
-  const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const rails = usePeriodicSyncStore((periodicSyncState) => periodicSyncState.rails)
   const documentVisibilityState = useSyncExternalStore(
@@ -44,9 +42,9 @@ export function usePeriodicSyncRefetchInterval(rail: DashboardRailId): number | 
   return resolvePeriodicSyncRefetchIntervalMs({
     rail,
     isPeriodicSyncEnabled,
-    isLightningEnabled,
-    isArkadeEnabled,
-    isBarkEnabled,
+    isLightningEnabled: true,
+    isArkadeEnabled: true,
+    isBarkEnabled: true,
     networkMode,
     rails,
     documentVisibilityState,
@@ -64,9 +62,9 @@ export function getPeriodicSyncRefetchIntervalMs(rail: DashboardRailId): number 
   return resolvePeriodicSyncRefetchIntervalMs({
     rail,
     isPeriodicSyncEnabled: featureState.isPeriodicSyncEnabled,
-    isLightningEnabled: featureState.isLightningEnabled,
-    isArkadeEnabled: featureState.isArkadeEnabled,
-    isBarkEnabled: featureState.isBarkEnabled,
+    isLightningEnabled: true,
+    isArkadeEnabled: true,
+    isBarkEnabled: true,
     networkMode,
     rails: periodicSyncState.rails,
     documentVisibilityState: isDocumentVisibleForPeriodicSync()

@@ -489,6 +489,10 @@ feature:
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
       - id: LIFE-SCOPE-11
         description: Dashboard query keys are scope keys. Hooks subscribe to the active scope on dashboardStore and read that key. keepPreviousData and initialData do not carry another scope's rows across a transition. Query writes use the operation scope key that started the fetch
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/rail-query-keys.test.ts
+          - frontend/src/hooks/__tests__/useRailQueryGate.test.tsx
+          - frontend/src/hooks/__tests__/dashboard-query-scope-reads.test.tsx
       - id: LIFE-SCOPE-12
         description: Descriptor switch keeps the same walletId and changes network or address type. The previous on-chain balance and history do not remain on the new scope
         implemented_by:

@@ -4,6 +4,15 @@ import userEvent from '@testing-library/user-event'
 import { AddressType } from '@/lib/wallet/wallet-domain-types'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+  syncLockLifecycleWithActiveWallet,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import {
+  markOnchainRailLoadedAfterExternalHydration,
+  resetOnchainLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
 import {
   onchainDashboardMapForScope,
@@ -207,6 +216,8 @@ describe('ReceivePage', () => {
       addressType: 'taproot',
       accountId: 0,
     }
+    resetLockLifecycleStateForTests()
+    resetOnchainLoadLifecycleStateForTests()
     walletStoreState = {
       activeWalletId: 1,
       walletStatus: 'unlocked',
@@ -229,6 +240,9 @@ describe('ReceivePage', () => {
     committedDescriptorQuery.data = 'tr([mock]/0/*)'
     committedDescriptorQuery.isPending = false
     committedDescriptorQuery.isError = false
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+    markOnchainRailLoadedAfterExternalHydration(receiveOnchainScope)
   })
 
   it('redirects to setup when no active wallet', () => {

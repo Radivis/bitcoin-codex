@@ -83,6 +83,7 @@ vi.mock('@/hooks/useOnchainLifecycleSnapshots', () => ({
     syncPhase: 'not-syncing',
     errorMessage: null,
   }),
+  useIsOnchainRailLoaded: () => true,
 }))
 
 vi.mock('@/hooks/useLightningLifecycleSnapshots', () => ({
@@ -99,6 +100,7 @@ vi.mock('@/hooks/useLightningLifecycleSnapshots', () => ({
     syncPhase: 'not-syncing',
     errorMessage: null,
   }),
+  useIsLightningRailLoaded: () => true,
 }))
 
 vi.mock('@/hooks/useLightningDashboardQueries', () => ({

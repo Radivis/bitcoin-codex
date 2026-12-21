@@ -20,14 +20,6 @@ vi.mock('@/db/wallet-secrets-write-tracker', () => ({
   awaitInFlightWalletSecretsWrites: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock('@/lib/lightning/lightning-connections-hydration', () => ({
-  removeLightningConnectionsHydrationQueries: vi.fn(),
-}))
-
-vi.mock('@/lib/wallet/onchain-dashboard-sync', () => ({
-  removeOnchainDashboardQueries: vi.fn(),
-}))
-
 vi.mock('@/workers/secrets-channel', () => ({
   resetSecretsChannel: vi.fn(),
 }))

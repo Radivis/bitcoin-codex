@@ -5,6 +5,10 @@ import { QueryClient, QueryClientProvider, type ReactNode } from '@tanstack/reac
 import { bdkChangesetJson } from '@/test-utils/bdk-changeset-json-fixtures'
 import { useWalletStore } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import type { TransactionDetails } from '@/workers/crypto-types'
 
 const exportChangeset = vi.hoisted(() => vi.fn())
@@ -46,13 +50,21 @@ describe('useOnchainLocalTipHeightQuery', () => {
       addressType: 'taproot' as const,
       accountId: 0,
     }
+    resetLockLifecycleStateForTests()
     useWalletStore.setState({
       networkMode: 'signet',
       activeWalletId: 1,
+      walletStatus: 'unlocked',
       addressType: 'taproot',
       accountId: 0,
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
       onchainDashboardByScope: {},
     })
+    syncLockLifecycleFromWalletStore()
     useWalletStore.getState().writeOnchainDashboard(onchainScope, {
       transactions: [confirmedTransaction],
     })
@@ -78,6 +90,17 @@ describe('useOnchainLocalTipHeightQuery', () => {
 
   it('does not export a changeset on lab', async () => {
     useWalletStore.setState({ networkMode: 'lab' })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: {
+        walletId: 1,
+        networkMode: 'lab',
+        addressType: 'taproot',
+        accountId: 0,
+      },
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
 
     renderHook(() => useOnchainLocalTipHeightQuery(), { wrapper: createWrapper() })
 

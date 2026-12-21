@@ -1,12 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, type ReactNode } from '@tanstack/react-query'
-import { useWalletStore } from '@/stores/walletStore'
+import { AddressType, useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  markOnchainRailLoadedAfterExternalHydration,
+  resetOnchainLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 
 const runIncrementalDashboardWalletSync = vi.hoisted(() => vi.fn())
 const usePeriodicSyncRefetchInterval = vi.hoisted(() => vi.fn())
-const useIsOnchainRailLoaded = vi.hoisted(() => vi.fn())
-const getActiveDescriptorWalletKey = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/wallet/wallet-utils', () => ({
   runIncrementalDashboardWalletSync: (...args: unknown[]) =>
@@ -18,15 +25,14 @@ vi.mock('@/lib/wallet/periodic-sync/usePeriodicSyncRefetchInterval', () => ({
     usePeriodicSyncRefetchInterval(...args),
 }))
 
-vi.mock('@/hooks/useOnchainLifecycleSnapshots', () => ({
-  useIsOnchainRailLoaded: () => useIsOnchainRailLoaded(),
-}))
-
-vi.mock('@/lib/wallet/onchain-dashboard-sync', () => ({
-  getActiveDescriptorWalletKey: () => getActiveDescriptorWalletKey(),
-}))
-
 import { useOnchainPeriodicSyncQuery } from '@/hooks/useOnchainPeriodicSyncQuery'
+
+const onchainScope = {
+  walletId: 1,
+  networkMode: 'signet' as const,
+  addressType: AddressType.Taproot,
+  accountId: 0,
+}
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -40,12 +46,28 @@ function createWrapper() {
 describe('useOnchainPeriodicSyncQuery PER-SYNC-20', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resetLockLifecycleStateForTests()
+    resetOnchainLoadLifecycleStateForTests()
     useWalletStore.setState({
       networkMode: 'signet',
       activeWalletId: 1,
+      walletStatus: 'unlocked',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
     })
-    useIsOnchainRailLoaded.mockReturnValue(true)
-    getActiveDescriptorWalletKey.mockReturnValue('signet:taproot:0')
+    syncLockLifecycleFromWalletStore()
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: onchainScope,
+      lightning: null,
+      arkade: null,
+      bark: null,
+    })
+    markOnchainRailLoadedAfterExternalHydration(onchainScope)
     runIncrementalDashboardWalletSync.mockResolvedValue(undefined)
   })
 

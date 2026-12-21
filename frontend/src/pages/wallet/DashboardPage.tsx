@@ -47,9 +47,7 @@ import { useLightningHistoryQuery } from '@/hooks/useLightningMutations'
 import {
   useOnchainEsploraSyncMetadataQuery,
 } from '@/hooks/useOnchainDashboardQueries'
-import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
-import { useFeatureStore } from '@/stores/featureStore'
-import { isLightningSupported } from '@/lib/lightning/lightning-utils'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import { mergeAndSortDashboardActivity } from '@/lib/lightning/lightning-dashboard-sync'
 import { useDashboardActivityPageSize } from '@/hooks/useDashboardActivityPageSize'
 import { LightningPaymentItem } from '@/components/LightningPaymentItem'
@@ -76,7 +74,6 @@ import {
 } from '@/hooks/useRailManualSyncMutations'
 import { useArkadeHistoryQuery } from '@/hooks/useArkadeQueries'
 import { useBarkHistoryQuery } from '@/hooks/useBarkHistoryQuery'
-import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
 import { useMainnetFiatAmountProps } from '@/hooks/useMainnetFiatAmountProps'
 import {
   networkSwitchDashboardLoadingMessage,
@@ -382,13 +379,12 @@ function BalanceDesignCard({
 
 function useHasCompanionRailBalance(): boolean {
   const committedNetworkMode = useWalletStore(selectCommittedNetworkMode)
-  const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
   const barkLoadPhase = useBarkLoadLifecycleSnapshot().loadPhase
   const lightningShown = useIsLightningDashboardBalanceShown()
-  const arkadeShown = isArkadeActiveForNetworkMode(committedNetworkMode)
+  const arkadeShown = useRailQueryGate('arkade').desired != null
   const barkShown = isBarkDashboardBalanceVisible({
     networkMode: committedNetworkMode,
-    isBarkEnabled,
+    isBarkEnabled: useRailQueryGate('bark').desired != null,
     loadPhase: barkLoadPhase,
   })
   return arkadeShown || barkShown || lightningShown
@@ -400,8 +396,9 @@ function RecentTransactions() {
   const localTipHeightQuery = useOnchainLocalTipHeightQuery()
   const localTipHeight = localTipHeightQuery.data ?? null
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
-  const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
+  const lightningDesired = useRailQueryGate('lightning').desired != null
+  const arkadeDesired = useRailQueryGate('arkade').desired != null
+  const barkDesired = useRailQueryGate('bark').desired != null
   const connectedLightningWallets = useLightningStore((lightningState) => lightningState.connectedWallets)
   const hasLnWalletForNetwork = useMemo(
     () =>
@@ -413,7 +410,6 @@ function RecentTransactions() {
     [connectedLightningWallets, activeWalletId, networkMode],
   )
   const lightningHistoryQuery = useLightningHistoryQuery()
-  const arkadeActive = isArkadeActiveForNetworkMode(networkMode)
   const arkadeHistoryQuery = useArkadeHistoryQuery()
   const barkHistoryQuery = useBarkHistoryQuery()
   const { data: labState, isPending: labChainPending } = useLabChainStateQuery()
@@ -439,13 +435,12 @@ function RecentTransactions() {
     [lightningHistoryQuery.data?.payments],
   )
   const arkadePayments = useMemo(
-    () => (arkadeActive ? arkadeHistoryQuery.data ?? [] : []),
-    [arkadeActive, arkadeHistoryQuery.data],
+    () => (arkadeDesired ? arkadeHistoryQuery.data ?? [] : []),
+    [arkadeDesired, arkadeHistoryQuery.data],
   )
-  const barkActive = isBarkEnabled && isBarkNetworkMode(networkMode)
   const barkMovements = useMemo(
-    () => (barkActive ? barkHistoryQuery.data ?? [] : []),
-    [barkActive, barkHistoryQuery.data],
+    () => (barkDesired ? barkHistoryQuery.data ?? [] : []),
+    [barkDesired, barkHistoryQuery.data],
   )
   const stalePaymentsAsOf = lightningHistoryQuery.data?.stalePaymentsAsOf
 
@@ -454,8 +449,7 @@ function RecentTransactions() {
       return []
     }
     const lightningForMerge =
-      isLightningEnabled &&
-      isLightningSupported(networkMode) &&
+      lightningDesired &&
       activeWalletId != null &&
       hasLnWalletForNetwork
         ? lightningPayments
@@ -468,7 +462,7 @@ function RecentTransactions() {
     )
   }, [
     networkMode,
-    isLightningEnabled,
+    lightningDesired,
     activeWalletId,
     hasLnWalletForNetwork,
     transactions,
@@ -555,7 +549,7 @@ function RecentTransactions() {
           controlsPlacement="top"
         >
         {networkMode !== 'lab' &&
-          isLightningEnabled &&
+          lightningDesired &&
           hasLnWalletForNetwork &&
           lightningHistoryQuery.isLoading && (
           <DesignCardDescription className="mb-3 flex items-center gap-2">
@@ -563,20 +557,20 @@ function RecentTransactions() {
             Loading Lightning activity…
           </DesignCardDescription>
         )}
-        {networkMode !== 'lab' && arkadeActive && arkadeHistoryQuery.isLoading && (
+        {networkMode !== 'lab' && arkadeDesired && arkadeHistoryQuery.isLoading && (
           <DesignCardDescription className="mb-3 flex items-center gap-2">
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading Arkade activity…
           </DesignCardDescription>
         )}
-        {networkMode !== 'lab' && barkActive && barkHistoryQuery.isLoading && (
+        {networkMode !== 'lab' && barkDesired && barkHistoryQuery.isLoading && (
           <DesignCardDescription className="mb-3 flex items-center gap-2">
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading Bark activity…
           </DesignCardDescription>
         )}
         {networkMode !== 'lab' &&
-          isLightningEnabled &&
+          lightningDesired &&
           hasLnWalletForNetwork &&
           stalePaymentsAsOf != null &&
           lightningPayments.length > 0 && (
@@ -601,7 +595,7 @@ function RecentTransactions() {
               No activity yet. On-chain transactions appear after you sync;
               Arkade payments appear when your Arkade session is open;
               Lightning payments appear when your NWC wallet reports them
-              {barkActive ? '; Bark movements appear after Bark history loads' : ''}.
+              {barkDesired ? '; Bark movements appear after Bark history loads' : ''}.
             </DesignCardDescription>
           </div>
         ) : networkMode === 'lab' && displayTransactions.length === 0 ? (

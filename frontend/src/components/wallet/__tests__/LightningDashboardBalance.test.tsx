@@ -6,7 +6,12 @@ import type { ConnectedLightningWallet } from '@/lib/lightning/lightning-backend
 import { useFeatureStore } from '@/stores/featureStore'
 import { useLightningStore } from '@/stores/lightningStore'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { renderWithProviders } from '@/test-utils/test-providers'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
@@ -50,6 +55,7 @@ vi.mock('@/hooks/useLightningLifecycleSnapshots', () => ({
   useLightningRailSnapshot: () => ({ loadPhase: 'loaded', syncPhase: 'not-syncing' }),
   useLightningLoadLifecycleSnapshot: () => ({ loadPhase: 'loaded', errorMessage: null }),
   useLightningSyncLifecycleSnapshot: () => ({ syncPhase: 'not-syncing', errorMessage: null }),
+  useIsLightningRailLoaded: () => true,
 }))
 
 vi.mock('@/hooks/useRailManualSyncMutations', () => ({
@@ -79,11 +85,29 @@ describe('LightningDashboardBalance', () => {
     useFeatureStore.setState({ isLightningEnabled: false })
     useLightningStore.setState({ connectedWallets: [], activeConnectionIds: {} })
     useWalletStore.setState({ activeWalletId: null })
+    useDashboardStore.getState().clearActiveDashboardScopes()
+    resetLockLifecycleStateForTests()
   })
 
   it('links Advanced actions to the Lightning card in Management', () => {
     useFeatureStore.setState({ isLightningEnabled: true })
-    useWalletStore.setState({ activeWalletId: connectedWallet.walletId, networkMode: 'signet' })
+    useWalletStore.setState({
+      activeWalletId: connectedWallet.walletId,
+      walletStatus: 'unlocked',
+      networkMode: 'signet',
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: useWalletStore.getState().addressType,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: { walletId: connectedWallet.walletId, networkMode: 'signet' },
+      arkade: null,
+      bark: null,
+    })
     useLightningStore.setState({ connectedWallets: [connectedWallet], activeConnectionIds: {} })
 
     renderWithProviders(<LightningDashboardBalance />)

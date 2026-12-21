@@ -31,14 +31,11 @@ import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dash
 import { onchainWasmStillHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
-import { isLightningSupported } from '@/lib/lightning/lightning-utils'
 import { ReceiveModeToggle, type ReceiveMode } from '@/components/receive/ReceiveModeToggle'
 import { ReceiveQrCode } from '@/components/receive/ReceiveQrCode'
 import { LightningReceive } from '@/components/receive/LightningReceive'
 import { ArkadeReceive } from '@/components/receive/ArkadeReceive'
 import { BarkReceive } from '@/components/receive/BarkReceive'
-import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
-import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
 import { ReceiveGapConfirmModal } from '@/components/receive/ReceiveGapConfirmModal'
 import { ReceivePaymentCountInfomodeContent } from '@/components/receive/infomode/ReceivePaymentCountInfomodeContent'
 import { ReceiveUnusedGapInfomodeContent } from '@/components/receive/infomode/ReceiveUnusedGapInfomodeContent'
@@ -47,6 +44,8 @@ import { FaucetLinker } from '@/components/receive/FaucetLinker'
 import { ReceivingDescriptor } from '@/components/wallet/ReceivingDescriptor'
 import { useOnchainEsploraSyncMetadataQuery } from '@/hooks/useOnchainDashboardQueries'
 import { useOnchainLoadLifecycleSnapshot } from '@/hooks/useOnchainLifecycleSnapshots'
+import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
+import { railQueryKey } from '@/lib/wallet/session/rail-query-keys'
 import {
   chainHistoryObserved,
   confirmKindForGap,
@@ -79,8 +78,12 @@ export function ReceivePage() {
   const getExternalReceiveGap = useCryptoStore((cryptoState) => cryptoState.getExternalReceiveGap)
   const onchainEsploraSyncQuery = useOnchainEsploraSyncMetadataQuery()
   const onchainLoadSnapshot = useOnchainLoadLifecycleSnapshot()
-  const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
   const isSegwitAddressesEnabled = useFeatureStore((featureState) => featureState.isSegwitAddressesEnabled)
+  const lightningDesired = useRailQueryGate('lightning').desired != null
+  const arkadeDesired = useRailQueryGate('arkade').desired != null
+  const barkDesired = useRailQueryGate('bark').desired != null
+  const onchainGate = useRailQueryGate('onchain')
+  const onchainScopeKey = useActiveRailScopeKey('onchain')
   const committedNetworkMode = useWalletStore(selectCommittedNetworkMode)
   const [mainnetDemoDismissed, setMainnetDemoDismissed] = useState(false)
   const [gapPromptKind, setGapPromptKind] = useState<ReceiveGapConfirmKind | null>(null)
@@ -88,12 +91,12 @@ export function ReceivePage() {
   const previousCommittedNetworkModeRef = useRef<NetworkMode | null>(null)
 
   const search = useSearch({ from: '/wallet/receive' })
-  const showLightningToggle = isLightningEnabled && isLightningSupported(networkMode)
-  const showArkadeToggle = isArkadeActiveForNetworkMode(networkMode)
-  const showBarkToggle = isBarkActiveForNetworkMode(networkMode)
+  const showLightningToggle = lightningDesired
+  const showArkadeToggle = arkadeDesired
+  const showBarkToggle = barkDesired
   const showModeToggle = showLightningToggle || showArkadeToggle || showBarkToggle
   const [receiveMode, setReceiveMode] = useState<ReceiveMode>(() =>
-    search.mode === 'arkade' && isArkadeActiveForNetworkMode(networkMode) ? 'arkade' : 'bitcoin',
+    search.mode === 'arkade' && arkadeDesired ? 'arkade' : 'bitcoin',
   )
 
   useEffect(() => {
@@ -147,19 +150,19 @@ export function ReceivePage() {
     lastSuccessfulEsploraSyncAt: onchainEsploraSyncQuery.data?.lastSuccessfulEsploraSyncAt,
   })
   const receiveGapQuery = useQuery({
-    queryKey: [
+    queryKey: railQueryKey(
+      'onchain',
+      onchainScopeKey,
       'receive-external-gap',
-      activeWalletId,
       currentAddress,
-      networkMode,
       lastSyncTime?.toISOString() ?? null,
-    ],
+    ),
     queryFn: () => getExternalReceiveGap(),
     enabled:
       showingBitcoinReceive &&
       chainObserved &&
       currentAddress != null &&
-      activeWalletId != null &&
+      onchainGate.enabled &&
       walletIsUnlockedOrSyncing(walletStatus),
   })
   const buttonEmphasis = receiveButtonEmphasis(receiveGapQuery.data?.receiveCount ?? 0)

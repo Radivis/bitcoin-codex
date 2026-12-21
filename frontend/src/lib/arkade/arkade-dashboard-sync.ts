@@ -3,58 +3,28 @@ import { getArkadeSaveLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-sa
 import { getArkadeSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-sync-lifecycle-orchestrator'
 import { appQueryClient } from '@/lib/shared/app-query-client'
 import { loadActiveArkadeAccountForNetwork } from '@/lib/arkade/arkade-accounts'
-import {
-  isArkadeSupportedNetworkMode,
-  type ArkadeSupportedNetworkMode,
-} from '@/lib/arkade/arkade-endpoints'
-import { WALLET_DB_QUERY_KEY_ROOT } from '@/lib/wallet/wallet-query-key-root'
+import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
+import { getActiveArkadeDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
+import { arkadeRailScopeKey } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
 import {
   selectCommittedAccountId,
   selectCommittedAddressType,
   useWalletStore,
 } from '@/stores/walletStore'
-import { readActiveArkadeDashboardValues } from '@/lib/wallet/session/active-dashboard-values'
-export const ARKADE_DASHBOARD_QUERY_KEY = [
-  ...WALLET_DB_QUERY_KEY_ROOT,
-  'arkade',
-  'dashboard',
-] as const
+import { readArkadeDashboardValuesForScope } from '@/lib/wallet/session/active-dashboard-values'
+
+export const ARKADE_DASHBOARD_QUERY_KEY = ['wallet', 'arkade'] as const
 
 export function arkadeOperatorSyncMetadataQueryKey(
-  arkadeAccountId: string,
-): readonly ['wallet_db', 'arkade', 'dashboard', 'operator', string] {
-  return [...ARKADE_DASHBOARD_QUERY_KEY, 'operator', arkadeAccountId]
+  scopeKey: string | null,
+): RailQueryKey<'arkade', readonly ['operator']> {
+  return railQueryKey('arkade', scopeKey, 'operator')
 }
 
 export interface ArkadeOperatorSyncMetadataResult {
   isStaleArkade: boolean
   lastSuccessfulOperatorSyncAt?: string
-}
-
-function activeArkadeDashboardContext():
-  | {
-      networkMode: ArkadeSupportedNetworkMode
-      walletId: number
-      arkadeAccountId: string
-    }
-  | null {
-  const walletState = useWalletStore.getState()
-  const { activeWalletId, walletStatus, networkMode, activeArkadeAccountId } =
-    walletState
-  if (
-    activeWalletId == null ||
-    activeArkadeAccountId == null ||
-    !isArkadeSupportedNetworkMode(networkMode) ||
-    walletStatus === 'locked' ||
-    walletStatus === 'none'
-  ) {
-    return null
-  }
-  return {
-    networkMode,
-    walletId: activeWalletId,
-    arkadeAccountId: activeArkadeAccountId,
-  }
 }
 
 export async function resolveArkadeOperatorSyncMetadata(): Promise<
@@ -64,21 +34,24 @@ export async function resolveArkadeOperatorSyncMetadata(): Promise<
   const savePhase = getArkadeSaveLifecycleSnapshot().savePhase
   const operatorWorkInProgress = syncPhase === 'syncing' || savePhase === 'saving'
 
-  const context = activeArkadeDashboardContext()
-  if (context == null) {
+  const operationScope = getActiveArkadeDashboardScope()
+  if (
+    operationScope == null ||
+    !isArkadeSupportedNetworkMode(operationScope.networkMode)
+  ) {
     return { isStaleArkade: false }
   }
 
   await ensureSchemaAndDataMigrated()
   const account = await loadActiveArkadeAccountForNetwork({
-    walletId: context.walletId,
-    networkMode: context.networkMode,
+    walletId: operationScope.walletId,
+    networkMode: operationScope.networkMode,
   })
   const lastSuccessfulOperatorSyncAt = account?.lastSuccessfulOperatorSyncAt
 
   const isStaleArkade =
     !operatorWorkInProgress &&
-    readActiveArkadeDashboardValues().lastOperatorSyncTime == null &&
+    readArkadeDashboardValuesForScope(operationScope).lastOperatorSyncTime == null &&
     lastSuccessfulOperatorSyncAt != null
 
   return {
@@ -106,4 +79,9 @@ export function hasActiveDescriptorWalletContext(): boolean {
   void selectCommittedAddressType(walletState)
   void selectCommittedAccountId(walletState)
   return true
+}
+
+export function activeArkadeDashboardScopeKey(): string | null {
+  const scope = getActiveArkadeDashboardScope()
+  return scope == null ? null : arkadeRailScopeKey(scope)
 }

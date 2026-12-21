@@ -1,38 +1,24 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
-import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
+import { useQuery } from '@tanstack/react-query'
 import {
   arkadeOperatorSyncMetadataQueryKey,
   resolveArkadeOperatorSyncMetadata,
 } from '@/lib/arkade/arkade-dashboard-sync'
-import { useIsArkadeSessionReady } from '@/hooks/useArkadeLifecycleSnapshots'
 import { useActiveArkadeDashboardValues } from '@/hooks/useActiveDashboardValues'
-import { useWalletStore } from '@/stores/walletStore'
+import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
 
 export function useArkadeSyncMetadataQuery() {
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
   const lastOperatorSyncTime = useActiveArkadeDashboardValues().lastOperatorSyncTime
-  const activeArkadeAccountId = useWalletStore(
-    (walletState) => walletState.activeArkadeAccountId,
-  )
-  const arkadeSessionReady = useIsArkadeSessionReady()
+  const scopeKey = useActiveRailScopeKey('arkade')
+  const gate = useRailQueryGate('arkade')
 
   return useQuery({
-    queryKey:
-      activeArkadeAccountId != null
-        ? [
-            ...arkadeOperatorSyncMetadataQueryKey(activeArkadeAccountId),
-            lastOperatorSyncTime?.toISOString() ?? null,
-          ]
-        : ['arkade', 'dashboard', 'operator', 'inactive'],
+    queryKey: [
+      ...arkadeOperatorSyncMetadataQueryKey(scopeKey),
+      lastOperatorSyncTime?.toISOString() ?? null,
+    ],
     queryFn: resolveArkadeOperatorSyncMetadata,
-    enabled:
-      arkadeSessionReady &&
-      isArkadeActiveForNetworkMode(networkMode) &&
-      isArkadeSupportedNetworkMode(networkMode) &&
-      activeArkadeAccountId != null,
+    enabled: gate.enabled && scopeKey != null,
     staleTime: 0,
-    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
   })
 }

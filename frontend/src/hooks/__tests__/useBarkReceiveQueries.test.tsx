@@ -12,6 +12,10 @@ import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import {
   getBarkLoadLifecycleSnapshot,
   replaceBarkLoadLifecycleSnapshotForTests,
   resetBarkLoadLifecycleStateForTests,
@@ -37,8 +41,19 @@ function createWrapper() {
 describe('useBarkReceiveAddressQuery', () => {
   beforeEach(() => {
     resetBarkLoadLifecycleStateForTests()
+    resetLockLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
-    useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      networkMode: 'signet',
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: useWalletStore.getState().addressType,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
     useDashboardStore.getState().setActiveDashboardScopes({
       onchain: null,
       lightning: null,
@@ -94,8 +109,19 @@ describe('useBarkReceiveAddressQuery', () => {
 describe('useBarkReceivePaymentCountQuery', () => {
   beforeEach(() => {
     resetBarkLoadLifecycleStateForTests()
+    resetLockLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
-    useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      networkMode: 'signet',
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: useWalletStore.getState().addressType,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
     useDashboardStore.getState().setActiveDashboardScopes({
       onchain: null,
       lightning: null,
@@ -143,8 +169,19 @@ describe('useBarkReceivePaymentCountQuery', () => {
 describe('useBarkRevealReceiveAddressMutation', () => {
   beforeEach(() => {
     resetBarkLoadLifecycleStateForTests()
+    resetLockLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
-    useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      networkMode: 'signet',
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: useWalletStore.getState().addressType,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
     useDashboardStore.getState().setActiveDashboardScopes({
       onchain: null,
       lightning: null,

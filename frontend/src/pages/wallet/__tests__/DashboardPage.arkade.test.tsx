@@ -3,6 +3,11 @@ import { screen } from '@testing-library/react'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { DashboardPage } from '@/pages/wallet/DashboardPage'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+  syncLockLifecycleWithActiveWallet,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 
 const arkadeHistoryMock = vi.hoisted(() => vi.fn())
 const arkadeBalanceMock = vi.hoisted(() => vi.fn())
@@ -46,6 +51,15 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
     ...actual,
     useWalletStore: useWalletStoreMock,
     NETWORK_LABELS: actual.NETWORK_LABELS,
+    getCommittedNetworkMode: () =>
+      (walletStoreState.loadedDescriptorWallet as { networkMode: string } | undefined)
+        ?.networkMode ?? walletStoreState.networkMode,
+    getCommittedAddressType: () =>
+      (walletStoreState.loadedDescriptorWallet as { addressType: string } | undefined)
+        ?.addressType ?? walletStoreState.addressType,
+    getCommittedAccountId: () =>
+      (walletStoreState.loadedDescriptorWallet as { accountId: number } | undefined)
+        ?.accountId ?? walletStoreState.accountId ?? 0,
   }
 })
 
@@ -77,6 +91,7 @@ vi.mock('@/hooks/useOnchainLifecycleSnapshots', () => ({
     syncPhase: 'not-syncing',
     errorMessage: null,
   }),
+  useIsOnchainRailLoaded: () => true,
 }))
 
 vi.mock('@/hooks/useLightningLifecycleSnapshots', () => ({
@@ -93,6 +108,7 @@ vi.mock('@/hooks/useLightningLifecycleSnapshots', () => ({
     syncPhase: 'not-configured',
     errorMessage: null,
   }),
+  useIsLightningRailLoaded: () => false,
 }))
 
 vi.mock('@/hooks/useLightningDashboardQueries', () => ({
@@ -177,6 +193,7 @@ vi.mock('@/hooks/useArkadeLifecycleSnapshots', () => ({
     errorMessage: null,
     warningMessages: [],
   }),
+  useIsArkadeSessionReady: () => true,
 }))
 
 vi.mock('@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator', () => ({
@@ -214,6 +231,7 @@ describe('DashboardPage Arkade contracts', () => {
     useDashboardStore.getState().clearActiveDashboardScopes()
     useDashboardStore.setState({ networkSwitchLoading: null })
     vi.clearAllMocks()
+    resetLockLifecycleStateForTests()
     walletStoreState = {
       activeWalletId: 1,
       walletStatus: 'unlocked',
@@ -237,6 +255,8 @@ describe('DashboardPage Arkade contracts', () => {
       transactions: [],
       initialSyncErrorMessage: null,
     }
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
     arkadeBalanceMock.mockReturnValue({
       isLoading: false,
       data: { confirmedSats: 42_000, totalSats: 42_000 },
