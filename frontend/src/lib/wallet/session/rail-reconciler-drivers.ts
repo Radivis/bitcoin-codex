@@ -40,7 +40,12 @@ import {
   forceResetLightningSyncLifecycleForTeardown,
 } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
 import { getLockLifecycleSnapshot } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
-import { orchestrateOnchainLoad } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import {
+  getOnchainLoadLifecycleSnapshot,
+  onchainWasmStillHoldsOperationScope,
+  orchestrateOnchainLoad,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { orchestrateOnchainPostUnlockSync } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import type { DesiredRailScope, RailId } from '@/lib/wallet/session/desired-rail-scopes'
 import type { RailDriver } from '@/lib/wallet/session/rail-reconciler'
@@ -105,6 +110,14 @@ async function startOnchainRail(desired: DesiredRailScope): Promise<void> {
     throw new Error('On-chain driver received a different rail scope')
   }
   const { walletId, networkMode, addressType, accountId } = desired.scope
+  const loadSnapshot = getOnchainLoadLifecycleSnapshot()
+  if (
+    loadSnapshot.loadPhase === 'loaded' &&
+    onchainRailDescriptorScopesEqual(loadSnapshot.railScope, desired.scope) &&
+    onchainWasmStillHoldsOperationScope(desired.scope)
+  ) {
+    return
+  }
   await orchestrateOnchainLoad({
     walletId,
     networkMode,

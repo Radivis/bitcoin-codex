@@ -19,6 +19,7 @@ const mockCloseArkadeSessionForWalletSwitch = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 )
 const mockSyncLockLifecycleFromWalletStore = vi.hoisted(() => vi.fn())
+const mockMarkOnchainRailLoadedAfterExternalHydration = vi.hoisted(() => vi.fn())
 
 vi.mock('@/db/database', () => ({
   ensureSchemaAndDataMigrated: mockEnsureSchemaAndDataMigrated,
@@ -39,6 +40,11 @@ vi.mock('@/lib/wallet/wallet-query-cache-sync', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/onchain-setup-lifecycle', () => ({
   orchestrateOnchainSetupAfterPersist: mockOrchestrateOnchainSetupAfterPersist,
+}))
+
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
+  markOnchainRailLoadedAfterExternalHydration: (...args: unknown[]) =>
+    mockMarkOnchainRailLoadedAfterExternalHydration(...args),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
@@ -152,6 +158,10 @@ describe('new wallet helpers', () => {
     setWalletStatus,
     clearArkadeDashboardState,
   }
+  setActiveWallet.mockImplementation((walletId: number) => {
+    walletStoreMock.activeWalletId = walletId
+  })
+  setWalletStatus.mockReset()
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -175,6 +185,41 @@ describe('new wallet helpers', () => {
     await expect(prepareNewWalletEncryption('app-password', 'signet')).resolves.toBe('signet')
     expect(mockEnsureWalletSecretsSession).toHaveBeenCalledWith('app-password')
     expect(mockEnsureSecretsChannel).toHaveBeenCalledTimes(1)
+  })
+
+  it('persistAndActivateNewWallet marks the on-chain rail loaded before unlock', async () => {
+    const insertWalletRow = vi.fn().mockResolvedValue(4)
+    const queryClient = new QueryClient()
+    const callOrder: string[] = []
+    mockMarkOnchainRailLoadedAfterExternalHydration.mockImplementation(() => {
+      callOrder.push('markOnchainLoaded')
+    })
+    setActiveWallet.mockImplementation((walletId: number) => {
+      walletStoreMock.activeWalletId = walletId
+      callOrder.push('setActiveWallet')
+    })
+    setWalletStatus.mockImplementation(() => {
+      callOrder.push('unlock')
+    })
+
+    await persistAndActivateNewWallet({
+      encryptedBlobs: encryptedBlobs(),
+      firstAddress: 'tb1new',
+      markNoMnemonicBackup: false,
+      existingWalletNames: [],
+      insertWalletRow,
+      queryClient,
+    })
+
+    expect(mockMarkOnchainRailLoadedAfterExternalHydration).toHaveBeenCalledWith({
+      walletId: 4,
+      networkMode: 'signet',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+    expect(callOrder.indexOf('markOnchainLoaded')).toBeGreaterThanOrEqual(0)
+    expect(callOrder.indexOf('markOnchainLoaded')).toBeLessThan(callOrder.indexOf('setActiveWallet'))
+    expect(callOrder.indexOf('markOnchainLoaded')).toBeLessThan(callOrder.indexOf('unlock'))
   })
 
   it('persistAndActivateNewWallet commits dashboard scope without starting rails', async () => {

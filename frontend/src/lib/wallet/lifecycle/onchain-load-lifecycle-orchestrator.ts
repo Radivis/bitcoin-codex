@@ -199,8 +199,10 @@ function publishLoadedOnchainSnapshot(params: OnchainLoadParams): void {
 }
 
 /**
- * A live descriptor switch loads WASM outside orchestrateOnchainLoad. Publish its
- * committed descriptor so a load phase left by an earlier aborted load cannot block sync.
+ * A live descriptor switch loads WASM outside orchestrateOnchainLoad. Publish the
+ * destination snapshot before the caller commits that identity, so a load phase
+ * left by an earlier aborted load cannot block sync and the reconciler adopts
+ * the loaded rail instead of starting a second on-chain load.
  */
 export function publishCommittedOnchainDescriptorSwitch(scope: OnchainRailDescriptorScope): void {
   noteOnchainWasmDescriptorScope(scope)
@@ -326,6 +328,9 @@ async function runWasmLoad(
     { walletId, networkMode, addressType, accountId },
     { currentAddress: address },
   )
+  // Publish before committing identity so an unlocked reconciler adopts this
+  // loaded snapshot instead of starting a second on-chain load.
+  publishLoadedOnchainSnapshot(params)
   loadedWalletState.commitLoadedDescriptorWallet({
     networkMode,
     addressType,

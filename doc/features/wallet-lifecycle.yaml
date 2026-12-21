@@ -399,17 +399,20 @@ feature:
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
           - frontend/src/lib/wallet/lifecycle/__tests__/lock-lifecycle-orchestrator.test.ts
       - id: LIFE-REC-08
-        description: A committed network or descriptor identity change restarts a rail whose desired scope key changed. Network switch still aborts Arkade and Bark before the committed network changes. Network switch does not refresh Arkade or Bark after the commit
+        description: A committed network or descriptor identity change restarts a rail whose desired scope key changed. Network and address-type switch publish the destination on-chain snapshot before committing the new descriptor identity, so the reconciler adopts that loaded snapshot and does not start a second on-chain load. An unlocked on-chain load does the same. The on-chain driver skips reload and post-unlock sync when WASM and the load snapshot already hold the desired descriptor. Network switch still aborts Arkade and Bark before the committed network changes. Network switch does not refresh Arkade or Bark after the commit
         implemented_by:
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
           - frontend/src/lib/settings/__tests__/network-mode-switch.lab.test.ts
+          - frontend/src/lib/wallet/__tests__/settings-switch-wallet.test.ts
+          - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler-drivers.test.ts
       - id: LIFE-REC-09
         description: Wallet switch still store-locks and sets the active wallet id. Arkade, Bark, and Lightning teardown happens because the reconciler sees a locked session. Wallet switch does not close those rails by hand. After reconciler idle, leftover Arkade or Bark sessions are dropped if a worker or load snapshot is still live
         implemented_by:
           - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
           - frontend/src/lib/wallet/session/__tests__/drop-leftover-layer2-sessions.test.ts
       - id: LIFE-REC-10
-        description: Create and import commit the new wallet as unlocked. The reconciler starts desired Arkade and Bark rails. Create and import do not start or close those rails by hand. If a previous wallet is still unlocked, the reconciler sees the wallet-id change and restarts rails
+        description: Create and import mark the on-chain rail loaded for the new wallet before unlocking. The reconciler adopts that snapshot and starts desired Arkade and Bark rails. Create and import do not start or close those rails by hand. If a previous wallet is still unlocked, the reconciler sees the wallet-id change and restarts rails
         implemented_by:
           - frontend/src/lib/wallet/__tests__/new-wallet.test.ts
           - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts

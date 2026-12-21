@@ -4,6 +4,8 @@ import { productionRailDrivers } from '@/lib/wallet/session/rail-reconciler-driv
 
 const orchestrateOnchainLoad = vi.fn()
 const orchestrateOnchainPostUnlockSync = vi.fn()
+const getOnchainLoadLifecycleSnapshot = vi.fn()
+const onchainWasmStillHoldsOperationScope = vi.fn()
 const orchestrateLightningLoad = vi.fn()
 const orchestrateArkadeLoad = vi.fn()
 const orchestrateBarkLoad = vi.fn()
@@ -44,6 +46,10 @@ vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
   orchestrateOnchainLoad: (...args: unknown[]) => orchestrateOnchainLoad(...args),
+  getOnchainLoadLifecycleSnapshot: (...args: unknown[]) =>
+    getOnchainLoadLifecycleSnapshot(...args),
+  onchainWasmStillHoldsOperationScope: (...args: unknown[]) =>
+    onchainWasmStillHoldsOperationScope(...args),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
@@ -170,6 +176,13 @@ describe('productionRailDrivers', () => {
     vi.clearAllMocks()
     orchestrateOnchainLoad.mockResolvedValue(undefined)
     orchestrateOnchainPostUnlockSync.mockResolvedValue(undefined)
+    getOnchainLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'not-configured',
+      networkMode: null,
+      railScope: null,
+      errorMessage: null,
+    })
+    onchainWasmStillHoldsOperationScope.mockReturnValue(false)
     orchestrateLightningLoad.mockResolvedValue(undefined)
     orchestrateArkadeLoad.mockResolvedValue(undefined)
     orchestrateBarkLoad.mockResolvedValue(undefined)
@@ -262,6 +275,30 @@ describe('productionRailDrivers', () => {
 
     await productionRailDrivers.onchain.stop()
     expect(orchestrateOnchainLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it('on-chain driver skips load when WASM and snapshot already hold the desired descriptor', async () => {
+    const desiredScope = {
+      walletId: 7,
+      networkMode: 'signet' as const,
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    getOnchainLoadLifecycleSnapshot.mockReturnValue({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: desiredScope,
+      errorMessage: null,
+    })
+    onchainWasmStillHoldsOperationScope.mockReturnValue(true)
+
+    await productionRailDrivers.onchain.start({
+      rail: 'onchain',
+      scope: desiredScope,
+    })
+
+    expect(orchestrateOnchainLoad).not.toHaveBeenCalled()
+    expect(orchestrateOnchainPostUnlockSync).not.toHaveBeenCalled()
   })
 
   it('lightning driver starts load and stop waits for memory purge', async () => {

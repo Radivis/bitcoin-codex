@@ -215,6 +215,34 @@ describe('switchDescriptorWalletNow', () => {
     )
   })
 
+  it('switchDescriptorWalletNow publishes the destination snapshot before committing the descriptor', async () => {
+    let snapshotWhenDescriptorCommitted = getOnchainLoadLifecycleSnapshot()
+    mockCommitLoadedDescriptorWallet.mockImplementation(() => {
+      snapshotWhenDescriptorCommitted = getOnchainLoadLifecycleSnapshot()
+    })
+
+    await switchDescriptorWalletNow({
+      targetNetworkMode: 'testnet',
+      targetAddressType: 'taproot',
+      targetAccountId: 0,
+      currentNetworkMode: 'signet',
+      currentAddressType: 'taproot',
+      currentAccountId: 0,
+    })
+
+    expect(snapshotWhenDescriptorCommitted).toEqual({
+      loadPhase: 'loaded',
+      networkMode: 'testnet',
+      railScope: {
+        walletId: 1,
+        networkMode: 'testnet',
+        addressType: 'taproot',
+        accountId: 0,
+      },
+      errorMessage: null,
+    })
+  })
+
   it('publishes the on-chain rail as loaded when a live switch commits', async () => {
     await switchDescriptorWalletNow({
       targetNetworkMode: 'testnet',

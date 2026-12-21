@@ -7,6 +7,7 @@ import {
 } from '@/db/wallet-persistence'
 import { suggestDefaultWalletName } from '@/lib/wallet/default-wallet-name'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
+import { markOnchainRailLoadedAfterExternalHydration } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { orchestrateOnchainSetupAfterPersist } from '@/lib/wallet/lifecycle/onchain-setup-lifecycle'
 import {
   orchestrateLock,
@@ -72,21 +73,22 @@ export async function prepareNewWalletEncryption(
 
 function activateNewWallet(walletId: number, firstAddress: string): void {
   const walletState = useWalletStore.getState()
-  walletState.setActiveWallet(walletId)
-  walletState.commitLoadedDescriptorWallet({
+  const descriptorScope = {
+    walletId,
     networkMode: walletState.networkMode,
     addressType: walletState.addressType,
     accountId: walletState.accountId,
+  }
+  // Mark loaded before the wallet id or unlock is visible so the reconciler
+  // adopts this snapshot instead of starting a second on-chain load.
+  markOnchainRailLoadedAfterExternalHydration(descriptorScope)
+  walletState.setActiveWallet(walletId)
+  walletState.commitLoadedDescriptorWallet({
+    networkMode: descriptorScope.networkMode,
+    addressType: descriptorScope.addressType,
+    accountId: descriptorScope.accountId,
   })
-  walletState.writeOnchainDashboard(
-    {
-      walletId,
-      networkMode: walletState.networkMode,
-      addressType: walletState.addressType,
-      accountId: walletState.accountId,
-    },
-    { currentAddress: firstAddress },
-  )
+  walletState.writeOnchainDashboard(descriptorScope, { currentAddress: firstAddress })
   walletState.setWalletStatus('unlocked')
   syncLockLifecycleFromWalletStore()
   commitActiveDashboardScope()

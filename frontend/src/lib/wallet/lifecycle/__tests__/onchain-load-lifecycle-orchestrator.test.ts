@@ -193,6 +193,27 @@ describe('onchain-load-lifecycle-orchestrator', () => {
     })
   })
 
+  it('orchestrateOnchainLoad publishes the loaded snapshot before committing the descriptor', async () => {
+    let snapshotWhenDescriptorCommitted = getOnchainLoadLifecycleSnapshot()
+    commitLoadedDescriptorWallet.mockImplementation(() => {
+      snapshotWhenDescriptorCommitted = getOnchainLoadLifecycleSnapshot()
+    })
+
+    await orchestrateOnchainLoad(loadParams)
+
+    expect(snapshotWhenDescriptorCommitted).toEqual({
+      loadPhase: 'loaded',
+      networkMode: 'testnet',
+      railScope: {
+        walletId: loadParams.walletId,
+        networkMode: 'testnet',
+        addressType: loadParams.addressType,
+        accountId: loadParams.accountId,
+      },
+      errorMessage: null,
+    })
+  })
+
   it('loaded implies commitLoadedDescriptorWallet and refreshWalletStoreFromLoadedBdk called', async () => {
     await orchestrateOnchainLoad(loadParams)
 
