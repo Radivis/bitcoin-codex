@@ -396,18 +396,20 @@ function RecentTransactions() {
   const localTipHeightQuery = useOnchainLocalTipHeightQuery()
   const localTipHeight = localTipHeightQuery.data ?? null
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
+  const lightningScope = useDashboardStore((state) => state.activeDashboardScopes.lightning)
   const lightningDesired = useRailQueryGate('lightning').desired != null
   const arkadeDesired = useRailQueryGate('arkade').desired != null
   const barkDesired = useRailQueryGate('bark').desired != null
   const connectedLightningWallets = useLightningStore((lightningState) => lightningState.connectedWallets)
   const hasLnWalletForNetwork = useMemo(
     () =>
+      lightningScope != null &&
       hasNetworkConnectedWallet(
         connectedLightningWallets,
-        activeWalletId,
-        networkMode,
+        lightningScope.walletId,
+        lightningScope.networkMode,
       ),
-    [connectedLightningWallets, activeWalletId, networkMode],
+    [connectedLightningWallets, lightningScope],
   )
   const lightningHistoryQuery = useLightningHistoryQuery()
   const arkadeHistoryQuery = useArkadeHistoryQuery()
@@ -449,11 +451,7 @@ function RecentTransactions() {
       return []
     }
     const lightningForMerge =
-      lightningDesired &&
-      activeWalletId != null &&
-      hasLnWalletForNetwork
-        ? lightningPayments
-        : []
+      lightningDesired && hasLnWalletForNetwork ? lightningPayments : []
     return mergeAndSortDashboardActivity(
       transactions,
       lightningForMerge,
@@ -463,7 +461,6 @@ function RecentTransactions() {
   }, [
     networkMode,
     lightningDesired,
-    activeWalletId,
     hasLnWalletForNetwork,
     transactions,
     lightningPayments,

@@ -6,8 +6,7 @@ import {
   isBarkSendMode,
   isSendRecipientFormatValidWithBark,
 } from '@/lib/bark/send-flow-validation'
-import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
-import { useFeatureStore } from '@/stores/featureStore'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import type { NetworkMode } from '@/stores/walletStore'
 
 /** The form checks the last shown balance. The worker applies the real fee quote at submit. */
@@ -26,8 +25,7 @@ export function useSendFlowBark({
   lightningAvailable: boolean
   recipientFormatValidWithoutBark: boolean
 }) {
-  const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
-  const barkAvailable = isBarkEnabled && isBarkNetworkMode(networkMode)
+  const barkAvailable = useRailQueryGate('bark').desired != null
   const barkSendMode = useMemo(
     () => isBarkSendMode(barkAvailable, normalizedRecipient, lightningAvailable, networkMode),
     [barkAvailable, normalizedRecipient, lightningAvailable, networkMode],

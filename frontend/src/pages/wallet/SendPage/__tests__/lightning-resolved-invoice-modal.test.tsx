@@ -67,9 +67,7 @@ function TestHarness({
 }) {
   const { submitLightningPayment, resolvedSignetFamilyInvoiceModal } =
     useSendFlowLightning({
-      isLightningEnabled: true,
       networkMode,
-      activeWalletId: 1,
       connectedLightningWallets: [sampleWallet],
       normalizedRecipient: recipient,
       amountSats,

@@ -7,16 +7,12 @@ import { LN_WALLET_BALANCE_STALE_MS } from '@/lib/lightning/lightning-query-timi
 import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
 import { railQueryKey } from '@/lib/wallet/session/rail-query-keys'
 import { useDashboardStore } from '@/stores/dashboardStore'
-import type { NetworkMode } from '@/stores/walletStore'
 
 /**
  * Matching NWC connections for the send screen, per-connection balance queries,
  * and the user’s selected wallet when paying a Lightning invoice.
  */
 export function useSendLightningBalances(params: {
-  isLightningEnabled: boolean
-  networkMode: NetworkMode
-  activeWalletId: number | null
   connectedLightningWallets: ConnectedLightningWallet[]
   isLightningSendMode: boolean
 }) {

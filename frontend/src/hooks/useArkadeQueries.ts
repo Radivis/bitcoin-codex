@@ -385,7 +385,6 @@ async function invalidateArkadeWalletDataQueries(
 export function useArkadeBalanceQuery() {
   const { arkadeScope, networkMode, activeWalletId, activeArkadeAccountId, sessionReady } =
     useArkadeQueryBase()
-  const storeBalance = useActiveArkadeDashboardValues().balance
   const arkadeDashboardPeriodicQueryOptions = useArkadeDashboardPeriodicQueryOptions()
 
   return useQuery({
@@ -397,7 +396,6 @@ export function useArkadeBalanceQuery() {
       'balance',
     ),
     enabled: sessionReady,
-    initialData: storeBalance ?? undefined,
     queryFn: async () => {
       return withReadyArkadeWorker(arkadeScope, async () => {
         scheduleBackgroundArkadeOperatorSync()
@@ -416,7 +414,6 @@ export function useArkadeBalanceQuery() {
 export function useArkadeHistoryQuery() {
   const { arkadeScope, networkMode, activeWalletId, activeArkadeAccountId, sessionReady } =
     useArkadeQueryBase()
-  const storePayments = useActiveArkadeDashboardValues().payments
   const arkadeDashboardPeriodicQueryOptions = useArkadeDashboardPeriodicQueryOptions()
 
   return useQuery({
@@ -428,7 +425,6 @@ export function useArkadeHistoryQuery() {
       'history',
     ),
     enabled: sessionReady,
-    initialData: storePayments.length > 0 ? storePayments : undefined,
     queryFn: async () => {
       return withReadyArkadeWorker(arkadeScope, async () => {
         scheduleBackgroundArkadeOperatorSync()
@@ -470,8 +466,6 @@ export function useArkadeOffchainReceiveGapQuery(receiveAddress: string) {
 export function useArkadeAddressQuery() {
   const { arkadeScope, networkMode, activeWalletId, activeArkadeAccountId, sessionReady } =
     useArkadeQueryBase()
-  const storeReceiveAddress = useActiveArkadeDashboardValues().receiveAddress
-
   return useQuery({
     queryKey: walletScopedQueryKey(
       activeWalletId,
@@ -481,7 +475,6 @@ export function useArkadeAddressQuery() {
       'address',
     ),
     enabled: sessionReady && activeArkadeAccountId != null,
-    initialData: storeReceiveAddress ?? undefined,
     queryFn: () => withReadyArkadeWorker(arkadeScope, () => getArkadeWorker().getAddress()),
     staleTime: Number.POSITIVE_INFINITY,
   })

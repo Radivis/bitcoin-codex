@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useArkadeBalanceQuery, useArkadeSendMutation } from '@/hooks/useArkadeQueries'
-import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import {
   canBuildArkadeSend,
   isArkadeSendMode,
@@ -21,7 +21,7 @@ export function useSendFlowArkade({
   lightningAvailable: boolean
   onchainAddressValid?: boolean
 }) {
-  const arkadeAvailable = isArkadeActiveForNetworkMode(networkMode)
+  const arkadeAvailable = useRailQueryGate('arkade').desired != null
   const arkadeSendMode = useMemo(
     () => isArkadeSendMode(arkadeAvailable, normalizedRecipient, lightningAvailable),
     [arkadeAvailable, normalizedRecipient, lightningAvailable],

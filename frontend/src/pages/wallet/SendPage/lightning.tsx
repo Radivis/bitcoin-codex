@@ -43,17 +43,13 @@ function invoiceNeedsSignetFamilyConfirmation(
 }
 
 export function useSendFlowLightning({
-  isLightningEnabled,
   networkMode,
-  activeWalletId,
   connectedLightningWallets,
   normalizedRecipient,
   amountSats,
   onchainAddressValid,
 }: {
-  isLightningEnabled: boolean
   networkMode: NetworkMode
-  activeWalletId: number | null
   connectedLightningWallets: ConnectedLightningWallet[]
   normalizedRecipient: string
   amountSats: number
@@ -78,9 +74,6 @@ export function useSendFlowLightning({
     selectedLnBalanceSats,
     hasLightningWalletSelected,
   } = useSendLightningBalances({
-    isLightningEnabled,
-    networkMode,
-    activeWalletId,
     connectedLightningWallets,
     isLightningSendMode,
   })
