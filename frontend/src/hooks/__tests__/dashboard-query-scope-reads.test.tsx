@@ -379,11 +379,16 @@ describe('dashboard query scope reads', () => {
 
     await waitFor(() => {
       expect(
-        queryClient.getQueryData(
+        queryClient.getQueryState(
           railQueryKey('bark', barkRailScopeKey(barkScope), 'history'),
-        ),
-      ).toEqual([{ id: 'from-wallet-1' }])
+        )?.fetchStatus,
+      ).toBe('idle')
     })
+    expect(
+      queryClient.getQueryData(
+        railQueryKey('bark', barkRailScopeKey(barkScope), 'history'),
+      ),
+    ).not.toEqual([{ id: 'from-wallet-1' }])
     expect(result.current.data).not.toEqual([{ id: 'from-wallet-1' }])
   })
 

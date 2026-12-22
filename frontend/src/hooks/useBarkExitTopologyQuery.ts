@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
 import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import {
+  barkQueryFnForScope,
   barkScopeQueryKey,
   keepBarkQueryDataForSameWallet,
 } from '@/lib/bark/bark-wallet-queries'
@@ -43,6 +44,7 @@ export function useBarkExitTopologyQuery(vtxoIds: string[]) {
         barkScope,
       ),
     retry: false,
-    queryFn: () => getBarkWorker().exitTopology(sortedVtxoIds),
+    queryFn: () =>
+      barkQueryFnForScope(barkScope, () => getBarkWorker().exitTopology(sortedVtxoIds)),
   })
 }

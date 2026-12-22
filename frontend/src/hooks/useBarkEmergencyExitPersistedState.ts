@@ -7,7 +7,7 @@ import {
   syncBarkEmergencyExitAutomation,
   stopBarkEmergencyExitAutomation,
 } from '@/lib/bark/bark-emergency-exit-automation'
-import { barkScopeQueryKey } from '@/lib/bark/bark-wallet-queries'
+import { barkQueryFnForScope, barkScopeQueryKey } from '@/lib/bark/bark-wallet-queries'
 import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
 import { errorMessage } from '@/lib/shared/utils'
 import {
@@ -80,17 +80,20 @@ export function useBarkEmergencyExitPersistedState() {
   const pendingClaimQuery = useQuery({
     queryKey: barkPendingEmergencyClaimQueryKey(barkScope),
     enabled,
-    queryFn: () => getBarkWorker().readPendingEmergencyClaim(),
+    queryFn: () =>
+      barkQueryFnForScope(barkScope, () => getBarkWorker().readPendingEmergencyClaim()),
   })
   const proceedAutomaticallyQuery = useQuery({
     queryKey: barkProceedAutomaticallyQueryKey(barkScope),
     enabled,
-    queryFn: () => getBarkWorker().readProceedAutomatically(),
+    queryFn: () =>
+      barkQueryFnForScope(barkScope, () => getBarkWorker().readProceedAutomatically()),
   })
   const feePrefsQuery = useQuery({
     queryKey: barkEmergencyExitFeePrefsQueryKey(barkScope),
     enabled,
-    queryFn: () => getBarkWorker().readEmergencyExitFeePrefs(),
+    queryFn: () =>
+      barkQueryFnForScope(barkScope, () => getBarkWorker().readEmergencyExitFeePrefs()),
   })
 
   const proceedAutomatically = proceedAutomaticallyQuery.data === true

@@ -6,6 +6,7 @@ import { loadLastSuccessfulEsploraSyncAtForDescriptorWallet } from '@/lib/wallet
 import { getActiveOnchainDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import { readOnchainDashboardValuesForScope } from '@/lib/wallet/session/active-dashboard-values'
 import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 /** React Query key prefix for on-chain dashboard queries. */
 export const ONCHAIN_DASHBOARD_QUERY_KEY = ['wallet', 'onchain'] as const
@@ -21,10 +22,9 @@ export interface OnchainEsploraSyncMetadataResult {
   lastSuccessfulEsploraSyncAt?: string
 }
 
-export async function resolveOnchainEsploraSyncMetadata(): Promise<
-  OnchainEsploraSyncMetadataResult
-> {
-  const operationScope = getActiveOnchainDashboardScope()
+export async function resolveOnchainEsploraSyncMetadata(
+  operationScope: OnchainRailDescriptorScope | null = getActiveOnchainDashboardScope(),
+): Promise<OnchainEsploraSyncMetadataResult> {
   if (operationScope == null || operationScope.networkMode === 'lab') {
     return { isStaleOnchain: false }
   }

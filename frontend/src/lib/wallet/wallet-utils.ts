@@ -390,6 +390,8 @@ export async function syncLoadedDescriptorWalletWithEsplora(options: {
 export async function runIncrementalDashboardWalletSync(options: {
   networkMode: NetworkMode
   activeWalletId: number | null
+  addressType?: AddressType
+  accountId?: number
 }): Promise<void> {
   const { networkMode, activeWalletId } = options
 
@@ -406,7 +408,9 @@ export async function runIncrementalDashboardWalletSync(options: {
     return
   }
 
-  const { addressType, accountId } = useWalletStore.getState()
+  const walletState = useWalletStore.getState()
+  const addressType = options.addressType ?? walletState.addressType
+  const accountId = options.accountId ?? walletState.accountId
   await orchestrateOnchainSyncThenSaveFromWalletUtils({
     walletId: activeWalletId,
     networkMode,

@@ -33,7 +33,7 @@ export function useLightningSyncMetadataQuery() {
 
   return useQuery({
     queryKey: lightningSyncMetadataQueryKey(fingerprint, scopeKey),
-    queryFn: resolveLightningSyncMetadata,
+    queryFn: () => resolveLightningSyncMetadata(lightningScope),
     enabled: gate.enabled && matchingConnections.length > 0,
     staleTime: 0,
     refetchOnWindowFocus: false,

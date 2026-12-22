@@ -11,10 +11,7 @@ import {
   getLightningConnectionBalance,
   listLightningConnectionPayments,
 } from '@/lib/lightning/lightning-nwc-calls'
-import {
-  getMatchingLightningConnectionsForDashboard,
-  getMatchingLightningConnectionsForScope,
-} from '@/lib/lightning/lightning-connection-utils'
+import { getMatchingLightningConnectionsForScope } from '@/lib/lightning/lightning-connection-utils'
 import type { LightningRailScope } from '@/lib/wallet/lifecycle/lightning-rail-types'
 import { runWithLightningConnectionSync } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
 import { appQueryClient } from '@/lib/shared/app-query-client'
@@ -366,7 +363,9 @@ export function lightningSyncMetadataQueryKey(
   return railQueryKey('lightning', scopeKey, 'sync-metadata', connectionFingerprint)
 }
 
-export async function resolveLightningSyncMetadata(): Promise<LightningSyncMetadataResult> {
+export async function resolveLightningSyncMetadata(
+  operationScope: LightningRailScope | null = getActiveLightningDashboardScope(),
+): Promise<LightningSyncMetadataResult> {
   const { getLightningSyncLifecycleSnapshot } = await import(
     '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
   )
@@ -374,8 +373,11 @@ export async function resolveLightningSyncMetadata(): Promise<LightningSyncMetad
     return { lastSyncedAt: null }
   }
 
-  const lightningScope = getActiveLightningDashboardScope()
-  const matches = getMatchingLightningConnectionsForDashboard()
+  const lightningScope = operationScope
+  const matches =
+    lightningScope == null
+      ? []
+      : getMatchingLightningConnectionsForScope(lightningScope)
   if (lightningScope == null || matches.length === 0) {
     return { lastSyncedAt: null }
   }

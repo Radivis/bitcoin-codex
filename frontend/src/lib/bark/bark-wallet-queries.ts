@@ -1,7 +1,13 @@
-import { barkRailScopeKey, type BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
+import { getBarkLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
+import {
+  barkRailScopeKey,
+  barkRailScopesEqual,
+  type BarkRailScope,
+} from '@/lib/wallet/lifecycle/bark-rail-types'
 import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
 
 const BARK_QUERY_SCOPE_KEY_INDEX = 2
+export const BARK_SESSION_SCOPE_MISMATCH_ERROR = 'Bark session scope mismatch'
 
 export function barkScopeQueryKey<const Resource extends readonly unknown[]>(
   scope: BarkRailScope | null,
@@ -30,4 +36,40 @@ export function keepBarkQueryDataForSameWallet<TData>(
     return undefined
   }
   return previousData
+}
+
+function barkLoadSnapshotHoldsOperationScope(operationScope: BarkRailScope): boolean {
+  const loadSnapshot = getBarkLoadLifecycleSnapshot()
+  return (
+    loadSnapshot.loadPhase === 'loaded' &&
+    barkRailScopesEqual(loadSnapshot.railScope, operationScope)
+  )
+}
+
+/**
+ * Runs a Bark worker read against the scope that started the query.
+ * Throws if the singleton worker has moved to another wallet before or after the call.
+ */
+export async function withCapturedBarkWorker<T>(
+  operationScope: BarkRailScope,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (!barkLoadSnapshotHoldsOperationScope(operationScope)) {
+    throw new Error(BARK_SESSION_SCOPE_MISMATCH_ERROR)
+  }
+  const result = await run()
+  if (!barkLoadSnapshotHoldsOperationScope(operationScope)) {
+    throw new Error(BARK_SESSION_SCOPE_MISMATCH_ERROR)
+  }
+  return result
+}
+
+export function barkQueryFnForScope<T>(
+  barkScope: BarkRailScope | null,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (barkScope == null) {
+    throw new Error('Bark session is not ready')
+  }
+  return withCapturedBarkWorker(barkScope, run)
 }

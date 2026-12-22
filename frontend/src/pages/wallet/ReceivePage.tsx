@@ -24,11 +24,15 @@ import {
 } from '@/stores/walletStore'
 import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { useCryptoStore } from '@/stores/cryptoStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
 import { useActiveOnchainDashboardValues } from '@/hooks/useActiveDashboardValues'
 import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
-import { onchainWasmStillHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import {
+  onchainWasmStillHoldsOperationScope,
+  requireOnchainWasmHoldsOperationScope,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { ReceiveModeToggle, type ReceiveMode } from '@/components/receive/ReceiveModeToggle'
@@ -83,6 +87,7 @@ export function ReceivePage() {
   const arkadeDesired = useRailQueryGate('arkade').desired != null
   const barkDesired = useRailQueryGate('bark').desired != null
   const onchainGate = useRailQueryGate('onchain')
+  const onchainScope = useDashboardStore((state) => state.activeDashboardScopes.onchain)
   const onchainScopeKey = useActiveRailScopeKey('onchain')
   const committedNetworkMode = useWalletStore(selectCommittedNetworkMode)
   const [mainnetDemoDismissed, setMainnetDemoDismissed] = useState(false)
@@ -157,7 +162,12 @@ export function ReceivePage() {
       currentAddress,
       lastSyncTime?.toISOString() ?? null,
     ),
-    queryFn: () => getExternalReceiveGap(),
+    queryFn: async () => {
+      requireOnchainWasmHoldsOperationScope(onchainScope)
+      const reading = await getExternalReceiveGap()
+      requireOnchainWasmHoldsOperationScope(onchainScope)
+      return reading
+    },
     enabled:
       showingBitcoinReceive &&
       chainObserved &&

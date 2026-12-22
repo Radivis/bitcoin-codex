@@ -18,7 +18,7 @@ export function useOnchainEsploraSyncMetadataQuery() {
       ...onchainEsploraSyncMetadataQueryKey(scopeKey),
       lastSyncTime?.toISOString() ?? null,
     ],
-    queryFn: resolveOnchainEsploraSyncMetadata,
+    queryFn: () => resolveOnchainEsploraSyncMetadata(onchainScope),
     enabled:
       gate.enabled &&
       onchainScope != null &&

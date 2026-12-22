@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useBarkSyncLifecycleSnapshot } from '@/hooks/useBarkSyncLifecycleSnapshot'
 import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import {
+  barkQueryFnForScope,
   barkScopeQueryKey,
   keepBarkQueryDataForSameWallet,
 } from '@/lib/bark/bark-wallet-queries'
@@ -31,6 +32,7 @@ export function useBarkEmergencyExitQuery() {
         barkScope,
       ),
     retry: false,
-    queryFn: () => getBarkWorker().listEmergencyExits(),
+    queryFn: () =>
+      barkQueryFnForScope(barkScope, () => getBarkWorker().listEmergencyExits()),
   })
 }

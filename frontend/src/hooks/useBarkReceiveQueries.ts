@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
 import { useRailQueryGate } from '@/hooks/useRailQueryGate'
-import { barkScopeQueryKey } from '@/lib/bark/bark-wallet-queries'
+import { barkQueryFnForScope, barkScopeQueryKey } from '@/lib/bark/bark-wallet-queries'
 import { rememberBarkReceiveKeyIndex } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import { errorMessage } from '@/lib/shared/utils'
 import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
@@ -38,7 +38,9 @@ export function useBarkReceiveAddressQuery() {
       if (receiveKeyIndex == null) {
         throw new Error('Bark receive key index is missing')
       }
-      return getBarkWorker().peekReceiveAddress(receiveKeyIndex)
+      return barkQueryFnForScope(barkScope, () =>
+        getBarkWorker().peekReceiveAddress(receiveKeyIndex),
+      )
     },
     staleTime: Number.POSITIVE_INFINITY,
   })
@@ -63,7 +65,9 @@ export function useBarkReceivePaymentCountQuery() {
       if (receiveKeyIndex == null) {
         throw new Error('Bark receive key index is missing')
       }
-      return getBarkWorker().receivePaymentCount(receiveKeyIndex)
+      return barkQueryFnForScope(barkScope, () =>
+        getBarkWorker().receivePaymentCount(receiveKeyIndex),
+      )
     },
   })
 }

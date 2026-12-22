@@ -2,6 +2,11 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
+import {
+  onchainWasmStillHoldsOperationScope,
+  requireOnchainWasmHoldsOperationScope,
+} from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { railQueryKey } from '@/lib/wallet/session/rail-query-keys'
 import { readChangesetLocalTipHeight } from '@/lib/wallet/signet-mutinynet-chain-classifier'
 import { useCryptoStore } from '@/stores/cryptoStore'
@@ -44,19 +49,26 @@ export function useOnchainLocalTipHeightQuery() {
   return useQuery({
     queryKey: onchainLocalTipHeightQueryKey(scopeKey, transactionListGeneration),
     enabled:
-      gate.desired != null &&
+      gate.enabled &&
       onchainScope != null &&
       onchainScope.networkMode !== 'lab',
-    queryFn: readLocalTipHeightFromLoadedWallet,
+    queryFn: () => readLocalTipHeightFromLoadedWallet(onchainScope),
     refetchOnWindowFocus: false,
   })
 }
 
-async function readLocalTipHeightFromLoadedWallet(): Promise<number | null> {
+async function readLocalTipHeightFromLoadedWallet(
+  operationScope: OnchainRailDescriptorScope | null,
+): Promise<number | null> {
+  requireOnchainWasmHoldsOperationScope(operationScope)
   try {
     const changesetJson = await useCryptoStore.getState().exportChangeset()
+    requireOnchainWasmHoldsOperationScope(operationScope)
     return readChangesetLocalTipHeight(changesetJson)
   } catch {
+    if (!onchainWasmStillHoldsOperationScope(operationScope)) {
+      throw new Error('On-chain WASM wallet changed')
+    }
     return null
   }
 }

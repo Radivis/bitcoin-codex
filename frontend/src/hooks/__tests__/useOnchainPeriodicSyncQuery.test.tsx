@@ -93,6 +93,8 @@ describe('useOnchainPeriodicSyncQuery PER-SYNC-20', () => {
       expect(runIncrementalDashboardWalletSync).toHaveBeenCalledWith({
         networkMode: 'signet',
         activeWalletId: 1,
+        addressType: AddressType.Taproot,
+        accountId: 0,
       })
     })
   })

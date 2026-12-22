@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
-import { getActiveOnchainDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
+import { requireOnchainWasmHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { railQueryKey } from '@/lib/wallet/session/rail-query-keys'
 import { runIncrementalDashboardWalletSync } from '@/lib/wallet/wallet-utils'
 import { usePeriodicSyncRefetchInterval } from '@/lib/wallet/periodic-sync/usePeriodicSyncRefetchInterval'
@@ -31,14 +31,17 @@ export function useOnchainPeriodicSyncQuery(): void {
   useQuery({
     queryKey: onchainPeriodicSyncQueryKey(scopeKey),
     queryFn: async (): Promise<OnchainPeriodicSyncQueryData> => {
-      const operationScope = getActiveOnchainDashboardScope()
-      if (operationScope == null) {
+      if (onchainScope == null) {
         return 'completed'
       }
+      requireOnchainWasmHoldsOperationScope(onchainScope)
       await runIncrementalDashboardWalletSync({
-        networkMode: operationScope.networkMode,
-        activeWalletId: operationScope.walletId,
+        networkMode: onchainScope.networkMode,
+        activeWalletId: onchainScope.walletId,
+        addressType: onchainScope.addressType,
+        accountId: onchainScope.accountId,
       })
+      requireOnchainWasmHoldsOperationScope(onchainScope)
       return 'completed'
     },
     enabled,

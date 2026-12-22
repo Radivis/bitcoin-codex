@@ -5,7 +5,7 @@ import { appQueryClient } from '@/lib/shared/app-query-client'
 import { loadActiveArkadeAccountForNetwork } from '@/lib/arkade/arkade-accounts'
 import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
 import { getActiveArkadeDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
-import { arkadeRailScopeKey } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { arkadeRailScopeKey, type ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
 import {
   selectCommittedAccountId,
@@ -27,14 +27,13 @@ export interface ArkadeOperatorSyncMetadataResult {
   lastSuccessfulOperatorSyncAt?: string
 }
 
-export async function resolveArkadeOperatorSyncMetadata(): Promise<
-  ArkadeOperatorSyncMetadataResult
-> {
+export async function resolveArkadeOperatorSyncMetadata(
+  operationScope: ArkadeRailScope | null = getActiveArkadeDashboardScope(),
+): Promise<ArkadeOperatorSyncMetadataResult> {
   const syncPhase = getArkadeSyncLifecycleSnapshot().syncPhase
   const savePhase = getArkadeSaveLifecycleSnapshot().savePhase
   const operatorWorkInProgress = syncPhase === 'syncing' || savePhase === 'saving'
 
-  const operationScope = getActiveArkadeDashboardScope()
   if (
     operationScope == null ||
     !isArkadeSupportedNetworkMode(operationScope.networkMode)

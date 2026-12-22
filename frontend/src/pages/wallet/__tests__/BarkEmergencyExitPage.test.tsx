@@ -16,6 +16,10 @@ import {
   resetLockLifecycleStateForTests,
   syncLockLifecycleFromWalletStore,
 } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import {
+  replaceBarkLoadLifecycleSnapshotForTests,
+  resetBarkLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import { onchainDashboardMapForScope } from '@/test-utils/keyed-dashboard-fixture'
 import type { BarkEmergencyExitRow, BarkExitGraph, BarkVtxoRow } from '@/workers/bark-api'
 
@@ -201,6 +205,7 @@ describe('BarkEmergencyExitPage', () => {
   beforeEach(() => {
     featureState.isBarkEnabled = true
     resetLockLifecycleStateForTests()
+    resetBarkLoadLifecycleStateForTests()
     walletStoreState.networkMode = 'signet'
     walletStoreState.walletStatus = 'unlocked'
     walletStoreState.loadedDescriptorWallet = { networkMode: 'signet' }
@@ -210,6 +215,13 @@ describe('BarkEmergencyExitPage', () => {
     loadSnapshot.loadPhase = 'loaded'
     loadSnapshot.railScope = { walletId: 1, networkMode: 'signet' }
     loadSnapshot.errorMessage = null
+    replaceBarkLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    })
     const onchainScope = {
       walletId: 1,
       networkMode: 'signet' as const,
