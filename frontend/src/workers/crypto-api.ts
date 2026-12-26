@@ -64,7 +64,11 @@ export interface OpenWalletSessionParams {
   useEmptyChain: boolean;
 }
 
-/** Ephemeral WASM wallet session; does not use the global active wallet slot. */
+/**
+ * Ephemeral watch-only WASM wallet session. Does not use the global active wallet slot
+ * and does not sign. Call `free()` only after in-flight `syncWallet` / `fullScanWallet`
+ * promises settle.
+ */
 export interface WalletSessionHandle {
   getBalance(): Promise<BalanceInfo>;
   exportChangeset(): Promise<string>;
