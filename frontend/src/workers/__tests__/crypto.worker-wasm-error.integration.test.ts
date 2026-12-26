@@ -90,6 +90,50 @@ describe('crypto worker WASM structured errors (integration)', () => {
     session.free()
   })
 
+  it('openWalletSession handle syncWallet with bad URL leaves global export unchanged', async () => {
+    const testMnemonic =
+      'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
+
+    await cryptoWorkerProxy.createWallet({
+      mnemonic: testMnemonic,
+      network: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+    const committedExportBefore = await cryptoWorkerProxy.exportChangeset()
+
+    const sidecarDescriptors = await cryptoWorkerProxy.deriveDescriptors({
+      mnemonic: testMnemonic,
+      network: 'testnet',
+      addressType: 'segwit',
+      accountId: 0,
+    })
+    const session = await cryptoWorkerProxy.openWalletSession({
+      externalDescriptor: sidecarDescriptors.externalDescriptor,
+      internalDescriptor: sidecarDescriptors.internalDescriptor,
+      network: 'testnet',
+      changesetJson: '{}',
+      useEmptyChain: true,
+    })
+
+    let caught: unknown
+    try {
+      await session.syncWallet('http://localhost:99999')
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toBeDefined()
+    const syncErrorMessage =
+      caught instanceof Error ? caught.message : String(caught)
+    expect(syncErrorMessage).toContain('Reqwest')
+
+    const sessionExport = await session.exportChangeset()
+    expect(sessionExport).not.toBe(committedExportBefore)
+    session.free()
+
+    expect(await cryptoWorkerProxy.exportChangeset()).toBe(committedExportBefore)
+  })
+
   it('getBalance without loaded wallet returns no_active_wallet code via Comlink', async () => {
     let caught: unknown
     try {

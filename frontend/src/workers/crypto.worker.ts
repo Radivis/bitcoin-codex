@@ -353,6 +353,8 @@ async function openLocalWalletSession(params: {
 }): Promise<{
   getBalance: () => Promise<BalanceInfo>;
   exportChangeset: () => Promise<string>;
+  syncWallet: (esploraUrl: string) => Promise<SyncResult>;
+  fullScanWallet: (esploraUrl: string, stopGap: number) => Promise<SyncResult>;
   free: () => void;
 }> {
   const {
@@ -377,6 +379,16 @@ async function openLocalWalletSession(params: {
       },
       exportChangeset: async () =>
         invokeWasmCrypto(() => session.export_changeset()),
+      syncWallet: async (esploraUrl: string) => {
+        const wire = await invokeWasmCrypto(() => session.sync_wallet(esploraUrl));
+        return mapWireSyncResultToDomain(wire as WireSyncResult);
+      },
+      fullScanWallet: async (esploraUrl: string, stopGap: number) => {
+        const wire = await invokeWasmCrypto(() =>
+          session.full_scan_wallet(esploraUrl, stopGap),
+        );
+        return mapWireSyncResultToDomain(wire as WireSyncResult);
+      },
       free: () => {
         session.free();
       },

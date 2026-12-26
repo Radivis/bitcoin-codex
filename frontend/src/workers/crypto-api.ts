@@ -68,6 +68,8 @@ export interface OpenWalletSessionParams {
 export interface WalletSessionHandle {
   getBalance(): Promise<BalanceInfo>;
   exportChangeset(): Promise<string>;
+  syncWallet(esploraUrl: string): Promise<SyncResult>;
+  fullScanWallet(esploraUrl: string, stopGap: number): Promise<SyncResult>;
   free(): void;
 }
 
