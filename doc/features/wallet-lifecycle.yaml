@@ -489,6 +489,13 @@ feature:
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-load-lifecycle-orchestrator.test.ts
       - id: LIFE-SCOPE-11
         description: Dashboard query keys are scope keys. Hooks subscribe to the active scope on dashboardStore and read that key. keepPreviousData and initialData do not carry another scope's rows across a transition. Query writes use the operation scope key that started the fetch
+        implemented_by:
+          - frontend/src/lib/wallet/session/__tests__/rail-query-keys.test.ts
+          - frontend/src/hooks/__tests__/useRailQueryGate.test.tsx
+          - frontend/src/hooks/__tests__/dashboard-query-scope-reads.test.tsx
+          - frontend/src/hooks/__tests__/dashboard-query-operation-scope.test.tsx
+          - frontend/src/hooks/__tests__/useOnchainLocalTipHeightQuery.test.tsx
+          - frontend/src/hooks/__tests__/useArkadeQueries.initial-data.test.tsx
       - id: LIFE-SCOPE-12
         description: Descriptor switch keeps the same walletId and changes network or address type. The previous on-chain balance and history do not remain on the new scope
         implemented_by:
@@ -526,6 +533,13 @@ feature:
         description: One wallet switch runs at a time. Header-drawer and Wallets-page choices stay available while a switch is running. A newer switch aborts the previous one; the superseded switch does not commit. Re-selecting the committed wallet while a switch runs aborts that switch and loads the committed wallet again. Choosing the wallet that is already loading is ignored
       - id: LIFE-WSW-07
         description: Late work from the previous wallet does not paint the new dashboard and does not persist into the new wallet, including Bark. After the switch, the previous wallet's descriptor, Arkade, Bark, and Lightning runtime state cannot be observed by the newly selected wallet
+        implemented_by:
+          - frontend/src/hooks/__tests__/dashboard-query-scope-reads.test.tsx
+          - frontend/src/hooks/__tests__/dashboard-query-operation-scope.test.tsx
+          - frontend/src/hooks/__tests__/useLightningMutations.persist-scope.test.ts
+          - frontend/src/lib/wallet/session/__tests__/drop-leftover-layer2-sessions.test.ts
+          - frontend/src/lib/wallet/__tests__/outgoing-wallet-persist-scope.test.ts
+          - frontend/src/lib/bark/__tests__/bark-live-deps.capture-scope.test.ts
       - id: LIFE-WSW-08
         description: Rails for the newly selected wallet start because the session is unlocked, not because wallet switch store-locked and bootstrap ran
       - id: LIFE-WSW-09

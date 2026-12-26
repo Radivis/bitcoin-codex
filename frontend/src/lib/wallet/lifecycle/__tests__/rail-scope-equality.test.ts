@@ -9,6 +9,8 @@ import {
   type BarkRailScope,
 } from '@/lib/wallet/lifecycle/bark-rail-types'
 import {
+  lightningRailScopeFromKey,
+  lightningRailScopeKey,
   lightningRailScopesEqual,
   type LightningRailScope,
 } from '@/lib/wallet/lifecycle/lightning-rail-types'
@@ -115,6 +117,13 @@ describe('lightningRailScopesEqual', () => {
     expect(lightningRailScopesEqual(undefined, lightningScope)).toBe(false)
     expect(lightningRailScopesEqual(lightningScope, undefined)).toBe(false)
     expect(lightningRailScopesEqual(undefined, undefined)).toBe(false)
+  })
+
+  it('lightningRailScopeFromKey rebuilds the wallet and network', () => {
+    expect(lightningRailScopeFromKey(lightningRailScopeKey(lightningScope))).toEqual(
+      lightningScope,
+    )
+    expect(lightningRailScopeFromKey('inactive')).toBeNull()
   })
 })
 

@@ -1,11 +1,19 @@
-import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
+import {
+  isArkadeSupportedNetworkMode,
+  type ArkadeSupportedNetworkMode,
+} from '@/lib/arkade/arkade-endpoints'
+import { getArkadeLoadLifecycleSnapshot } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
+import type { ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { subscribeLockLifecycle } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import {
+  clearActiveDashboardScopes,
+  setActiveDashboardScopes,
+} from '@/lib/wallet/session/active-dashboard-scopes'
 import { desiredRailScopes } from '@/lib/wallet/session/desired-rail-scopes'
 import { readWalletSessionContext } from '@/lib/wallet/session/wallet-session-context'
-import { setActiveDashboardScopes, clearActiveDashboardScopes } from '@/lib/wallet/session/active-dashboard-scopes'
-import { subscribeLockLifecycle } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import type { ActiveDashboardScopes } from '@/stores/dashboardStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
-import type { ActiveDashboardScopes } from '@/stores/dashboardStore'
 
 export function commitActiveDashboardScope(): void {
   const context = readWalletSessionContext()
@@ -33,19 +41,33 @@ export function commitActiveDashboardScope(): void {
       nextScopes.bark = desired.scope
     }
     if (desired.rail === 'arkade' && isArkadeSupportedNetworkMode(desired.scope.networkMode)) {
-      const arkadeAccountId = useWalletStore.getState().activeArkadeAccountId
-      nextScopes.arkade =
-        arkadeAccountId == null
-          ? null
-          : {
-              walletId: desired.scope.walletId,
-              networkMode: desired.scope.networkMode,
-              arkadeAccountId,
-            }
+      nextScopes.arkade = loadedArkadeDashboardScope(
+        desired.scope.walletId,
+        desired.scope.networkMode,
+      )
     }
   }
 
   setActiveDashboardScopes(nextScopes)
+}
+
+function loadedArkadeDashboardScope(
+  walletId: number,
+  networkMode: ArkadeSupportedNetworkMode,
+): ArkadeRailScope | null {
+  const arkadeAccountId = useWalletStore.getState().activeArkadeAccountId
+  const loadSnapshot = getArkadeLoadLifecycleSnapshot()
+  if (
+    arkadeAccountId == null ||
+    loadSnapshot.loadPhase !== 'loaded' ||
+    loadSnapshot.railScope == null ||
+    loadSnapshot.railScope.walletId !== walletId ||
+    loadSnapshot.railScope.networkMode !== networkMode ||
+    loadSnapshot.railScope.arkadeAccountId !== arkadeAccountId
+  ) {
+    return null
+  }
+  return { walletId, networkMode, arkadeAccountId }
 }
 
 export function startActiveDashboardScopeWriter(): () => void {

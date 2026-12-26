@@ -1,6 +1,7 @@
 import type { ConnectedLightningWallet } from '@/lib/lightning/lightning-backend-service'
 import type { LightningNetworkMode } from '@/lib/lightning/lightning-utils'
-import { WALLET_DB_QUERY_KEY_ROOT } from '@/lib/wallet/wallet-query-key-root'
+import { lightningRailScopeKey } from '@/lib/wallet/lifecycle/lightning-rail-types'
+import { railQueryKey } from '@/lib/wallet/session/rail-query-keys'
 
 /** Per-connection NWC balance (wallet management, receive). */
 export function lnWalletBalanceQueryKey(params: {
@@ -8,35 +9,33 @@ export function lnWalletBalanceQueryKey(params: {
   walletId: number
   networkMode: LightningNetworkMode
 }) {
-  return [
-    ...WALLET_DB_QUERY_KEY_ROOT,
+  return railQueryKey(
     'lightning',
+    lightningRailScopeKey(params),
     'wallet-balance',
     params.connectionId,
-    params.walletId,
-    params.networkMode,
-  ] as const
+  )
 }
 
 /** NWC chain tip vs Esplora tip for connection network plausibility checks. */
 export function lnNwcNetworkPlausibilityQueryKey(
-  wallet: Pick<ConnectedLightningWallet, 'id' | 'networkMode'> | null,
+  wallet: Pick<ConnectedLightningWallet, 'id' | 'walletId' | 'networkMode'> | null,
 ) {
-  return [
-    ...WALLET_DB_QUERY_KEY_ROOT,
+  if (wallet == null) {
+    return railQueryKey('lightning', null, 'nwc-network-plausibility')
+  }
+  return railQueryKey(
     'lightning',
+    lightningRailScopeKey(wallet),
     'nwc-network-plausibility',
-    wallet?.id,
-    wallet?.networkMode,
-  ] as const
+    wallet.id,
+  )
 }
 
 /** Send-page connection picker balance (NWC live fetch). */
-export function sendPageLnBalanceQueryKey(connectionId: string) {
-  return [
-    ...WALLET_DB_QUERY_KEY_ROOT,
-    'lightning',
-    'send-page-balance',
-    connectionId,
-  ] as const
+export function sendPageLnBalanceQueryKey(
+  connectionId: string,
+  scopeKey: string | null = null,
+) {
+  return ['wallet', 'lightning', scopeKey ?? 'inactive', 'send-page-balance', connectionId] as const
 }

@@ -6,6 +6,11 @@ import {
   formatBarkEmergencyExitFundingBanner,
 } from '@/lib/bark/bark-emergency-exit-funding-status'
 import { useBarkEmergencyExitFundingStore } from '@/stores/barkEmergencyExitFundingStore'
+import {
+  replaceBarkLoadLifecycleSnapshotForTests,
+  resetBarkLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import type { BarkEmergencyCpfpRequest } from '@/workers/bark-api'
 
 const barkWorkerIsAlive = vi.hoisted(() => ({ current: true }))
@@ -69,6 +74,20 @@ describe('runBarkEmergencyExitProgress', () => {
     barkWorkerIsAlive.current = true
     getBarkWorker.mockReset()
     getBarkWorker.mockReturnValue(barkWorker)
+    resetBarkLoadLifecycleStateForTests()
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: SIGNET_WALLET,
+    })
+    replaceBarkLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: SIGNET_WALLET,
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    })
     useBarkEmergencyExitFundingStore.getState().clearFundingStatus()
     useBarkEmergencyExitFundingStore.getState().clearUnfundedParents()
     barkWorker.progressEmergencyExits.mockReset()

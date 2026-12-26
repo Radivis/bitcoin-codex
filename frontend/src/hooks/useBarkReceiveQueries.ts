@@ -1,98 +1,98 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
-import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
-import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
+import {
+  barkQueryFnForScope,
+  barkScopeQueryKey,
+  withCapturedBarkWorker,
+} from '@/lib/bark/bark-wallet-queries'
 import { rememberBarkReceiveKeyIndex } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import { errorMessage } from '@/lib/shared/utils'
-import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
+import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
+import type { BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { getBarkWorker } from '@/workers/bark-factory'
 
 export function barkReceiveAddressQueryKey(
-  walletId: number | null,
-  networkMode: NetworkMode,
+  scope: BarkRailScope | null,
   receiveKeyIndex: number | null,
 ) {
-  return ['bark', 'receive-address', walletId, networkMode, receiveKeyIndex] as const
+  return barkScopeQueryKey(scope, 'receive-address', receiveKeyIndex)
 }
 
 export function barkReceivePaymentCountQueryKey(
-  walletId: number | null,
-  networkMode: NetworkMode,
+  scope: BarkRailScope | null,
   receiveKeyIndex: number | null,
 ) {
-  return ['bark', 'receive-payment-count', walletId, networkMode, receiveKeyIndex] as const
+  return barkScopeQueryKey(scope, 'receive-payment-count', receiveKeyIndex)
 }
 
 export function useBarkReceiveAddressQuery() {
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
+  const barkScope = useDashboardStore((state) => state.activeDashboardScopes.bark)
+  const gate = useRailQueryGate('bark')
   const snapshot = useBarkLoadLifecycleSnapshot()
-  const barkRailLoaded = useIsBarkRailLoaded()
   const receiveKeyIndex = snapshot.receiveKeyIndex
-  const sessionReady =
-    barkRailLoaded &&
-    snapshot.networkMode === networkMode &&
-    isBarkActiveForNetworkMode(networkMode) &&
-    receiveKeyIndex != null &&
-    activeWalletId != null
+  const sessionReady = gate.enabled && barkScope != null && receiveKeyIndex != null
 
   return useQuery({
-    queryKey: barkReceiveAddressQueryKey(activeWalletId, networkMode, receiveKeyIndex),
+    queryKey: barkReceiveAddressQueryKey(barkScope, receiveKeyIndex),
     enabled: sessionReady,
     queryFn: () => {
       if (receiveKeyIndex == null) {
         throw new Error('Bark receive key index is missing')
       }
-      return getBarkWorker().peekReceiveAddress(receiveKeyIndex)
+      return barkQueryFnForScope(barkScope, () =>
+        getBarkWorker().peekReceiveAddress(receiveKeyIndex),
+      )
     },
     staleTime: Number.POSITIVE_INFINITY,
   })
 }
 
 export function useBarkReceivePaymentCountQuery() {
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
+  const barkScope = useDashboardStore((state) => state.activeDashboardScopes.bark)
+  const gate = useRailQueryGate('bark')
   const snapshot = useBarkLoadLifecycleSnapshot()
-  const barkRailLoaded = useIsBarkRailLoaded()
   const addressQuery = useBarkReceiveAddressQuery()
   const receiveKeyIndex = snapshot.receiveKeyIndex
   const addressReady =
     addressQuery.isSuccess &&
     typeof addressQuery.data === 'string' &&
     addressQuery.data.length > 0
-  const sessionReady =
-    barkRailLoaded &&
-    snapshot.networkMode === networkMode &&
-    isBarkActiveForNetworkMode(networkMode) &&
-    receiveKeyIndex != null &&
-    activeWalletId != null
+  const sessionReady = gate.enabled && barkScope != null && receiveKeyIndex != null
 
   return useQuery({
-    queryKey: barkReceivePaymentCountQueryKey(activeWalletId, networkMode, receiveKeyIndex),
+    queryKey: barkReceivePaymentCountQueryKey(barkScope, receiveKeyIndex),
     enabled: sessionReady && addressReady,
     queryFn: () => {
       if (receiveKeyIndex == null) {
         throw new Error('Bark receive key index is missing')
       }
-      return getBarkWorker().receivePaymentCount(receiveKeyIndex)
+      return barkQueryFnForScope(barkScope, () =>
+        getBarkWorker().receivePaymentCount(receiveKeyIndex),
+      )
     },
   })
 }
 
 export function useBarkRevealReceiveAddressMutation() {
   const queryClient = useQueryClient()
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
 
   return useMutation({
     mutationFn: async () => {
-      const revealed = await getBarkWorker().revealNextReceiveAddress()
+      const operationScope = getActiveBarkDashboardScope()
+      if (operationScope == null) {
+        throw new Error('Bark session is not ready')
+      }
+      const revealed = await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().revealNextReceiveAddress(),
+      )
       queryClient.setQueryData(
-        barkReceiveAddressQueryKey(activeWalletId, networkMode, revealed.index),
+        barkReceiveAddressQueryKey(operationScope, revealed.index),
         revealed.address,
       )
-      rememberBarkReceiveKeyIndex(revealed.index)
+      rememberBarkReceiveKeyIndex(revealed.index, operationScope)
       return revealed
     },
     onSuccess: () => {

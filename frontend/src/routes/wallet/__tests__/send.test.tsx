@@ -2,6 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen } from '@testing-library/react'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+  syncLockLifecycleWithActiveWallet,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { onchainDashboardMapForScope } from '@/test-utils/keyed-dashboard-fixture'
 import * as lightningUtils from '@/lib/lightning/lightning-utils'
 
@@ -57,10 +62,22 @@ vi.mock('@/stores/cryptoStore', () => ({
 let walletStoreState: Record<string, unknown> = {}
 vi.mock('@/stores/walletStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/walletStore')>()
+  const useWalletStoreMock = Object.assign(
+    (selector: (s: Record<string, unknown>) => unknown) => selector(walletStoreState),
+    { getState: () => walletStoreState },
+  )
   return {
     ...actual,
-    useWalletStore: (selector: (s: Record<string, unknown>) => unknown) =>
-      selector(walletStoreState),
+    useWalletStore: useWalletStoreMock,
+    getCommittedNetworkMode: () =>
+      (walletStoreState.loadedDescriptorWallet as { networkMode: string } | undefined)
+        ?.networkMode ?? walletStoreState.networkMode,
+    getCommittedAddressType: () =>
+      (walletStoreState.loadedDescriptorWallet as { addressType: string } | undefined)
+        ?.addressType ?? walletStoreState.addressType,
+    getCommittedAccountId: () =>
+      (walletStoreState.loadedDescriptorWallet as { accountId: number } | undefined)
+        ?.accountId ?? walletStoreState.accountId ?? 0,
     NETWORK_LABELS: {
       lab: 'Labnet',
       regtest: 'Regtest',
@@ -223,6 +240,7 @@ describe('SendFlow', () => {
     sendStoreState.amount = '1000'
     sendStoreState.step = 1
     sendStoreState.psbt = null
+    resetLockLifecycleStateForTests()
     walletStoreState = {
       activeWalletId: 1,
       walletStatus: 'unlocked',
@@ -262,6 +280,8 @@ describe('SendFlow', () => {
       lastSyncTime: (walletStoreState.lastSyncTime as Date | null) ?? null,
       transactions: (walletStoreState.transactions as never[]) ?? [],
     })
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
     vi.spyOn(lightningUtils, 'tryDecodeBolt11Invoice').mockReturnValue({
       paymentHash: 'h',
       satoshi: 1000,

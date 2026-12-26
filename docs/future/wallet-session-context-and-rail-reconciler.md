@@ -180,7 +180,7 @@ Ordering constraint: Arkade aborts must still happen **before** the descriptor s
    }
    ```
 
-   `enabled` is true only when the rail is desired and its load snapshot is `loaded` for that scope key. `queryKeyPrefix` is `['wallet', scopeKey, rail]`.
+   `enabled` is true only when the rail is desired and its load snapshot is `loaded` for that scope key. `queryKeyPrefix` is `['wallet', rail, scopeKey]`.
 
 2. Migrate rail query hooks one rail at a time: `useLightningDashboardQueries`, `useLightningMutations`, `useSendLightningBalances`, `useArkadeQueries`, `useBarkPeriodicSyncQuery`, `useOnchainPeriodicSyncQuery`, and `usePeriodicSyncRefetchInterval`. Each drops its own `isLightningEnabled` / network / wallet-id checks.
 

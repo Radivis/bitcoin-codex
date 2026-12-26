@@ -1,17 +1,35 @@
 import { requireExistingBarkWorker } from '@/lib/bark/bark-existing-worker'
 import type { BarkEmergencyExitScope } from '@/lib/bark/bark-emergency-exit-funding-status'
+import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
+import {
+  capturedBarkOperationScope,
+  withBarkOperationScope,
+} from '@/lib/bark/bark-wallet-queries'
 import {
   isBarkCpfpUnfundableError,
   progressBarkEmergencyExits,
   type BarkEmergencyExitProgressOutcome,
   type ProgressBarkEmergencyExitDeps,
 } from '@/lib/bark/perform-bark-emergency-exit'
+import type { BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
 import { useBarkEmergencyExitFundingStore } from '@/stores/barkEmergencyExitFundingStore'
 import { getCryptoWorker } from '@/workers/crypto-factory'
 
-export function barkEmergencyExitProgressDeps(): ProgressBarkEmergencyExitDeps {
+function barkScopeForProgress(scope: BarkEmergencyExitScope | null): BarkRailScope | null {
+  if (scope != null && isBarkNetworkMode(scope.networkMode)) {
+    return { walletId: scope.walletId, networkMode: scope.networkMode }
+  }
+  return capturedBarkOperationScope()
+}
+
+export function barkEmergencyExitProgressDeps(
+  barkOperationScope: BarkRailScope | null = capturedBarkOperationScope(),
+): ProgressBarkEmergencyExitDeps {
   return {
-    progress: () => requireExistingBarkWorker().progressEmergencyExits(),
+    progress: () =>
+      withBarkOperationScope(barkOperationScope, () =>
+        requireExistingBarkWorker().progressEmergencyExits(),
+      ),
     signChild: (request, feeRateSatPerVb) => {
       requireExistingBarkWorker()
       return getCryptoWorker().signP2aCpfpChild({
@@ -20,7 +38,9 @@ export function barkEmergencyExitProgressDeps(): ProgressBarkEmergencyExitDeps {
       })
     },
     provideChild: (parentTxid, childTxHex) =>
-      requireExistingBarkWorker().provideEmergencyExitCpfp(parentTxid, childTxHex),
+      withBarkOperationScope(barkOperationScope, () =>
+        requireExistingBarkWorker().provideEmergencyExitCpfp(parentTxid, childTxHex),
+      ),
     rememberUnconfirmedChild: (childTxHex) => {
       requireExistingBarkWorker()
       return getCryptoWorker().applyUnconfirmedFundingTx(
@@ -44,9 +64,13 @@ export async function runBarkEmergencyExitProgress(
   feeRateSatPerVb: number,
 ): Promise<BarkEmergencyExitProgressOutcome> {
   const fundingStore = useBarkEmergencyExitFundingStore.getState()
+  const barkOperationScope = barkScopeForProgress(scope)
   let outcome: BarkEmergencyExitProgressOutcome
   try {
-    outcome = await progressBarkEmergencyExits(barkEmergencyExitProgressDeps(), feeRateSatPerVb)
+    outcome = await progressBarkEmergencyExits(
+      barkEmergencyExitProgressDeps(barkOperationScope),
+      feeRateSatPerVb,
+    )
   } catch (err) {
     if (isBarkCpfpUnfundableError(err)) {
       fundingStore.clearFundingStatus()

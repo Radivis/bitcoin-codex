@@ -1,25 +1,20 @@
-import type { ArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
 import type { ArkadeWalletKey } from '@/lib/arkade/arkade-session-scope'
-import { WALLET_DB_QUERY_KEY_ROOT } from '@/lib/wallet/wallet-query-key-root'
-import { appQueryClient } from '@/lib/shared/app-query-client'
-import type { ArkadeVtxoOutpoint } from '@/workers/arkade-api'
-import { arkadeVtxoOutpointCacheKey } from '@/workers/arkade-api'
+import { arkadeRailScopeKey } from '@/lib/wallet/lifecycle/arkade-rail-types'
+import { railQueryKey, railQueryKeyPrefix } from '@/lib/wallet/session/rail-query-keys'
+import {
+  arkadeVtxoOutpointCacheKey,
+  type ArkadeVtxoOutpoint,
+} from '@/workers/arkade-api'
 
 /** Sentinel segment for disabled Arkade queries (wallet/network not ready). */
 export const ARKADE_QUERY_DISABLED = 'disabled' as const
 
 function arkadeWalletKeyPrefix(walletKey: ArkadeWalletKey) {
-  return [
-    ...WALLET_DB_QUERY_KEY_ROOT,
-    'arkade',
-    walletKey.walletId,
-    walletKey.networkMode,
-    walletKey.arkadeAccountId,
-  ] as const
+  return railQueryKeyPrefix('arkade', arkadeRailScopeKey(walletKey))
 }
 
 export function arkadeDisabledQueryKey(scope: string) {
-  return [...WALLET_DB_QUERY_KEY_ROOT, 'arkade', scope, ARKADE_QUERY_DISABLED] as const
+  return railQueryKey('arkade', null, scope, ARKADE_QUERY_DISABLED)
 }
 
 export const arkadeBalanceQueryKey = (walletKey: ArkadeWalletKey) =>
@@ -58,13 +53,12 @@ export const arkadeBoardingStatusQueryKey = (walletKey: ArkadeWalletKey) =>
     'boarding-status',
   ] as const
 
-/**
- * Delegate info comes from the open session (account `delegatorUrl`, else env default).
- * Key is network-only today because v1 keeps one active account per network.
- */
-export const arkadeDelegateInfoQueryKey = (
-  networkMode: ArkadeSupportedNetworkMode,
-) => [...WALLET_DB_QUERY_KEY_ROOT, 'arkade', 'delegator', networkMode, 'info'] as const
+/** Delegate info comes from the open session (account `delegatorUrl`, else env default). */
+export const arkadeDelegateInfoQueryKey = (walletKey: ArkadeWalletKey) =>
+  [
+    ...arkadeWalletKeyPrefix(walletKey),
+    'delegator',
+  ] as const
 
 export const arkadeVtxoExpiryQueryKey = (walletKey: ArkadeWalletKey) =>
   [
@@ -220,8 +214,3 @@ export const arkadeUnilateralExitProgressQueryKey = (
     arkadeVtxoOutpointCacheKey(vtxoOutpoints),
   ] as const
 
-export function removeArkadeDashboardQueries(): void {
-  appQueryClient.removeQueries({
-    queryKey: [...WALLET_DB_QUERY_KEY_ROOT, 'arkade'],
-  })
-}

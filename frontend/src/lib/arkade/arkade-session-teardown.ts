@@ -1,6 +1,5 @@
 import { clearArkadeDashboardStore } from '@/lib/arkade/arkade-persistence-store-sync'
 import { removeArkadeDashboardSyncQueries } from '@/lib/arkade/arkade-dashboard-sync'
-import { removeArkadeDashboardQueries } from '@/lib/arkade/arkade-query-keys'
 import { forceResetArkadeLoadLifecycleForTeardown } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import { forceResetArkadeSaveLifecycleForTeardown } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator'
 import { forceResetArkadeSyncLifecycleForTeardown } from '@/lib/wallet/lifecycle/arkade-sync-lifecycle-orchestrator'
@@ -20,7 +19,6 @@ export function tearDownArkadeWorkerAndClientState(): void {
   resetUnilateralExitForArkadeSessionTeardown()
   terminateArkadeWorker()
   clearArkadeDashboardStore()
-  removeArkadeDashboardQueries()
   removeArkadeDashboardSyncQueries()
   forceResetArkadeLoadLifecycleForTeardown()
   forceResetArkadeSyncLifecycleForTeardown()

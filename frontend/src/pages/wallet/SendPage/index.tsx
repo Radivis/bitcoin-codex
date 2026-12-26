@@ -82,7 +82,6 @@ export function SendFlow() {
   const balance = onchainDashboard.balance
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const currentAddress = onchainDashboard.currentAddress
-  const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
   const isUtxoSelectionEnabled = useFeatureStore(
     (featureState) => featureState.isUtxoSelectionEnabled,
   )
@@ -270,9 +269,7 @@ export function SendFlow() {
     submitLightningPayment,
     resolvedSignetFamilyInvoiceModal,
   } = useSendFlowLightning({
-    isLightningEnabled,
     networkMode,
-    activeWalletId,
     connectedLightningWallets,
     normalizedRecipient,
     amountSats,

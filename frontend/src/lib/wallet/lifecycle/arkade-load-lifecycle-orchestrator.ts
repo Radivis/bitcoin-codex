@@ -414,6 +414,13 @@ export function resetArkadeLoadLifecycleStateForTests(): void {
   listeners.clear()
 }
 
+/** @internal Test-only snapshot replacement */
+export function replaceArkadeLoadLifecycleSnapshotForTests(
+  next: ArkadeLoadLifecycleSnapshot,
+): void {
+  setSnapshot(next)
+}
+
 /** @internal Test-only access */
 export function getLastLoadedArkadeConnectionIdForTests(): string | null {
   return lastLoadedAccountId

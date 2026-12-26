@@ -58,6 +58,11 @@ vi.mock('@/stores/walletStore', () => ({
 
 import { settleBarkEmergencyExitAfterSync } from '@/lib/bark/bark-emergency-exit-after-sync'
 import {
+  replaceBarkLoadLifecycleSnapshotForTests,
+  resetBarkLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import {
   IDLE_BARK_EMERGENCY_EXIT_AUTOMATION_ACTIVITY,
   useBarkEmergencyExitAutomationStore,
 } from '@/stores/barkEmergencyExitAutomationStore'
@@ -69,6 +74,20 @@ describe('settleBarkEmergencyExitAfterSync', () => {
     barkWorkerIsAlive.current = true
     getBarkWorker.mockReset()
     getBarkWorker.mockReturnValue(barkWorkerMock)
+    resetBarkLoadLifecycleStateForTests()
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
+    replaceBarkLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    })
     customEsploraUrlState.current = null
     barkWorkerMock.readPendingEmergencyClaim.mockResolvedValue(PENDING_CLAIM)
     barkWorkerMock.listEmergencyExits.mockResolvedValue([])

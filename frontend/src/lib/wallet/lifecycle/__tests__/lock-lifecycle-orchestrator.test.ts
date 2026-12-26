@@ -194,6 +194,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
   }
 })
 
+import { appQueryClient } from '@/lib/shared/app-query-client'
 import {
   canStartBootstrapUnlock,
   getLockLifecycleSnapshot,
@@ -504,6 +505,18 @@ describe('lock-lifecycle-orchestrator', () => {
     await orchestrateLock()
 
     expect(callOrder).toEqual(['reconciler-idle', 'purge'])
+  })
+
+  it('orchestrateLock removes wallet dashboard queries', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+
+    await orchestrateLock()
+
+    expect(appQueryClient.cancelQueries).toHaveBeenCalledWith({ queryKey: ['wallet'] })
+    expect(appQueryClient.removeQueries).toHaveBeenCalledWith({ queryKey: ['wallet'] })
   })
 
   it('orchestrateLock drops leftover L2 sessions after idle and before purge', async () => {

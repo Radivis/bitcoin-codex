@@ -12,6 +12,10 @@ import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import {
   getBarkLoadLifecycleSnapshot,
   replaceBarkLoadLifecycleSnapshotForTests,
   resetBarkLoadLifecycleStateForTests,
@@ -37,8 +41,19 @@ function createWrapper() {
 describe('useBarkReceiveAddressQuery', () => {
   beforeEach(() => {
     resetBarkLoadLifecycleStateForTests()
+    resetLockLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
-    useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      networkMode: 'signet',
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: useWalletStore.getState().addressType,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
     useDashboardStore.getState().setActiveDashboardScopes({
       onchain: null,
       lightning: null,
@@ -94,8 +109,19 @@ describe('useBarkReceiveAddressQuery', () => {
 describe('useBarkReceivePaymentCountQuery', () => {
   beforeEach(() => {
     resetBarkLoadLifecycleStateForTests()
+    resetLockLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
-    useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      networkMode: 'signet',
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: useWalletStore.getState().addressType,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
     useDashboardStore.getState().setActiveDashboardScopes({
       onchain: null,
       lightning: null,
@@ -143,8 +169,19 @@ describe('useBarkReceivePaymentCountQuery', () => {
 describe('useBarkRevealReceiveAddressMutation', () => {
   beforeEach(() => {
     resetBarkLoadLifecycleStateForTests()
+    resetLockLifecycleStateForTests()
     useFeatureStore.setState({ isBarkEnabled: true })
-    useWalletStore.setState({ activeWalletId: 1, networkMode: 'signet' })
+    useWalletStore.setState({
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      networkMode: 'signet',
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: useWalletStore.getState().addressType,
+        accountId: 0,
+      },
+    })
+    syncLockLifecycleFromWalletStore()
     useDashboardStore.getState().setActiveDashboardScopes({
       onchain: null,
       lightning: null,
@@ -176,5 +213,47 @@ describe('useBarkRevealReceiveAddressMutation', () => {
     })
     expect(workerMocks.revealNextReceiveAddress).toHaveBeenCalledTimes(1)
     expect(getBarkLoadLifecycleSnapshot().receiveKeyIndex).toBe(1)
+  })
+
+  it('bark reveal after scope switch does not write the new session', async () => {
+    let resolveReveal:
+      | ((revealed: { address: string; index: number }) => void)
+      | undefined
+    workerMocks.revealNextReceiveAddress.mockImplementation(
+      () =>
+        new Promise<{ address: string; index: number }>((resolve) => {
+          resolveReveal = resolve
+        }),
+    )
+
+    const { result } = renderHook(() => useBarkRevealReceiveAddressMutation(), {
+      wrapper: createWrapper(),
+    })
+    result.current.mutate()
+    await waitFor(() => expect(workerMocks.revealNextReceiveAddress).toHaveBeenCalled())
+
+    replaceBarkLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 2, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: 4,
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 2, networkMode: 'signet' },
+    })
+    resolveReveal?.({ address: 'tark1qqnext', index: 1 })
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true)
+    })
+    expect(getBarkLoadLifecycleSnapshot().receiveKeyIndex).toBe(4)
+    expect(getBarkLoadLifecycleSnapshot().railScope).toEqual({
+      walletId: 2,
+      networkMode: 'signet',
+    })
   })
 })

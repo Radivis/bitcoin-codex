@@ -10,7 +10,7 @@ export const WALLET_DB_QUERY_INVALIDATION: InvalidateQueryFilters = {
 }
 
 /**
- * Empty during transition; add entries only for queries not yet under the `wallet_db` prefix.
+ * Dashboard rail queries use the `wallet` prefix rather than `wallet_db`.
  */
 export const WALLET_RELATED_QUERY_INVALIDATIONS_LEGACY: readonly InvalidateQueryFilters[] =
-  []
+  [{ queryKey: ['wallet'] }]

@@ -193,3 +193,10 @@ export function resetLightningLoadLifecycleStateForTests(): void {
   lastLoadParams = null
   listeners.clear()
 }
+
+/** @internal Test-only snapshot replacement */
+export function replaceLightningLoadLifecycleSnapshotForTests(
+  next: LightningLoadLifecycleSnapshot,
+): void {
+  setSnapshot(next)
+}

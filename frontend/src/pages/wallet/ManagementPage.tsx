@@ -3,8 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { SlidersHorizontal } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { useWalletStore } from '@/stores/walletStore'
-import { useFeatureStore } from '@/stores/featureStore'
-import { isLightningSupported } from '@/lib/lightning/lightning-utils'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import { WalletManagement } from '@/components/wallet/WalletManagement'
 import { SeedPhraseBackup } from '@/components/wallet/SeedPhraseBackup'
 import { LightningWallets } from '@/components/wallet/LightningWallets'
@@ -27,12 +26,9 @@ export function ManagementPage() {
   }, [section])
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
-  const isArkadeEnabled = useFeatureStore((featureState) => featureState.isArkadeEnabled)
-  const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
-  const showLightningWallets = isLightningEnabled && isLightningSupported(networkMode)
-  const showArkadePanel = isArkadeEnabled
-  const showBarkPanel = isBarkEnabled
+  const showLightningWallets = useRailQueryGate('lightning').desired != null
+  const showArkadePanel = useRailQueryGate('arkade').desired != null
+  const showBarkPanel = useRailQueryGate('bark').desired != null
 
   return (
     <div className="space-y-6">

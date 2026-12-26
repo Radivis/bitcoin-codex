@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useWalletStore } from '@/stores/walletStore'
 import { useLightningStore } from '@/stores/lightningStore'
-import { useFeatureStore } from '@/stores/featureStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { useReceiveStore } from '@/stores/receiveStore'
 import { useSendStore } from '@/stores/sendStore'
 import type { NetworkMode } from '@/stores/walletStore'
@@ -26,7 +26,6 @@ import {
 import { runWithOptionalEsploraFallback } from '@/lib/esplora/esplora-fallback'
 import {
   DEFAULT_INVOICE_EXPIRY_SECONDS,
-  isLightningSupported,
   type LightningNetworkMode,
 } from '@/lib/lightning/lightning-utils'
 import {
@@ -52,23 +51,14 @@ import {
   LN_WALLET_NETWORK_PLAUSIBILITY_STALE_MS,
 } from '@/lib/lightning/lightning-query-timings'
 import { usePeriodicSyncRefetchInterval } from '@/lib/wallet/periodic-sync/usePeriodicSyncRefetchInterval'
-import { useIsLightningRailLoaded } from '@/hooks/useLightningLifecycleSnapshots'
+import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
 import {
   orchestrateLightningSaveSnapshotPatches,
 } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
 import { runWithLightningConnectionSync } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
+import { lightningRailScopeFromKey } from '@/lib/wallet/lifecycle/lightning-rail-types'
 import { isWalletSecretsSessionActive } from '@/lib/wallet/wallet-secrets-session'
 import type { NwcSnapshotPatch } from '@/lib/lightning/lightning-wallet-snapshot-persistence'
-
-function capturedLightningPersistScope(
-  activeWalletId: number | null,
-  networkMode: NetworkMode,
-) {
-  if (activeWalletId == null) {
-    return null
-  }
-  return { walletId: activeWalletId, networkMode }
-}
 
 async function persistLightningSnapshotPatchesIfNeeded(params: {
   walletId: number
@@ -108,57 +98,50 @@ export function useNavigatorOnline(): boolean {
 }
 
 function useLightningDashboardQueryBase() {
-  const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
+  const lightningScope = useDashboardStore((state) => state.activeDashboardScopes.lightning)
+  const scopeKey = useActiveRailScopeKey('lightning')
+  const gate = useRailQueryGate('lightning')
   const connectedWallets = useLightningStore((lightningState) => lightningState.connectedWallets)
   const isOnline = useNavigatorOnline()
 
   const matchingConnections = useMemo(
     () =>
-      getLightningConnectionsForActiveWallet({
-        connectedLightningWallets: connectedWallets,
-        activeWalletId,
-        networkMode,
-        isLightningEnabled: isLightningEnabled,
-      }),
-    [isLightningEnabled, networkMode, activeWalletId, connectedWallets],
+      lightningScope == null
+        ? []
+        : getLightningConnectionsForActiveWallet({
+            connectedLightningWallets: connectedWallets,
+            activeWalletId: lightningScope.walletId,
+            networkMode: lightningScope.networkMode,
+            isLightningEnabled: true,
+          }),
+    [connectedWallets, lightningScope],
   )
 
   const fingerprint = lightningConnectionsFingerprint(matchingConnections)
-  const lightningRailLoaded = useIsLightningRailLoaded()
 
-  const enabled =
-    isLightningEnabled &&
-    isLightningSupported(networkMode) &&
-    activeWalletId != null &&
-    lightningRailLoaded &&
-    matchingConnections.length > 0 &&
-    isOnline
+  const enabled = gate.enabled && matchingConnections.length > 0 && isOnline
 
-  return { enabled, fingerprint }
+  return { enabled, fingerprint, scopeKey, lightningScope }
 }
 
 /**
  * NWC `list_transactions` merged for all matching connections (React Query cache).
  */
 export function useLightningHistoryQuery() {
-  const { enabled, fingerprint } = useLightningDashboardQueryBase()
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
+  const { enabled, fingerprint, scopeKey } = useLightningDashboardQueryBase()
   const refetchInterval = usePeriodicSyncRefetchInterval('lightning')
 
   return useQuery({
-    queryKey: lightningDashboardHistoryQueryKey(fingerprint),
-    queryFn: async () => {
-      const persistScope = capturedLightningPersistScope(activeWalletId, networkMode)
+    queryKey: lightningDashboardHistoryQueryKey(fingerprint, scopeKey),
+    queryFn: async ({ queryKey }) => {
+      const operationScope = lightningRailScopeFromKey(queryKey[2])
       const fetchResult = await fetchLightningPaymentsForActiveWallet(
-        persistScope ?? undefined,
+        operationScope ?? undefined,
       )
-      if (persistScope != null) {
+      if (operationScope != null) {
         await persistLightningSnapshotPatchesIfNeeded({
-          walletId: persistScope.walletId,
-          networkMode: persistScope.networkMode,
+          walletId: operationScope.walletId,
+          networkMode: operationScope.networkMode,
           patches: fetchResult.patches,
         })
       }
@@ -179,22 +162,20 @@ export function useLightningHistoryQuery() {
  * Per-connection and total Lightning balance for the dashboard Balance card.
  */
 export function useLightningBalancesForDashboardQuery() {
-  const { enabled, fingerprint } = useLightningDashboardQueryBase()
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
+  const { enabled, fingerprint, scopeKey } = useLightningDashboardQueryBase()
   const refetchInterval = usePeriodicSyncRefetchInterval('lightning')
 
   return useQuery({
-    queryKey: lightningDashboardBalancesQueryKey(fingerprint),
-    queryFn: async () => {
-      const persistScope = capturedLightningPersistScope(activeWalletId, networkMode)
+    queryKey: lightningDashboardBalancesQueryKey(fingerprint, scopeKey),
+    queryFn: async ({ queryKey }) => {
+      const operationScope = lightningRailScopeFromKey(queryKey[2])
       const fetchResult = await fetchLightningBalancesForDashboard(
-        persistScope ?? undefined,
+        operationScope ?? undefined,
       )
-      if (persistScope != null) {
+      if (operationScope != null) {
         await persistLightningSnapshotPatchesIfNeeded({
-          walletId: persistScope.walletId,
-          networkMode: persistScope.networkMode,
+          walletId: operationScope.walletId,
+          networkMode: operationScope.networkMode,
           patches: fetchResult.patches,
         })
       }

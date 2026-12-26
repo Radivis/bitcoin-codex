@@ -10,7 +10,6 @@ import {
   closeBarkSessionForWalletChange,
 } from '@/lib/bark/bark-session-service'
 import { reportBarkSessionOpenError } from '@/lib/bark/bark-session-open-error-toast'
-import { removeLightningConnectionsHydrationQueries } from '@/lib/lightning/lightning-connections-hydration'
 import {
   awaitLightningPaymentQuiescence,
   LightningWorkerTerminatedError,
@@ -179,7 +178,6 @@ async function stopLightningRail(): Promise<void> {
     terminateLightningWorker()
   } finally {
     resetLightningLifecyclesAfterStop()
-    removeLightningConnectionsHydrationQueries()
   }
 }
 

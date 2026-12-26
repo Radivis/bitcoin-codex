@@ -35,7 +35,9 @@ import {
   universalAmountEntryLabel,
   useUniversalAmountEntry,
 } from '@/lib/wallet/universal-amount'
+import { barkScopeQueryKey } from '@/lib/bark/bark-wallet-queries'
 import { errorMessage } from '@/lib/shared/utils'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
 
@@ -150,7 +152,12 @@ export function BarkOffboardPage() {
       navigate({ to: '/wallet' })
     } catch (err) {
       if (err instanceof BarkOffboardParkedError) {
-        await queryClient.invalidateQueries({ queryKey: ['bark', 'pending-actions'] })
+        await queryClient.invalidateQueries({
+          queryKey: barkScopeQueryKey(
+            useDashboardStore.getState().activeDashboardScopes.bark,
+            'pending-actions',
+          ),
+        })
       } else {
         toast.error(errorMessage(err) || 'Offboard failed')
       }
