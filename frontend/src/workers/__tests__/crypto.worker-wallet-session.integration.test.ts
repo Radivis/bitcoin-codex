@@ -126,8 +126,7 @@ describe('crypto worker WalletSession handle (integration)', () => {
 
       await expectBlockchainFailure(session.syncWallet(EMPTY_ESPLORA_URL))
 
-      const sessionExportAfter = await session.exportChangeset()
-      expect(sessionExportAfter).not.toBe(committedExportBefore)
+      expect(await session.exportChangeset()).toBe(sessionExportBefore)
     } finally {
       session.free()
     }
@@ -182,6 +181,17 @@ describe('crypto worker WalletSession handle (integration)', () => {
       globalBalanceAfter = err
     }
     expect(wasmCryptoErrorCode(globalBalanceAfter)).toBe('no_active_wallet')
+  })
+
+  it('failed session sync leaves the session export unchanged', async () => {
+    const session = await openSidecarSession(cryptoWorkerProxy)
+    try {
+      const sessionExportBefore = await session.exportChangeset()
+      await expectBlockchainFailure(session.syncWallet(EMPTY_ESPLORA_URL))
+      expect(await session.exportChangeset()).toBe(sessionExportBefore)
+    } finally {
+      session.free()
+    }
   })
 
   it('failed session full scan leaves the session export unchanged', async () => {

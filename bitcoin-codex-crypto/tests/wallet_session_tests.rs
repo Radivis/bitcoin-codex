@@ -264,7 +264,7 @@ async fn session_full_scan_applies_update_and_export_includes_staged_delta() {
 }
 
 #[tokio::test]
-async fn session_sync_propagates_client_error_and_export_stays_unchanged() {
+async fn session_sync_propagates_client_error_without_applying_update() {
     let (mut session, _) = open_empty_chain_session();
 
     let mut mock_client = MockSessionBlockchain::new();
@@ -282,6 +282,11 @@ async fn session_sync_propagates_client_error_and_export_stays_unchanged() {
     let balance = session.get_balance();
     assert_eq!(balance.confirmed_sats, 0);
     assert_eq!(balance.total_sats, 0);
+    assert_eq!(
+        session.wallet().local_chain().tip().height(),
+        0,
+        "failed session sync must not apply a chain update"
+    );
 
     let exported = session
         .export_changeset()

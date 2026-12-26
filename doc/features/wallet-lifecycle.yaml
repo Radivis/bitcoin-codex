@@ -564,6 +564,7 @@ feature:
         description: Session sync applies the same Esplora update rules as committed sync_wallet / full_scan_wallet. Incremental sync reveals external index 0 first, a chain-identity mismatch is rejected, and incremental sync runs anchor reconcile. The exported changeset belongs to the session that synced
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
+          - bitcoin-codex-crypto/tests/esplora_tx_anchor_reconcile_tests.rs
       - id: LIFE-WSESS-03
         description: While a committed wallet is loaded, session open, sync, export, and free leave the committed wallet's balance and export_changeset unchanged. A session still works when the global slot is empty
         implemented_by:

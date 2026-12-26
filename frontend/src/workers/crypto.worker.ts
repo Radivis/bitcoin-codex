@@ -25,7 +25,11 @@ import {
   mapWireWalletUtxoListToDomain,
   parseWasmJsonWire,
 } from './crypto-wire-mappers';
-import type { MigrateWalletSecretsPayloadParams, WalletUtxoRow } from './crypto-api';
+import type {
+  MigrateWalletSecretsPayloadParams,
+  WalletSessionHandle,
+  WalletUtxoRow,
+} from './crypto-api';
 import type {
   WireBalanceInfo,
   WireExternalReceiveGap,
@@ -350,13 +354,7 @@ async function openLocalWalletSession(params: {
   network: BitcoinNetwork;
   changesetJson: string;
   useEmptyChain: boolean;
-}): Promise<{
-  getBalance: () => Promise<BalanceInfo>;
-  exportChangeset: () => Promise<string>;
-  syncWallet: (esploraUrl: string) => Promise<SyncResult>;
-  fullScanWallet: (esploraUrl: string, stopGap: number) => Promise<SyncResult>;
-  free: () => void;
-}> {
+}): Promise<WalletSessionHandle> {
   const {
     externalDescriptor,
     internalDescriptor,
