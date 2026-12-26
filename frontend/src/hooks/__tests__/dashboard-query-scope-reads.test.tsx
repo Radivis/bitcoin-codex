@@ -16,8 +16,14 @@ import {
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { resetOnchainSyncLifecycleStateForTests } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import { resetOnchainSaveLifecycleStateForTests } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
-import { resetLightningLoadLifecycleStateForTests } from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
-import { resetArkadeLoadLifecycleStateForTests } from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
+import {
+  replaceLightningLoadLifecycleSnapshotForTests,
+  resetLightningLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/lightning-load-lifecycle-orchestrator'
+import {
+  replaceArkadeLoadLifecycleSnapshotForTests,
+  resetArkadeLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 import {
   replaceBarkLoadLifecycleSnapshotForTests,
   resetBarkLoadLifecycleStateForTests,
@@ -208,11 +214,9 @@ describe('dashboard query scope reads', () => {
 
   it('lightning history query reads the active scope key', async () => {
     const queryClient = createQueryClient()
-    const scopeKey = lightningRailScopeKey(lightningScope)
-    const queryKey = railQueryKey('lightning', scopeKey, 'history', 'conn-1')
-    queryClient.setQueryData(queryKey, {
-      payments: [{ paymentHash: 'cached-a' }],
-      stalePaymentsAsOf: undefined,
+    fetchLightningPaymentsForActiveWallet.mockResolvedValue({
+      payments: [{ paymentHash: 'from-wallet-1' }],
+      patches: [],
     })
     useDashboardStore.getState().setActiveDashboardScopes({
       onchain: firstOnchainScope,
@@ -220,21 +224,39 @@ describe('dashboard query scope reads', () => {
       arkade: null,
       bark: null,
     })
+    replaceLightningLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: lightningScope,
+      errorMessage: null,
+    })
 
     const { result } = renderHook(() => useLightningHistoryQuery(), {
       wrapper: createWrapper(queryClient),
     })
 
     await waitFor(() => {
-      expect(result.current.data?.payments).toEqual([{ paymentHash: 'cached-a' }])
+      expect(result.current.data?.payments).toEqual([{ paymentHash: 'from-wallet-1' }])
+    })
+    expect(fetchLightningPaymentsForActiveWallet).toHaveBeenCalled()
+    expect(
+      queryClient.getQueryData(
+        railQueryKey(
+          'lightning',
+          lightningRailScopeKey(lightningScope),
+          'history',
+          'conn-1',
+        ),
+      ),
+    ).toEqual({
+      payments: [{ paymentHash: 'from-wallet-1' }],
+      stalePaymentsAsOf: undefined,
     })
   })
 
   it('arkade balance query reads the active scope key', async () => {
     const queryClient = createQueryClient()
-    const scopeKey = arkadeRailScopeKey(arkadeScope)
-    const queryKey = railQueryKey('arkade', scopeKey, 'balance')
-    queryClient.setQueryData(queryKey, {
+    getArkadeBalance.mockResolvedValue({
       offchainSpendableSats: 42,
       boardingSpendableSats: 0,
       boardingPendingSats: 0,
@@ -246,6 +268,12 @@ describe('dashboard query scope reads', () => {
       arkade: arkadeScope,
       bark: null,
     })
+    replaceArkadeLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: arkadeScope,
+      errorMessage: null,
+    })
 
     const { result } = renderHook(() => useArkadeBalanceQuery(), {
       wrapper: createWrapper(queryClient),
@@ -253,6 +281,17 @@ describe('dashboard query scope reads', () => {
 
     await waitFor(() => {
       expect(result.current.data?.offchainSpendableSats).toBe(42)
+    })
+    expect(getArkadeBalance).toHaveBeenCalled()
+    expect(
+      queryClient.getQueryData(
+        railQueryKey('arkade', arkadeRailScopeKey(arkadeScope), 'balance'),
+      ),
+    ).toEqual({
+      offchainSpendableSats: 42,
+      boardingSpendableSats: 0,
+      boardingPendingSats: 0,
+      pendingBatchIntents: [],
     })
   })
 
@@ -358,7 +397,7 @@ describe('dashboard query scope reads', () => {
     ).toEqual([{ id: 'from-wallet-1' }])
   })
 
-  it('late query write lands on the operation scope key', async () => {
+  it('late bark history fetch is dropped after the scope changes', async () => {
     const queryClient = createQueryClient()
     const historyResolvers: Array<(rows: { id: string }[]) => void> = []
     barkHistory.mockImplementation(
@@ -435,6 +474,12 @@ describe('dashboard query scope reads', () => {
       arkade: arkadeScope,
       bark: null,
     })
+    replaceArkadeLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: arkadeScope,
+      errorMessage: null,
+    })
 
     const { result, rerender } = renderHook(() => useArkadeSyncMetadataQuery(), {
       wrapper: createWrapper(queryClient),
@@ -454,6 +499,12 @@ describe('dashboard query scope reads', () => {
         lightning: null,
         arkade: secondArkadeScope,
         bark: null,
+      })
+      replaceArkadeLoadLifecycleSnapshotForTests({
+        loadPhase: 'loaded',
+        networkMode: 'signet',
+        railScope: secondArkadeScope,
+        errorMessage: null,
       })
     })
     rerender()

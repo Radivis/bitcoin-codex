@@ -3,19 +3,36 @@ import { progressBarkEmergencyExitAutomatically } from '@/lib/bark/bark-emergenc
 import { barkEmergencyExitScopeFor } from '@/lib/bark/bark-emergency-exit-funding-status'
 import { requireExistingBarkWorker } from '@/lib/bark/bark-existing-worker'
 import { runBarkEmergencyExitProgress } from '@/lib/bark/bark-emergency-exit-progress-deps'
+import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
+import { withBarkOperationScope } from '@/lib/bark/bark-wallet-queries'
 import { isBarkSessionGoneError } from '@/lib/bark/perform-bark-emergency-exit'
 import { pendingClaimDecision } from '@/lib/bark/bark-emergency-claim'
 import { presetRatesForNetwork } from '@/hooks/useEsploraFeePresets'
+import type { BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
 import { getEsploraUrl } from '@/lib/wallet/bitcoin-utils'
 import { loadCustomEsploraUrl } from '@/lib/wallet/wallet-utils'
 import { useBarkEmergencyExitFundingStore } from '@/stores/barkEmergencyExitFundingStore'
 import { useWalletStore, type NetworkMode } from '@/stores/walletStore'
 
-async function reconcilePendingEmergencyClaim(networkMode: NetworkMode): Promise<void> {
-  const worker = requireExistingBarkWorker()
-  const pending = await worker.readPendingEmergencyClaim()
+function barkScopeForSyncSettle(
+  walletId: number | null,
+  networkMode: NetworkMode,
+): BarkRailScope | null {
+  if (walletId == null || !isBarkNetworkMode(networkMode)) return null
+  return { walletId, networkMode }
+}
+
+async function reconcilePendingEmergencyClaim(
+  networkMode: NetworkMode,
+  barkOperationScope: BarkRailScope | null,
+): Promise<void> {
+  const pending = await withBarkOperationScope(barkOperationScope, () =>
+    requireExistingBarkWorker().readPendingEmergencyClaim(),
+  )
   if (pending == null) return
-  const rows = await worker.listEmergencyExits()
+  const rows = await withBarkOperationScope(barkOperationScope, () =>
+    requireExistingBarkWorker().listEmergencyExits(),
+  )
   const customUrl = await loadCustomEsploraUrl(networkMode)
   const esploraUrl = getEsploraUrl(networkMode, customUrl)
   const visibility =
@@ -25,7 +42,9 @@ async function reconcilePendingEmergencyClaim(networkMode: NetworkMode): Promise
   if (
     pendingClaimDecision({ vtxoIds: pending.vtxoIds, rows, visibility }) === 'clear'
   ) {
-    await worker.writePendingEmergencyClaim(null)
+    await withBarkOperationScope(barkOperationScope, () =>
+      requireExistingBarkWorker().writePendingEmergencyClaim(null),
+    )
   }
 }
 
@@ -33,28 +52,37 @@ async function reconcilePendingEmergencyClaim(networkMode: NetworkMode): Promise
  * After a successful Bark sync: drop a claim Bark has now seen, then broadcast
  * exits that are already started. An empty exit list skips progress.
  */
-export async function settleBarkEmergencyExitAfterSync(networkMode: NetworkMode): Promise<void> {
+export async function settleBarkEmergencyExitAfterSync(
+  networkMode: NetworkMode,
+  walletId: number | null = useWalletStore.getState().activeWalletId,
+): Promise<void> {
   try {
-    await settleBarkEmergencyExitWhileSessionExists(networkMode)
+    await settleBarkEmergencyExitWhileSessionExists(networkMode, walletId)
   } catch (error) {
     if (isBarkSessionGoneError(error)) return
     throw error
   }
 }
 
-async function settleBarkEmergencyExitWhileSessionExists(networkMode: NetworkMode): Promise<void> {
-  await reconcilePendingEmergencyClaim(networkMode)
-  const worker = requireExistingBarkWorker()
-  const rows = await worker.listEmergencyExits()
+async function settleBarkEmergencyExitWhileSessionExists(
+  networkMode: NetworkMode,
+  walletId: number | null,
+): Promise<void> {
+  const barkOperationScope = barkScopeForSyncSettle(walletId, networkMode)
+  await reconcilePendingEmergencyClaim(networkMode, barkOperationScope)
+  const rows = await withBarkOperationScope(barkOperationScope, () =>
+    requireExistingBarkWorker().listEmergencyExits(),
+  )
   if (rows.length === 0) {
     const fundingStore = useBarkEmergencyExitFundingStore.getState()
     fundingStore.clearFundingStatus()
     fundingStore.clearUnfundedParents()
     return
   }
-  const { activeWalletId } = useWalletStore.getState()
-  const scope = barkEmergencyExitScopeFor(activeWalletId, networkMode)
-  const proceedAutomatically = await worker.readProceedAutomatically()
+  const scope = barkEmergencyExitScopeFor(walletId, networkMode)
+  const proceedAutomatically = await withBarkOperationScope(barkOperationScope, () =>
+    requireExistingBarkWorker().readProceedAutomatically(),
+  )
   if (proceedAutomatically) {
     await progressBarkEmergencyExitAutomatically({ scope, networkMode })
     return

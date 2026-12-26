@@ -539,6 +539,7 @@ feature:
           - frontend/src/hooks/__tests__/useLightningMutations.persist-scope.test.ts
           - frontend/src/lib/wallet/session/__tests__/drop-leftover-layer2-sessions.test.ts
           - frontend/src/lib/wallet/__tests__/outgoing-wallet-persist-scope.test.ts
+          - frontend/src/lib/bark/__tests__/bark-live-deps.capture-scope.test.ts
       - id: LIFE-WSW-08
         description: Rails for the newly selected wallet start because the session is unlocked, not because wallet switch store-locked and bootstrap ran
       - id: LIFE-WSW-09

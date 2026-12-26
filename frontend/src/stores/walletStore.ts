@@ -216,7 +216,12 @@ export const useWalletStore = create<WalletState>()(
           accountId: loadedDescriptorWallet.accountId,
           loadedDescriptorWallet,
         }),
-      setActiveWallet: (walletId) => set({ activeWalletId: walletId }),
+      setActiveWallet: (walletId) =>
+        set((state) => ({
+          activeWalletId: walletId,
+          activeArkadeAccountId:
+            state.activeWalletId === walletId ? state.activeArkadeAccountId : null,
+        })),
       setWalletStatus: (walletStatus) => set({ walletStatus }),
       setActiveArkadeAccountId: (arkadeAccountId) =>
         set({ activeArkadeAccountId: arkadeAccountId }),

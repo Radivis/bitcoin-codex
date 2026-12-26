@@ -71,6 +71,9 @@ export async function finalizeWalletDeletion(params: {
   commitActiveDashboardScope()
   await awaitRailReconcilerIdle()
   dropLeftoverLayer2Sessions()
+  const { appQueryClient } = await import('@/lib/shared/app-query-client')
+  await appQueryClient.cancelQueries({ queryKey: ['wallet'] })
+  appQueryClient.removeQueries({ queryKey: ['wallet'] })
 
   useCryptoStore.getState().terminateWorker()
   resetSecretsChannel()

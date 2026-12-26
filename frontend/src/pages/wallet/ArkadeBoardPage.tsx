@@ -94,6 +94,7 @@ export function ArkadeBoardPage() {
   const boardingAddressLoading =
     boardingAddress.length === 0 && (boardingQuery.isPending || boardingQuery.isFetching)
   const boardingAddressError = boardingAddress.length === 0 && boardingQuery.isError
+  const boardingStatusError = boardingStatusQuery.isError
 
   const handleCopy = async () => {
     if (!boardingAddress) return
@@ -181,7 +182,15 @@ export function ArkadeBoardPage() {
             </>
           )}
 
-          {showBoardingStatusChecking ? (
+          {boardingStatusError ? (
+            <p className="text-[var(--design-status-error-foreground)]">
+              Could not load boarding status
+              {boardingStatusQuery.error != null
+                ? `: ${errorMessage(boardingStatusQuery.error)}`
+                : '.'}{' '}
+              Unlock the wallet and check that Arkade is connected.
+            </p>
+          ) : showBoardingStatusChecking ? (
             <DesignCardDescription>Checking boarding UTXOs…</DesignCardDescription>
           ) : showBoardingStatus && boardingStatus ? (
             <DesignCard
@@ -243,7 +252,10 @@ export function ArkadeBoardPage() {
           <DesignButton
             type="button"
             disabled={
-              onboardMutation.isPending || !boardingAddress || hasPendingOnchainBatchIntent
+              onboardMutation.isPending ||
+              !boardingAddress ||
+              hasPendingOnchainBatchIntent ||
+              boardingStatusError
             }
             onClick={() => onboardMutation.mutate()}
             icon={

@@ -53,6 +53,16 @@ vi.mock('@/lib/wallet/session/drop-leftover-layer2-sessions', () => ({
   dropLeftoverLayer2Sessions: (...args: unknown[]) => dropLeftoverLayer2Sessions(...args),
 }))
 
+const cancelQueries = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const removeQueries = vi.hoisted(() => vi.fn())
+
+vi.mock('@/lib/shared/app-query-client', () => ({
+  appQueryClient: {
+    cancelQueries: (...args: unknown[]) => cancelQueries(...args),
+    removeQueries: (...args: unknown[]) => removeQueries(...args),
+  },
+}))
+
 import { finalizeWalletDeletion } from '@/lib/wallet/wallet-delete-finalize'
 import {
   resetLightningRpcInFlightForTests,
@@ -70,6 +80,8 @@ describe('finalizeWalletDeletion', () => {
     forgetLightningWallet.mockResolvedValue(undefined)
     dropLeftoverLayer2Sessions.mockReset()
     awaitRailReconcilerIdle.mockReset().mockResolvedValue(undefined)
+    cancelQueries.mockReset().mockResolvedValue(undefined)
+    removeQueries.mockReset()
     lightningWorkerIfExists.current = { forgetLightningWallet }
     resetLightningRpcInFlightForTests()
     resetLockLifecycleStateForTests()
@@ -183,5 +195,16 @@ describe('finalizeWalletDeletion', () => {
     })
 
     expect(callOrder).toEqual(['reconcilerIdle', 'dropLeftover', 'terminateWorker'])
+  })
+
+  it('active wallet deletion removes wallet dashboard queries', async () => {
+    await finalizeWalletDeletion({
+      deletedWalletId: 2,
+      wasActiveWallet: true,
+      nextActiveWalletId: 1,
+    })
+
+    expect(cancelQueries).toHaveBeenCalledWith({ queryKey: ['wallet'] })
+    expect(removeQueries).toHaveBeenCalledWith({ queryKey: ['wallet'] })
   })
 })

@@ -4,10 +4,12 @@ import {
   barkRailScopesEqual,
   type BarkRailScope,
 } from '@/lib/wallet/lifecycle/bark-rail-types'
+import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
 
 const BARK_QUERY_SCOPE_KEY_INDEX = 2
 export const BARK_SESSION_SCOPE_MISMATCH_ERROR = 'Bark session scope mismatch'
+export const BARK_SESSION_NOT_READY_ERROR = 'Bark session is not ready'
 
 export function barkScopeQueryKey<const Resource extends readonly unknown[]>(
   scope: BarkRailScope | null,
@@ -69,7 +71,22 @@ export function barkQueryFnForScope<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   if (barkScope == null) {
-    throw new Error('Bark session is not ready')
+    throw new Error(BARK_SESSION_NOT_READY_ERROR)
   }
   return withCapturedBarkWorker(barkScope, run)
+}
+
+/** Dashboard Bark scope at the start of a board, offboard, or emergency-exit operation. */
+export function capturedBarkOperationScope(): BarkRailScope | null {
+  return getActiveBarkDashboardScope()
+}
+
+export async function withBarkOperationScope<T>(
+  operationScope: BarkRailScope | null,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (operationScope == null) {
+    throw new Error(BARK_SESSION_NOT_READY_ERROR)
+  }
+  return withCapturedBarkWorker(operationScope, run)
 }
