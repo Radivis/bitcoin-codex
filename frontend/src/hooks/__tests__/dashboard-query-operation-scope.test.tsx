@@ -224,6 +224,36 @@ describe('dashboard query operation scope', () => {
     ).not.toEqual([{ id: 'from-wallet-2' }])
   })
 
+  it('completed arkade balance fetch writes the starting scope key', async () => {
+    const queryClient = createQueryClient()
+    const startingBalance = {
+      offchainSpendableSats: 42,
+      boardingSpendableSats: 0,
+      boardingPendingSats: 0,
+      pendingBatchIntents: [] as never[],
+    }
+    getArkadeBalance.mockResolvedValue(startingBalance)
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: firstOnchainScope,
+      lightning: null,
+      arkade: arkadeScope,
+      bark: null,
+    })
+
+    const { result } = renderHook(() => useArkadeBalanceQuery(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    await waitFor(() => {
+      expect(result.current.data).toEqual(startingBalance)
+    })
+    expect(
+      queryClient.getQueryData(
+        railQueryKey('arkade', arkadeRailScopeKey(arkadeScope), 'balance'),
+      ),
+    ).toEqual(startingBalance)
+  })
+
   it('arkade balance query does not store the next wallet balance under the previous scope key', async () => {
     const queryClient = createQueryClient()
     const balanceResolvers: Array<

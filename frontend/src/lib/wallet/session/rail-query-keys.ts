@@ -30,3 +30,12 @@ export function railQueryKey<
 ): RailQueryKey<Rail, Resource> {
   return ['wallet', rail, scopeKey ?? RAIL_QUERY_INACTIVE, ...resource]
 }
+
+/** True when `queryKey` is a rail query whose resource segment matches. */
+export function railQueryKeyHasResource(
+  queryKey: readonly unknown[],
+  rail: RailId,
+  resource: string,
+): boolean {
+  return queryKey[0] === 'wallet' && queryKey[1] === rail && queryKey[3] === resource
+}

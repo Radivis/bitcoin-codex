@@ -6,7 +6,11 @@ import { loadActiveArkadeAccountForNetwork } from '@/lib/arkade/arkade-accounts'
 import { isArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
 import { getActiveArkadeDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import { arkadeRailScopeKey, type ArkadeRailScope } from '@/lib/wallet/lifecycle/arkade-rail-types'
-import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
+import {
+  railQueryKey,
+  railQueryKeyHasResource,
+  type RailQueryKey,
+} from '@/lib/wallet/session/rail-query-keys'
 import {
   selectCommittedAccountId,
   selectCommittedAddressType,
@@ -62,7 +66,10 @@ export async function resolveArkadeOperatorSyncMetadata(
 }
 
 export function invalidateArkadeDashboardQueries(): void {
-  void appQueryClient.invalidateQueries({ queryKey: ARKADE_DASHBOARD_QUERY_KEY })
+  void appQueryClient.invalidateQueries({
+    predicate: (query) =>
+      railQueryKeyHasResource(query.queryKey, 'arkade', 'operator'),
+  })
 }
 
 export function removeArkadeDashboardSyncQueries(): void {

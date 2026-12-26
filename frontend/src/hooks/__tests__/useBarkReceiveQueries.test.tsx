@@ -214,4 +214,46 @@ describe('useBarkRevealReceiveAddressMutation', () => {
     expect(workerMocks.revealNextReceiveAddress).toHaveBeenCalledTimes(1)
     expect(getBarkLoadLifecycleSnapshot().receiveKeyIndex).toBe(1)
   })
+
+  it('bark reveal after scope switch does not write the new session', async () => {
+    let resolveReveal:
+      | ((revealed: { address: string; index: number }) => void)
+      | undefined
+    workerMocks.revealNextReceiveAddress.mockImplementation(
+      () =>
+        new Promise<{ address: string; index: number }>((resolve) => {
+          resolveReveal = resolve
+        }),
+    )
+
+    const { result } = renderHook(() => useBarkRevealReceiveAddressMutation(), {
+      wrapper: createWrapper(),
+    })
+    result.current.mutate()
+    await waitFor(() => expect(workerMocks.revealNextReceiveAddress).toHaveBeenCalled())
+
+    replaceBarkLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 2, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: 4,
+    })
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 2, networkMode: 'signet' },
+    })
+    resolveReveal?.({ address: 'tark1qqnext', index: 1 })
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true)
+    })
+    expect(getBarkLoadLifecycleSnapshot().receiveKeyIndex).toBe(4)
+    expect(getBarkLoadLifecycleSnapshot().railScope).toEqual({
+      walletId: 2,
+      networkMode: 'signet',
+    })
+  })
 })

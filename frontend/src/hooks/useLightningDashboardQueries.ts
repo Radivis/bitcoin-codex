@@ -8,6 +8,7 @@ import {
   resolveLightningSyncMetadata,
 } from '@/lib/lightning/lightning-dashboard-sync'
 import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
+import { lightningRailScopeFromKey } from '@/lib/wallet/lifecycle/lightning-rail-types'
 import { useDashboardStore } from '@/stores/dashboardStore'
 
 export function useLightningSyncMetadataQuery() {
@@ -33,7 +34,8 @@ export function useLightningSyncMetadataQuery() {
 
   return useQuery({
     queryKey: lightningSyncMetadataQueryKey(fingerprint, scopeKey),
-    queryFn: () => resolveLightningSyncMetadata(lightningScope),
+    queryFn: ({ queryKey }) =>
+      resolveLightningSyncMetadata(lightningRailScopeFromKey(queryKey[2])),
     enabled: gate.enabled && matchingConnections.length > 0,
     staleTime: 0,
     refetchOnWindowFocus: false,

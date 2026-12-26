@@ -44,6 +44,8 @@ import {
 import { BARK_EMERGENCY_EXIT_AUTOMATION_PAUSE_LABELS } from '@/lib/bark/bark-emergency-exit-automated-fee'
 import { errorMessage } from '@/lib/shared/utils'
 import { formatSats } from '@/lib/wallet/bitcoin-utils'
+import { withCapturedBarkWorker } from '@/lib/bark/bark-wallet-queries'
+import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
 import { useBarkEmergencyExitAutomationStore } from '@/stores/barkEmergencyExitAutomationStore'
 import { useBarkEmergencyExitFundingStore } from '@/stores/barkEmergencyExitFundingStore'
@@ -251,7 +253,13 @@ export function useBarkEmergencyExitPage() {
   async function onCancel(vtxoId: string) {
     setBusyAction(`cancel:${vtxoId}`)
     try {
-      await getBarkWorker().cancelEmergencyExit(vtxoId)
+      const operationScope = getActiveBarkDashboardScope()
+      if (operationScope == null) {
+        throw new Error('Bark session is not ready')
+      }
+      await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().cancelEmergencyExit(vtxoId),
+      )
       toast.success('Emergency exit canceled.')
       await reloadLists()
     } catch (err) {

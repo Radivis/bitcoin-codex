@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
 import { useRailQueryGate } from '@/hooks/useRailQueryGate'
-import { barkQueryFnForScope, barkScopeQueryKey } from '@/lib/bark/bark-wallet-queries'
+import {
+  barkQueryFnForScope,
+  barkScopeQueryKey,
+  withCapturedBarkWorker,
+} from '@/lib/bark/bark-wallet-queries'
 import { rememberBarkReceiveKeyIndex } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import { errorMessage } from '@/lib/shared/utils'
 import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
@@ -78,12 +82,17 @@ export function useBarkRevealReceiveAddressMutation() {
   return useMutation({
     mutationFn: async () => {
       const operationScope = getActiveBarkDashboardScope()
-      const revealed = await getBarkWorker().revealNextReceiveAddress()
+      if (operationScope == null) {
+        throw new Error('Bark session is not ready')
+      }
+      const revealed = await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().revealNextReceiveAddress(),
+      )
       queryClient.setQueryData(
         barkReceiveAddressQueryKey(operationScope, revealed.index),
         revealed.address,
       )
-      rememberBarkReceiveKeyIndex(revealed.index)
+      rememberBarkReceiveKeyIndex(revealed.index, operationScope)
       return revealed
     },
     onSuccess: () => {

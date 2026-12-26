@@ -327,6 +327,37 @@ describe('dashboard query scope reads', () => {
     })
   })
 
+  it('completed bark history fetch writes the starting scope key', async () => {
+    const queryClient = createQueryClient()
+    barkHistory.mockResolvedValue([{ id: 'from-wallet-1' }])
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: firstOnchainScope,
+      lightning: null,
+      arkade: null,
+      bark: barkScope,
+    })
+    replaceBarkLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: barkScope,
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    })
+
+    const { result } = renderHook(() => useBarkHistoryQuery(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    await waitFor(() => {
+      expect(result.current.data).toEqual([{ id: 'from-wallet-1' }])
+    })
+    expect(
+      queryClient.getQueryData(
+        railQueryKey('bark', barkRailScopeKey(barkScope), 'history'),
+      ),
+    ).toEqual([{ id: 'from-wallet-1' }])
+  })
+
   it('late query write lands on the operation scope key', async () => {
     const queryClient = createQueryClient()
     const historyResolvers: Array<(rows: { id: string }[]) => void> = []

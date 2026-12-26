@@ -7,7 +7,11 @@ import {
   syncBarkEmergencyExitAutomation,
   stopBarkEmergencyExitAutomation,
 } from '@/lib/bark/bark-emergency-exit-automation'
-import { barkQueryFnForScope, barkScopeQueryKey } from '@/lib/bark/bark-wallet-queries'
+import {
+  barkQueryFnForScope,
+  barkScopeQueryKey,
+  withCapturedBarkWorker,
+} from '@/lib/bark/bark-wallet-queries'
 import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
 import { errorMessage } from '@/lib/shared/utils'
 import {
@@ -137,10 +141,14 @@ export function useBarkEmergencyExitPersistedState() {
     const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(operationScope)
     queryClient.setQueryData(queryKey, enabledProceeding)
     try {
-      await getBarkWorker().writeProceedAutomatically(enabledProceeding)
+      await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().writeProceedAutomatically(enabledProceeding),
+      )
       if (enabledProceeding) {
         const maxFeeRate = defaultMaxFeeRateSatPerVb(feeSelection.presetSatPerVbByLabel.High)
-        await getBarkWorker().writeEmergencyExitMaxFeeRate(maxFeeRate)
+        await withCapturedBarkWorker(operationScope, () =>
+          getBarkWorker().writeEmergencyExitMaxFeeRate(maxFeeRate),
+        )
         writeFeePrefsCache(
           queryClient,
           feePrefsKey,
@@ -157,7 +165,9 @@ export function useBarkEmergencyExitPersistedState() {
     } catch (err) {
       queryClient.setQueryData(queryKey, !enabledProceeding)
       if (enabledProceeding) {
-        await getBarkWorker().writeProceedAutomatically(false).catch(() => undefined)
+        await withCapturedBarkWorker(operationScope, () =>
+          getBarkWorker().writeProceedAutomatically(false),
+        ).catch(() => undefined)
       }
       toast.error(errorMessage(err) || 'Could not save automatic proceeding')
     }
@@ -170,7 +180,9 @@ export function useBarkEmergencyExitPersistedState() {
     if (operationScope == null) return
     const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(operationScope)
     try {
-      await getBarkWorker().writeEmergencyExitFeePreset(feePresetLabel)
+      await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().writeEmergencyExitFeePreset(feePresetLabel),
+      )
       writeFeePrefsCache(queryClient, feePrefsKey, { feePresetLabel }, feePresetLabel)
       clearBarkEmergencyExitAutomationPause()
     } catch (err) {
@@ -183,7 +195,9 @@ export function useBarkEmergencyExitPersistedState() {
     if (operationScope == null) return
     const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(operationScope)
     try {
-      await getBarkWorker().writeEmergencyExitMaxFeeRate(nextMaxFeeRateSatPerVb)
+      await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().writeEmergencyExitMaxFeeRate(nextMaxFeeRateSatPerVb),
+      )
       writeFeePrefsCache(
         queryClient,
         feePrefsKey,

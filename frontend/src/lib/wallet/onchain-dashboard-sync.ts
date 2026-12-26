@@ -5,7 +5,11 @@ import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import { loadLastSuccessfulEsploraSyncAtForDescriptorWallet } from '@/lib/wallet/onchain-esplora-sync-metadata'
 import { getActiveOnchainDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import { readOnchainDashboardValuesForScope } from '@/lib/wallet/session/active-dashboard-values'
-import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
+import {
+  railQueryKey,
+  railQueryKeyHasResource,
+  type RailQueryKey,
+} from '@/lib/wallet/session/rail-query-keys'
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 
 /** React Query key prefix for on-chain dashboard queries. */
@@ -54,6 +58,9 @@ export async function resolveOnchainEsploraSyncMetadata(
 }
 
 export function invalidateOnchainDashboardQueries(): void {
-  void appQueryClient.invalidateQueries({ queryKey: ONCHAIN_DASHBOARD_QUERY_KEY })
+  void appQueryClient.invalidateQueries({
+    predicate: (query) =>
+      railQueryKeyHasResource(query.queryKey, 'onchain', 'esplora'),
+  })
 }
 

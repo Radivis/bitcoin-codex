@@ -1,4 +1,3 @@
-import type { ArkadeSupportedNetworkMode } from '@/lib/arkade/arkade-endpoints'
 import type { ArkadeWalletKey } from '@/lib/arkade/arkade-session-scope'
 import { arkadeRailScopeKey } from '@/lib/wallet/lifecycle/arkade-rail-types'
 import { railQueryKey, railQueryKeyPrefix } from '@/lib/wallet/session/rail-query-keys'
@@ -54,13 +53,12 @@ export const arkadeBoardingStatusQueryKey = (walletKey: ArkadeWalletKey) =>
     'boarding-status',
   ] as const
 
-/**
- * Delegate info comes from the open session (account `delegatorUrl`, else env default).
- * Key is network-only today because v1 keeps one active account per network.
- */
-export const arkadeDelegateInfoQueryKey = (
-  networkMode: ArkadeSupportedNetworkMode,
-) => ['wallet', 'arkade', 'delegator', networkMode, 'info'] as const
+/** Delegate info comes from the open session (account `delegatorUrl`, else env default). */
+export const arkadeDelegateInfoQueryKey = (walletKey: ArkadeWalletKey) =>
+  [
+    ...arkadeWalletKeyPrefix(walletKey),
+    'delegator',
+  ] as const
 
 export const arkadeVtxoExpiryQueryKey = (walletKey: ArkadeWalletKey) =>
   [

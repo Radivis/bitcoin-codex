@@ -23,7 +23,11 @@ import {
 import type { NwcConnectionSnapshot } from '@/lib/wallet/wallet-domain-types'
 import { getActiveLightningDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import { lightningRailScopeKey } from '@/lib/wallet/lifecycle/lightning-rail-types'
-import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
+import {
+  railQueryKey,
+  railQueryKeyHasResource,
+  type RailQueryKey,
+} from '@/lib/wallet/session/rail-query-keys'
 
 /** React Query key prefix for dashboard Lightning data (invalidate all with prefix). */
 export const LIGHTNING_DASHBOARD_QUERY_KEY = ['wallet', 'lightning'] as const
@@ -222,7 +226,8 @@ export function invalidateLightningDashboardQueries(): void {
 /** Refresh last-synced metadata without refetching NWC history/balance queries. */
 export function invalidateLightningSyncMetadataQueries(): void {
   void appQueryClient.invalidateQueries({
-    queryKey: [...LIGHTNING_DASHBOARD_QUERY_KEY],
+    predicate: (query) =>
+      railQueryKeyHasResource(query.queryKey, 'lightning', 'sync-metadata'),
   })
 }
 
