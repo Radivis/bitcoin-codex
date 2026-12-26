@@ -2,6 +2,9 @@ import type { RailId } from '@/lib/wallet/session/desired-rail-scopes'
 
 export const RAIL_QUERY_INACTIVE = 'inactive' as const
 
+/** Index of the committed rail scope key in `['wallet', rail, scopeKey, ...]`. */
+export const RAIL_QUERY_SCOPE_KEY_INDEX = 2 as const
+
 export type RailQueryKeyPrefix<Rail extends RailId = RailId> = readonly [
   'wallet',
   Rail,

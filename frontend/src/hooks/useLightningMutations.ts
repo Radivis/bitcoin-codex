@@ -57,6 +57,7 @@ import {
 } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
 import { runWithLightningConnectionSync } from '@/lib/wallet/lifecycle/lightning-sync-lifecycle-orchestrator'
 import { lightningRailScopeFromKey } from '@/lib/wallet/lifecycle/lightning-rail-types'
+import { RAIL_QUERY_SCOPE_KEY_INDEX } from '@/lib/wallet/session/rail-query-keys'
 import { isWalletSecretsSessionActive } from '@/lib/wallet/wallet-secrets-session'
 import type { NwcSnapshotPatch } from '@/lib/lightning/lightning-wallet-snapshot-persistence'
 
@@ -134,7 +135,7 @@ export function useLightningHistoryQuery() {
   return useQuery({
     queryKey: lightningDashboardHistoryQueryKey(fingerprint, scopeKey),
     queryFn: async ({ queryKey }) => {
-      const operationScope = lightningRailScopeFromKey(queryKey[2])
+      const operationScope = lightningRailScopeFromKey(queryKey[RAIL_QUERY_SCOPE_KEY_INDEX])
       const fetchResult = await fetchLightningPaymentsForActiveWallet(
         operationScope ?? undefined,
       )
@@ -168,7 +169,7 @@ export function useLightningBalancesForDashboardQuery() {
   return useQuery({
     queryKey: lightningDashboardBalancesQueryKey(fingerprint, scopeKey),
     queryFn: async ({ queryKey }) => {
-      const operationScope = lightningRailScopeFromKey(queryKey[2])
+      const operationScope = lightningRailScopeFromKey(queryKey[RAIL_QUERY_SCOPE_KEY_INDEX])
       const fetchResult = await fetchLightningBalancesForDashboard(
         operationScope ?? undefined,
       )

@@ -465,318 +465,6 @@ pub fn commitment_txids_for_unilateral_exit_tree(
     txids
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn txid(n: u8) -> Txid {
-        Txid::from_byte_array([n; 32])
-    }
-
-    fn chain(
-        txid: Txid,
-        tx_type: server::ChainedTxType,
-        spends: impl Into<Vec<Txid>>,
-    ) -> server::VtxoChain {
-        server::VtxoChain {
-            txid,
-            tx_type,
-            spends: spends.into(),
-            expires_at: 0,
-        }
-    }
-
-    fn exit_branch(chains: Vec<server::VtxoChain>, ark_txid: Txid) -> Vec<Txid> {
-        build_unilateral_exit_tree_txids(&server::VtxoChains { inner: chains }, ark_txid)
-            .expect("valid unilateral exit branch")
-            .pop()
-            .expect("one topological branch")
-    }
-
-    #[test]
-    fn commitment_txids_from_vtxo_chains_collects_commitment_links() {
-        let chains = server::VtxoChains {
-            inner: vec![
-                chain(txid(1), server::ChainedTxType::Commitment, []),
-                chain(txid(2), server::ChainedTxType::Tree, [txid(1)]),
-                chain(txid(3), server::ChainedTxType::Commitment, []),
-                chain(txid(4), server::ChainedTxType::Ark, [txid(2)]),
-            ],
-        };
-        assert_eq!(
-            commitment_txids_from_vtxo_chains(&chains),
-            vec![txid(1), txid(3)]
-        );
-    }
-
-    #[test]
-    fn commitment_txids_for_unilateral_exit_tree_includes_chain_ids_omitted_from_vtxo() {
-        let chains = server::VtxoChains {
-            inner: vec![
-                chain(txid(1), server::ChainedTxType::Commitment, []),
-                chain(txid(2), server::ChainedTxType::Tree, [txid(1)]),
-                chain(txid(4), server::ChainedTxType::Ark, [txid(2)]),
-            ],
-        };
-        assert_eq!(
-            commitment_txids_for_unilateral_exit_tree(&[], &chains),
-            vec![txid(1)]
-        );
-    }
-
-    #[test]
-    fn commitment_txids_for_unilateral_exit_tree_keeps_vtxo_ids_absent_from_chain() {
-        let chains = server::VtxoChains {
-            inner: vec![
-                chain(txid(2), server::ChainedTxType::Tree, [txid(1)]),
-                chain(txid(4), server::ChainedTxType::Ark, [txid(2)]),
-            ],
-        };
-        assert_eq!(
-            commitment_txids_for_unilateral_exit_tree(&[txid(9)], &chains),
-            vec![txid(9)]
-        );
-    }
-
-    #[test]
-    fn commitment_txids_for_unilateral_exit_tree_does_not_duplicate() {
-        let chains = server::VtxoChains {
-            inner: vec![
-                chain(txid(1), server::ChainedTxType::Commitment, []),
-                chain(txid(2), server::ChainedTxType::Tree, [txid(1)]),
-            ],
-        };
-        assert_eq!(
-            commitment_txids_for_unilateral_exit_tree(&[txid(1)], &chains),
-            vec![txid(1)]
-        );
-    }
-
-    fn virtual_tx_spending(parents: &[Txid]) -> Transaction {
-        Transaction {
-            version: transaction::Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: parents
-                .iter()
-                .map(|parent| TxIn {
-                    previous_output: OutPoint {
-                        txid: *parent,
-                        vout: 0,
-                    },
-                    script_sig: ScriptBuf::new(),
-                    sequence: Sequence::MAX,
-                    witness: Witness::new(),
-                })
-                .collect(),
-            output: vec![],
-        }
-    }
-
-    #[test]
-    fn filter_commitment_txids_spent_by_virtual_txs_keeps_prevouts() {
-        let tree = virtual_tx_spending(&[txid(1)]);
-        assert_eq!(
-            filter_commitment_txids_spent_by_virtual_txs(&[txid(1), txid(3)], [&tree]),
-            vec![txid(1)]
-        );
-    }
-
-    #[test]
-    fn filter_commitment_txids_spent_by_virtual_txs_drops_unspent_candidates() {
-        let tree = virtual_tx_spending(&[txid(1)]);
-        assert!(
-            filter_commitment_txids_spent_by_virtual_txs(&[txid(3), txid(9)], [&tree]).is_empty()
-        );
-    }
-
-    #[test]
-    fn condition_witness_elements_decode_encoded_witness() {
-        let elements = vec![
-            b"preimage".to_vec(),
-            Vec::new(),
-            vec![0; 253],
-            vec![1, 2, 3, 4],
-        ];
-        let mut input = psbt::Input::default();
-
-        input.unknown.insert(
-            psbt::raw::Key {
-                type_value: 222,
-                key: VTXO_CONDITION_KEY.to_vec(),
-            },
-            crate::intent::encode_witness(&elements),
-        );
-
-        assert_eq!(condition_witness_elements(&input).unwrap(), elements);
-    }
-
-    #[test]
-    fn unilateral_exit_txids_for_linear_chain_are_parent_first() {
-        let commitment = txid(1);
-        let tree = txid(2);
-        let ark = txid(3);
-
-        let branch = exit_branch(
-            vec![
-                chain(commitment, server::ChainedTxType::Commitment, []),
-                chain(tree, server::ChainedTxType::Tree, [commitment]),
-                chain(ark, server::ChainedTxType::Ark, [tree]),
-            ],
-            ark,
-        );
-
-        assert_eq!(branch, vec![tree, ark]);
-    }
-
-    #[test]
-    fn unilateral_exit_txids_deduplicate_merged_ancestor_dag() {
-        let commitment = txid(1);
-        let left = txid(2);
-        let right = txid(3);
-        let merge = txid(4);
-        let ark = txid(5);
-
-        let branch = exit_branch(
-            vec![
-                chain(commitment, server::ChainedTxType::Commitment, []),
-                chain(left, server::ChainedTxType::Tree, [commitment]),
-                chain(right, server::ChainedTxType::Tree, [commitment]),
-                chain(merge, server::ChainedTxType::Checkpoint, [left, right]),
-                chain(ark, server::ChainedTxType::Ark, [merge]),
-            ],
-            ark,
-        );
-
-        assert_eq!(branch, vec![left, right, merge, ark]);
-    }
-
-    #[test]
-    fn unilateral_exit_txids_avoid_exponential_path_enumeration() {
-        let commitment = txid(1);
-        let a1 = txid(2);
-        let b1 = txid(3);
-        let m1 = txid(4);
-        let a2 = txid(5);
-        let b2 = txid(6);
-        let m2 = txid(7);
-        let ark = txid(8);
-
-        let branch = exit_branch(
-            vec![
-                chain(commitment, server::ChainedTxType::Commitment, []),
-                chain(a1, server::ChainedTxType::Tree, [commitment]),
-                chain(b1, server::ChainedTxType::Tree, [commitment]),
-                chain(m1, server::ChainedTxType::Checkpoint, [a1, b1]),
-                chain(a2, server::ChainedTxType::Tree, [m1]),
-                chain(b2, server::ChainedTxType::Tree, [m1]),
-                chain(m2, server::ChainedTxType::Checkpoint, [a2, b2]),
-                chain(ark, server::ChainedTxType::Ark, [m2]),
-            ],
-            ark,
-        );
-
-        assert_eq!(branch, vec![a1, b1, m1, a2, b2, m2, ark]);
-    }
-
-    #[test]
-    fn unilateral_exit_txids_reject_cycles() {
-        let a = txid(1);
-        let b = txid(2);
-
-        let err = build_unilateral_exit_tree_txids(
-            &server::VtxoChains {
-                inner: vec![
-                    chain(a, server::ChainedTxType::Ark, [b]),
-                    chain(b, server::ChainedTxType::Checkpoint, [a]),
-                ],
-            },
-            a,
-        )
-        .expect_err("cycle should be rejected");
-
-        assert!(err.to_string().contains("cycle"));
-    }
-
-    fn dummy_parent_tx(n: u8) -> Transaction {
-        Transaction {
-            version: transaction::Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: vec![TxIn {
-                previous_output: OutPoint {
-                    txid: Txid::from_byte_array([n; 32]),
-                    vout: 0,
-                },
-                script_sig: ScriptBuf::new(),
-                sequence: Sequence::MAX,
-                witness: Witness::new(),
-            }],
-            output: vec![TxOut {
-                value: Amount::from_sat(100_000),
-                script_pubkey: ScriptBuf::new(),
-            }],
-        }
-    }
-
-    fn dummy_tap_key_sig() -> taproot::Signature {
-        let secp = Secp256k1::new();
-        let keypair =
-            bitcoin::key::Keypair::from_seckey_slice(&secp, &[1u8; 32]).expect("secret key");
-        let message = secp256k1::Message::from_digest([2u8; 32]);
-        taproot::Signature {
-            signature: secp.sign_schnorr_no_aux_rand(&message, &keypair),
-            sighash_type: TapSighashType::Default,
-        }
-    }
-
-    #[test]
-    fn finalize_unilateral_exit_tree_finalizes_every_input() {
-        let left_parent = dummy_parent_tx(10);
-        let right_parent = dummy_parent_tx(11);
-        let child_unsigned = Transaction {
-            version: transaction::Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: vec![
-                TxIn {
-                    previous_output: OutPoint {
-                        txid: left_parent.compute_txid(),
-                        vout: 0,
-                    },
-                    script_sig: ScriptBuf::new(),
-                    sequence: Sequence::MAX,
-                    witness: Witness::new(),
-                },
-                TxIn {
-                    previous_output: OutPoint {
-                        txid: right_parent.compute_txid(),
-                        vout: 0,
-                    },
-                    script_sig: ScriptBuf::new(),
-                    sequence: Sequence::MAX,
-                    witness: Witness::new(),
-                },
-            ],
-            output: vec![TxOut {
-                value: Amount::from_sat(90_000),
-                script_pubkey: ScriptBuf::new(),
-            }],
-        };
-        let mut child_psbt = Psbt::from_unsigned_tx(child_unsigned).expect("psbt");
-        child_psbt.inputs[0].tap_key_sig = Some(dummy_tap_key_sig());
-        child_psbt.inputs[1].tap_key_sig = Some(dummy_tap_key_sig());
-
-        let tree = UnilateralExitTree::new(
-            vec![left_parent.compute_txid(), right_parent.compute_txid()],
-            vec![vec![child_psbt]],
-        );
-        let finalized =
-            finalize_unilateral_exit_tree(&tree, &[left_parent, right_parent]).expect("finalize");
-
-        assert_eq!(finalized[0][0].input.len(), 2);
-        assert!(!finalized[0][0].input[0].witness.is_empty());
-        assert!(!finalized[0][0].input[1].witness.is_empty());
-    }
-}
-
 /// The full path from a commitment transaction to a VTXO. The entire path must be published
 /// on-chain to execute a unilateral exit with this VTXO.
 ///
@@ -1168,4 +856,316 @@ fn find_anchor_outpoint(tx: &Transaction) -> Result<OutPoint, Error> {
     }
 
     Err(Error::transaction("anchor output not found in transaction"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn txid(n: u8) -> Txid {
+        Txid::from_byte_array([n; 32])
+    }
+
+    fn chain(
+        txid: Txid,
+        tx_type: server::ChainedTxType,
+        spends: impl Into<Vec<Txid>>,
+    ) -> server::VtxoChain {
+        server::VtxoChain {
+            txid,
+            tx_type,
+            spends: spends.into(),
+            expires_at: 0,
+        }
+    }
+
+    fn exit_branch(chains: Vec<server::VtxoChain>, ark_txid: Txid) -> Vec<Txid> {
+        build_unilateral_exit_tree_txids(&server::VtxoChains { inner: chains }, ark_txid)
+            .expect("valid unilateral exit branch")
+            .pop()
+            .expect("one topological branch")
+    }
+
+    #[test]
+    fn commitment_txids_from_vtxo_chains_collects_commitment_links() {
+        let chains = server::VtxoChains {
+            inner: vec![
+                chain(txid(1), server::ChainedTxType::Commitment, []),
+                chain(txid(2), server::ChainedTxType::Tree, [txid(1)]),
+                chain(txid(3), server::ChainedTxType::Commitment, []),
+                chain(txid(4), server::ChainedTxType::Ark, [txid(2)]),
+            ],
+        };
+        assert_eq!(
+            commitment_txids_from_vtxo_chains(&chains),
+            vec![txid(1), txid(3)]
+        );
+    }
+
+    #[test]
+    fn commitment_txids_for_unilateral_exit_tree_includes_chain_ids_omitted_from_vtxo() {
+        let chains = server::VtxoChains {
+            inner: vec![
+                chain(txid(1), server::ChainedTxType::Commitment, []),
+                chain(txid(2), server::ChainedTxType::Tree, [txid(1)]),
+                chain(txid(4), server::ChainedTxType::Ark, [txid(2)]),
+            ],
+        };
+        assert_eq!(
+            commitment_txids_for_unilateral_exit_tree(&[], &chains),
+            vec![txid(1)]
+        );
+    }
+
+    #[test]
+    fn commitment_txids_for_unilateral_exit_tree_keeps_vtxo_ids_absent_from_chain() {
+        let chains = server::VtxoChains {
+            inner: vec![
+                chain(txid(2), server::ChainedTxType::Tree, [txid(1)]),
+                chain(txid(4), server::ChainedTxType::Ark, [txid(2)]),
+            ],
+        };
+        assert_eq!(
+            commitment_txids_for_unilateral_exit_tree(&[txid(9)], &chains),
+            vec![txid(9)]
+        );
+    }
+
+    #[test]
+    fn commitment_txids_for_unilateral_exit_tree_does_not_duplicate() {
+        let chains = server::VtxoChains {
+            inner: vec![
+                chain(txid(1), server::ChainedTxType::Commitment, []),
+                chain(txid(2), server::ChainedTxType::Tree, [txid(1)]),
+            ],
+        };
+        assert_eq!(
+            commitment_txids_for_unilateral_exit_tree(&[txid(1)], &chains),
+            vec![txid(1)]
+        );
+    }
+
+    fn virtual_tx_spending(parents: &[Txid]) -> Transaction {
+        Transaction {
+            version: transaction::Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: parents
+                .iter()
+                .map(|parent| TxIn {
+                    previous_output: OutPoint {
+                        txid: *parent,
+                        vout: 0,
+                    },
+                    script_sig: ScriptBuf::new(),
+                    sequence: Sequence::MAX,
+                    witness: Witness::new(),
+                })
+                .collect(),
+            output: vec![],
+        }
+    }
+
+    #[test]
+    fn filter_commitment_txids_spent_by_virtual_txs_keeps_prevouts() {
+        let tree = virtual_tx_spending(&[txid(1)]);
+        assert_eq!(
+            filter_commitment_txids_spent_by_virtual_txs(&[txid(1), txid(3)], [&tree]),
+            vec![txid(1)]
+        );
+    }
+
+    #[test]
+    fn filter_commitment_txids_spent_by_virtual_txs_drops_unspent_candidates() {
+        let tree = virtual_tx_spending(&[txid(1)]);
+        assert!(
+            filter_commitment_txids_spent_by_virtual_txs(&[txid(3), txid(9)], [&tree]).is_empty()
+        );
+    }
+
+    #[test]
+    fn condition_witness_elements_decode_encoded_witness() {
+        let elements = vec![
+            b"preimage".to_vec(),
+            Vec::new(),
+            vec![0; 253],
+            vec![1, 2, 3, 4],
+        ];
+        let mut input = psbt::Input::default();
+
+        input.unknown.insert(
+            psbt::raw::Key {
+                type_value: 222,
+                key: VTXO_CONDITION_KEY.to_vec(),
+            },
+            crate::intent::encode_witness(&elements),
+        );
+
+        assert_eq!(condition_witness_elements(&input).unwrap(), elements);
+    }
+
+    #[test]
+    fn unilateral_exit_txids_for_linear_chain_are_parent_first() {
+        let commitment = txid(1);
+        let tree = txid(2);
+        let ark = txid(3);
+
+        let branch = exit_branch(
+            vec![
+                chain(commitment, server::ChainedTxType::Commitment, []),
+                chain(tree, server::ChainedTxType::Tree, [commitment]),
+                chain(ark, server::ChainedTxType::Ark, [tree]),
+            ],
+            ark,
+        );
+
+        assert_eq!(branch, vec![tree, ark]);
+    }
+
+    #[test]
+    fn unilateral_exit_txids_deduplicate_merged_ancestor_dag() {
+        let commitment = txid(1);
+        let left = txid(2);
+        let right = txid(3);
+        let merge = txid(4);
+        let ark = txid(5);
+
+        let branch = exit_branch(
+            vec![
+                chain(commitment, server::ChainedTxType::Commitment, []),
+                chain(left, server::ChainedTxType::Tree, [commitment]),
+                chain(right, server::ChainedTxType::Tree, [commitment]),
+                chain(merge, server::ChainedTxType::Checkpoint, [left, right]),
+                chain(ark, server::ChainedTxType::Ark, [merge]),
+            ],
+            ark,
+        );
+
+        assert_eq!(branch, vec![left, right, merge, ark]);
+    }
+
+    #[test]
+    fn unilateral_exit_txids_avoid_exponential_path_enumeration() {
+        let commitment = txid(1);
+        let a1 = txid(2);
+        let b1 = txid(3);
+        let m1 = txid(4);
+        let a2 = txid(5);
+        let b2 = txid(6);
+        let m2 = txid(7);
+        let ark = txid(8);
+
+        let branch = exit_branch(
+            vec![
+                chain(commitment, server::ChainedTxType::Commitment, []),
+                chain(a1, server::ChainedTxType::Tree, [commitment]),
+                chain(b1, server::ChainedTxType::Tree, [commitment]),
+                chain(m1, server::ChainedTxType::Checkpoint, [a1, b1]),
+                chain(a2, server::ChainedTxType::Tree, [m1]),
+                chain(b2, server::ChainedTxType::Tree, [m1]),
+                chain(m2, server::ChainedTxType::Checkpoint, [a2, b2]),
+                chain(ark, server::ChainedTxType::Ark, [m2]),
+            ],
+            ark,
+        );
+
+        assert_eq!(branch, vec![a1, b1, m1, a2, b2, m2, ark]);
+    }
+
+    #[test]
+    fn unilateral_exit_txids_reject_cycles() {
+        let a = txid(1);
+        let b = txid(2);
+
+        let err = build_unilateral_exit_tree_txids(
+            &server::VtxoChains {
+                inner: vec![
+                    chain(a, server::ChainedTxType::Ark, [b]),
+                    chain(b, server::ChainedTxType::Checkpoint, [a]),
+                ],
+            },
+            a,
+        )
+        .expect_err("cycle should be rejected");
+
+        assert!(err.to_string().contains("cycle"));
+    }
+
+    fn dummy_parent_tx(n: u8) -> Transaction {
+        Transaction {
+            version: transaction::Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: OutPoint {
+                    txid: Txid::from_byte_array([n; 32]),
+                    vout: 0,
+                },
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::new(),
+            }],
+            output: vec![TxOut {
+                value: Amount::from_sat(100_000),
+                script_pubkey: ScriptBuf::new(),
+            }],
+        }
+    }
+
+    fn dummy_tap_key_sig() -> taproot::Signature {
+        let secp = Secp256k1::new();
+        let keypair =
+            bitcoin::key::Keypair::from_seckey_slice(&secp, &[1u8; 32]).expect("secret key");
+        let message = secp256k1::Message::from_digest([2u8; 32]);
+        taproot::Signature {
+            signature: secp.sign_schnorr_no_aux_rand(&message, &keypair),
+            sighash_type: TapSighashType::Default,
+        }
+    }
+
+    #[test]
+    fn finalize_unilateral_exit_tree_finalizes_every_input() {
+        let left_parent = dummy_parent_tx(10);
+        let right_parent = dummy_parent_tx(11);
+        let child_unsigned = Transaction {
+            version: transaction::Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![
+                TxIn {
+                    previous_output: OutPoint {
+                        txid: left_parent.compute_txid(),
+                        vout: 0,
+                    },
+                    script_sig: ScriptBuf::new(),
+                    sequence: Sequence::MAX,
+                    witness: Witness::new(),
+                },
+                TxIn {
+                    previous_output: OutPoint {
+                        txid: right_parent.compute_txid(),
+                        vout: 0,
+                    },
+                    script_sig: ScriptBuf::new(),
+                    sequence: Sequence::MAX,
+                    witness: Witness::new(),
+                },
+            ],
+            output: vec![TxOut {
+                value: Amount::from_sat(90_000),
+                script_pubkey: ScriptBuf::new(),
+            }],
+        };
+        let mut child_psbt = Psbt::from_unsigned_tx(child_unsigned).expect("psbt");
+        child_psbt.inputs[0].tap_key_sig = Some(dummy_tap_key_sig());
+        child_psbt.inputs[1].tap_key_sig = Some(dummy_tap_key_sig());
+
+        let tree = UnilateralExitTree::new(
+            vec![left_parent.compute_txid(), right_parent.compute_txid()],
+            vec![vec![child_psbt]],
+        );
+        let finalized =
+            finalize_unilateral_exit_tree(&tree, &[left_parent, right_parent]).expect("finalize");
+
+        assert_eq!(finalized[0][0].input.len(), 2);
+        assert!(!finalized[0][0].input[0].witness.is_empty());
+        assert!(!finalized[0][0].input[1].witness.is_empty());
+    }
 }

@@ -5,9 +5,11 @@ import {
   type BarkRailScope,
 } from '@/lib/wallet/lifecycle/bark-rail-types'
 import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
-import { railQueryKey, type RailQueryKey } from '@/lib/wallet/session/rail-query-keys'
-
-const BARK_QUERY_SCOPE_KEY_INDEX = 2
+import {
+  RAIL_QUERY_SCOPE_KEY_INDEX,
+  railQueryKey,
+  type RailQueryKey,
+} from '@/lib/wallet/session/rail-query-keys'
 export const BARK_SESSION_SCOPE_MISMATCH_ERROR = 'Bark session scope mismatch'
 export const BARK_SESSION_NOT_READY_ERROR = 'Bark session is not ready'
 
@@ -34,7 +36,7 @@ export function keepBarkQueryDataForSameWallet<TData>(
   if (previousData == null || previousQueryKey == null || scope == null) {
     return undefined
   }
-  if (previousQueryKey[BARK_QUERY_SCOPE_KEY_INDEX] !== barkRailScopeKey(scope)) {
+  if (previousQueryKey[RAIL_QUERY_SCOPE_KEY_INDEX] !== barkRailScopeKey(scope)) {
     return undefined
   }
   return previousData

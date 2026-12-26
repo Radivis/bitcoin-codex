@@ -5,6 +5,7 @@ import { lightningRailScopeKey } from '@/lib/wallet/lifecycle/lightning-rail-typ
 import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import {
   RAIL_QUERY_INACTIVE,
+  RAIL_QUERY_SCOPE_KEY_INDEX,
   railQueryKey,
   railQueryKeyPrefix,
 } from '@/lib/wallet/session/rail-query-keys'
@@ -58,6 +59,9 @@ describe('railQueryKeyPrefix', () => {
       arkadeScopeKey,
       'balance',
     ])
+    expect(railQueryKey('arkade', arkadeScopeKey, 'balance')[RAIL_QUERY_SCOPE_KEY_INDEX]).toBe(
+      arkadeScopeKey,
+    )
   })
 
   it('inactive rail query key uses the inactive sentinel', () => {
