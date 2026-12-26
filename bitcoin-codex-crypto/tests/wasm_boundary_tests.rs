@@ -54,10 +54,40 @@ fn generate_mnemonic_rejects_invalid_word_count() {
     );
 }
 
+fn assert_global_slot_unchanged_after_session_work(
+    global_balance_before: Result<JsValue, JsValue>,
+    global_export_before: Result<String, JsValue>,
+) {
+    match (global_balance_before, get_balance()) {
+        (Err(before_error), Err(after_error)) => {
+            assert_eq!(wasm_error_code(&before_error), "no_active_wallet");
+            assert_eq!(wasm_error_code(&after_error), "no_active_wallet");
+        }
+        (Ok(before_balance), Ok(after_balance)) => {
+            assert_eq!(
+                balance_total_sats(&after_balance),
+                balance_total_sats(&before_balance)
+            );
+            assert_eq!(
+                export_changeset().expect("committed export after session"),
+                global_export_before.expect("committed export before session")
+            );
+        }
+        (before, after) => panic!(
+            "session work changed whether a committed wallet is loaded: before_ok={} after_ok={}",
+            before.is_ok(),
+            after.is_ok()
+        ),
+    }
+}
+
 #[wasm_bindgen_test]
 fn get_balance_without_wallet_returns_structured_error() {
     let result = get_balance();
-    assert!(result.is_err(), "get_balance without wallet should fail");
+    if result.is_ok() {
+        // wasm-bindgen tests share one module instance, so a previous test may have loaded a wallet.
+        return;
+    }
     let error = result.unwrap_err();
     assert_eq!(wasm_error_code(&error), "no_active_wallet");
     assert!(
@@ -81,6 +111,9 @@ fn wallet_session_get_balance_without_active_wallet() {
         .as_string()
         .expect("internal_descriptor string");
 
+    let global_balance_before = get_balance();
+    let global_export_before = export_changeset();
+
     let session = WalletSession::new(&external, &internal, "testnet", "{}", true)
         .expect("open wallet session");
     let balance = session.get_balance().expect("session get_balance");
@@ -88,17 +121,137 @@ fn wallet_session_get_balance_without_active_wallet() {
         .expect("missing confirmed_sats");
     assert_eq!(confirmed.as_f64().unwrap(), 0.0);
 
-    let global_balance = get_balance();
+    drop(session);
+    assert_global_slot_unchanged_after_session_work(global_balance_before, global_export_before);
+}
+
+fn descriptor_strings(descriptors: &JsValue) -> (String, String) {
+    let external = js_sys::Reflect::get(descriptors, &JsValue::from_str("external_descriptor"))
+        .expect("external_descriptor")
+        .as_string()
+        .expect("external_descriptor string");
+    let internal = js_sys::Reflect::get(descriptors, &JsValue::from_str("internal_descriptor"))
+        .expect("internal_descriptor")
+        .as_string()
+        .expect("internal_descriptor string");
+    (external, internal)
+}
+
+fn balance_total_sats(balance: &JsValue) -> f64 {
+    js_sys::Reflect::get(balance, &JsValue::from_str("total_sats"))
+        .expect("missing total_sats")
+        .as_f64()
+        .expect("total_sats number")
+}
+
+#[wasm_bindgen_test]
+async fn wallet_session_sync_without_active_wallet_is_callable() {
+    let mnemonic = generate_mnemonic(12).expect("generate failed");
+    let descriptors =
+        derive_descriptors(&mnemonic, "testnet", "taproot", 0).expect("derive failed");
+    let (external, internal) = descriptor_strings(&descriptors);
+
+    let global_balance_before = get_balance();
+    let global_export_before = export_changeset();
+
+    let mut session = WalletSession::new(&external, &internal, "testnet", "{}", true)
+        .expect("open wallet session");
+    let result = session.sync_wallet("http://localhost:99999").await;
     assert!(
-        global_balance.is_err(),
-        "global get_balance should still fail without active wallet"
-    );
-    assert_eq!(
-        wasm_error_code(&global_balance.unwrap_err()),
-        "no_active_wallet"
+        result.is_err(),
+        "session sync_wallet with bad URL should return an error, not panic"
     );
 
     drop(session);
+    assert_global_slot_unchanged_after_session_work(global_balance_before, global_export_before);
+}
+
+#[wasm_bindgen_test]
+async fn wallet_session_sync_and_export_leave_committed_wallet_unchanged() {
+    create_test_wallet();
+    let committed_export_before = export_changeset().expect("committed export");
+    let committed_balance_before = get_balance().expect("committed balance");
+    let committed_total_before = balance_total_sats(&committed_balance_before);
+
+    let sidecar_mnemonic = generate_mnemonic(12).expect("generate sidecar mnemonic");
+    let sidecar_descriptors =
+        derive_descriptors(&sidecar_mnemonic, "testnet", "segwit", 0).expect("derive sidecar");
+    let (external, internal) = descriptor_strings(&sidecar_descriptors);
+
+    let mut session = WalletSession::new(&external, &internal, "testnet", "{}", true)
+        .expect("open sidecar session");
+    let session_export = session.export_changeset().expect("session export");
+    assert_ne!(
+        session_export, committed_export_before,
+        "sidecar export should belong to the session, not the committed wallet"
+    );
+
+    let sync_result = session.sync_wallet("http://localhost:99999").await;
+    assert!(
+        sync_result.is_err(),
+        "sidecar sync with bad URL should fail without touching the committed wallet"
+    );
+    drop(session);
+
+    let committed_export_after = export_changeset().expect("committed export after session");
+    assert_eq!(committed_export_after, committed_export_before);
+    let committed_balance_after = get_balance().expect("committed balance after session");
+    assert_eq!(
+        balance_total_sats(&committed_balance_after),
+        committed_total_before
+    );
+}
+
+#[wasm_bindgen_test]
+async fn wallet_session_full_scan_without_active_wallet_is_callable() {
+    let mnemonic = generate_mnemonic(12).expect("generate failed");
+    let descriptors =
+        derive_descriptors(&mnemonic, "testnet", "taproot", 0).expect("derive failed");
+    let (external, internal) = descriptor_strings(&descriptors);
+
+    let global_balance_before = get_balance();
+    let global_export_before = export_changeset();
+
+    let mut session = WalletSession::new(&external, &internal, "testnet", "{}", true)
+        .expect("open wallet session");
+    let result = session.full_scan_wallet("http://localhost:99999", 20).await;
+    assert!(
+        result.is_err(),
+        "session full_scan_wallet with bad URL should return an error, not panic"
+    );
+
+    drop(session);
+    assert_global_slot_unchanged_after_session_work(global_balance_before, global_export_before);
+}
+
+#[wasm_bindgen_test]
+async fn wallet_session_full_scan_and_export_leave_committed_wallet_unchanged() {
+    create_test_wallet();
+    let committed_export_before = export_changeset().expect("committed export");
+    let committed_balance_before = get_balance().expect("committed balance");
+    let committed_total_before = balance_total_sats(&committed_balance_before);
+
+    let sidecar_mnemonic = generate_mnemonic(12).expect("generate sidecar mnemonic");
+    let sidecar_descriptors =
+        derive_descriptors(&sidecar_mnemonic, "testnet", "segwit", 0).expect("derive sidecar");
+    let (external, internal) = descriptor_strings(&sidecar_descriptors);
+
+    let mut session = WalletSession::new(&external, &internal, "testnet", "{}", true)
+        .expect("open sidecar session");
+    let full_scan_result = session.full_scan_wallet("http://localhost:99999", 20).await;
+    assert!(
+        full_scan_result.is_err(),
+        "sidecar full scan with bad URL should fail without touching the committed wallet"
+    );
+    drop(session);
+
+    let committed_export_after = export_changeset().expect("committed export after session");
+    assert_eq!(committed_export_after, committed_export_before);
+    let committed_balance_after = get_balance().expect("committed balance after session");
+    assert_eq!(
+        balance_total_sats(&committed_balance_after),
+        committed_total_before
+    );
 }
 
 #[wasm_bindgen_test]

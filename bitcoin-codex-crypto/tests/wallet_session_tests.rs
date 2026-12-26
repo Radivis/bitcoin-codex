@@ -2,14 +2,129 @@
 
 mod common;
 
-use bdk_wallet::ChangeSet;
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use bdk_wallet::chain::Merge;
+use bdk_wallet::chain::{BlockId, ConfirmationBlockTime, TxUpdate};
+use bdk_wallet::{ChangeSet, KeychainKind, Update, Wallet};
+use bitcoin::hashes::Hash;
+use bitcoin::{Amount, BlockHash, OutPoint, Transaction, TxIn, TxOut, Txid, transaction};
+use mockall::mock;
+
+use bitcoin_codex_crypto::blockchain::BlockchainClient;
+use bitcoin_codex_crypto::error::{CODE_ESPLORA_NETWORK_MISMATCH, CryptoError};
 use bitcoin_codex_crypto::types::{AddressType, BitcoinNetwork};
 use bitcoin_codex_crypto::wallet;
 use bitcoin_codex_crypto::wallet_session::{WalletSession, open_wallet_from_descriptors};
 use common::wallet_fixtures::{
     DEFAULT_ADDRESS_TYPE, DEFAULT_NETWORK, create_test_wallet, descriptors_for_test,
 };
+
+const SESSION_SYNC_PARALLEL_REQUESTS: usize = 1;
+const SESSION_FULL_SCAN_STOP_GAP: usize = 20;
+const FUNDED_SESSION_SATS: u64 = 50_000;
+const FUNDING_BLOCK_HEIGHT: u32 = 1_000;
+const FUNDING_CONFIRMATION_TIME: u64 = 1_700_000_000;
+const MUTINYNET_TIP_HEIGHT: u32 = 3_547_496;
+
+mock! {
+    pub SessionBlockchain {}
+
+    #[async_trait]
+    impl BlockchainClient for SessionBlockchain {
+        async fn full_scan(
+            &self,
+            wallet: &Wallet,
+            stop_gap: usize,
+            now: u64,
+            parallel_requests: usize,
+        ) -> Result<Update, CryptoError>;
+
+        async fn sync(
+            &self,
+            wallet: &Wallet,
+            now: u64,
+            parallel_requests: usize,
+        ) -> Result<Update, CryptoError>;
+
+        async fn broadcast(&self, tx: &Transaction) -> Result<Txid, CryptoError>;
+    }
+}
+
+fn open_empty_chain_session() -> (WalletSession, String) {
+    let pair = descriptors_for_test(DEFAULT_NETWORK, DEFAULT_ADDRESS_TYPE);
+    let mut session = WalletSession::open(
+        &pair.external_descriptor,
+        &pair.internal_descriptor,
+        DEFAULT_NETWORK,
+        "{}",
+        true,
+    )
+    .expect("open session");
+    let changeset_json = session
+        .export_changeset()
+        .expect("export initial changeset");
+    (session, changeset_json)
+}
+
+fn chain_tip_update(wallet: &Wallet, tip_height: u32) -> Update {
+    let genesis = wallet.local_chain().tip().clone();
+    let chain = genesis.insert(BlockId {
+        height: tip_height,
+        hash: BlockHash::from_byte_array([0xe1; 32]),
+    });
+    Update {
+        chain: Some(chain),
+        ..Default::default()
+    }
+}
+
+fn open_signet_session() -> WalletSession {
+    let pair = descriptors_for_test(BitcoinNetwork::Signet, DEFAULT_ADDRESS_TYPE);
+    WalletSession::open(
+        &pair.external_descriptor,
+        &pair.internal_descriptor,
+        BitcoinNetwork::Signet,
+        "{}",
+        true,
+    )
+    .expect("open signet session")
+}
+
+fn confirmed_receive_update(wallet: &Wallet, amount_sats: u64) -> Update {
+    let receive_address = wallet.peek_address(KeychainKind::External, 0).address;
+    let funding_tx = Transaction {
+        version: transaction::Version(2),
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![TxIn {
+            previous_output: OutPoint::new(Txid::from_byte_array([1u8; 32]), 0),
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: Amount::from_sat(amount_sats),
+            script_pubkey: receive_address.script_pubkey(),
+        }],
+    };
+    let txid = funding_tx.compute_txid();
+    let block_id = BlockId {
+        height: FUNDING_BLOCK_HEIGHT,
+        hash: BlockHash::all_zeros(),
+    };
+    let anchor = ConfirmationBlockTime {
+        block_id,
+        confirmation_time: FUNDING_CONFIRMATION_TIME,
+    };
+    let mut tx_update = TxUpdate::<ConfirmationBlockTime>::default();
+    tx_update.txs.push(Arc::new(funding_tx));
+    tx_update.anchors = std::collections::BTreeSet::from([(anchor, txid)]);
+    let checkpoint = wallet.local_chain().tip().insert(block_id);
+    Update {
+        tx_update,
+        chain: Some(checkpoint),
+        ..Default::default()
+    }
+}
 
 #[test]
 fn open_wallet_session_loads_changeset_and_reports_balance() {
@@ -85,5 +200,221 @@ fn open_wallet_session_use_empty_chain_creates_fresh_chain() {
     assert!(
         !changeset.is_empty(),
         "fresh chain wallet should produce initial staged changeset"
+    );
+}
+
+#[tokio::test]
+async fn session_incremental_sync_applies_update_and_export_includes_staged_delta() {
+    let (mut session, changeset_before_sync) = open_empty_chain_session();
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_sync()
+        .returning(|wallet, _now, _parallel| {
+            Ok(confirmed_receive_update(wallet, FUNDED_SESSION_SATS))
+        });
+
+    session
+        .sync_wallet(&mock_client, SESSION_SYNC_PARALLEL_REQUESTS)
+        .await
+        .expect("session incremental sync");
+
+    let balance = session.get_balance();
+    assert_eq!(balance.confirmed_sats, FUNDED_SESSION_SATS);
+    assert_eq!(balance.total_sats, FUNDED_SESSION_SATS);
+
+    let exported = session.export_changeset().expect("export after sync");
+    assert_ne!(
+        exported, changeset_before_sync,
+        "export after session sync should include the staged delta"
+    );
+    let _: ChangeSet = serde_json::from_str(&exported).expect("valid changeset JSON");
+}
+
+#[tokio::test]
+async fn session_full_scan_applies_update_and_export_includes_staged_delta() {
+    let (mut session, changeset_before_scan) = open_empty_chain_session();
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_full_scan()
+        .returning(|wallet, _stop_gap, _now, _parallel| {
+            Ok(confirmed_receive_update(wallet, FUNDED_SESSION_SATS))
+        });
+
+    session
+        .full_scan_wallet(
+            &mock_client,
+            SESSION_FULL_SCAN_STOP_GAP,
+            SESSION_SYNC_PARALLEL_REQUESTS,
+        )
+        .await
+        .expect("session full scan");
+
+    let balance = session.get_balance();
+    assert_eq!(balance.confirmed_sats, FUNDED_SESSION_SATS);
+    assert_eq!(balance.total_sats, FUNDED_SESSION_SATS);
+
+    let exported = session.export_changeset().expect("export after full scan");
+    assert_ne!(
+        exported, changeset_before_scan,
+        "export after session full scan should include the staged delta"
+    );
+    let _: ChangeSet = serde_json::from_str(&exported).expect("valid changeset JSON");
+}
+
+#[tokio::test]
+async fn session_sync_propagates_client_error_and_export_stays_unchanged() {
+    let (mut session, _) = open_empty_chain_session();
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_sync()
+        .returning(|_wallet, _now, _parallel| {
+            Err(CryptoError::Blockchain("connection refused".to_string()))
+        });
+
+    let result = session
+        .sync_wallet(&mock_client, SESSION_SYNC_PARALLEL_REQUESTS)
+        .await;
+    assert!(result.is_err(), "session sync must propagate client errors");
+
+    let balance = session.get_balance();
+    assert_eq!(balance.confirmed_sats, 0);
+    assert_eq!(balance.total_sats, 0);
+
+    let exported = session
+        .export_changeset()
+        .expect("export after failed sync");
+    let exported_again = session
+        .export_changeset()
+        .expect("second export after failed sync");
+    assert_eq!(
+        exported, exported_again,
+        "failed session sync must not keep mutating the session changeset"
+    );
+    let _: ChangeSet = serde_json::from_str(&exported).expect("valid changeset JSON");
+}
+
+#[tokio::test]
+async fn session_full_scan_propagates_client_error_and_export_stays_unchanged() {
+    let (mut session, changeset_before_scan) = open_empty_chain_session();
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_full_scan()
+        .returning(|_wallet, _stop_gap, _now, _parallel| {
+            Err(CryptoError::Blockchain("timeout".to_string()))
+        });
+
+    let result = session
+        .full_scan_wallet(
+            &mock_client,
+            SESSION_FULL_SCAN_STOP_GAP,
+            SESSION_SYNC_PARALLEL_REQUESTS,
+        )
+        .await;
+    assert!(
+        result.is_err(),
+        "session full scan must propagate client errors"
+    );
+
+    let exported = session
+        .export_changeset()
+        .expect("export after failed full scan");
+    assert_eq!(
+        exported, changeset_before_scan,
+        "failed session full scan must not change the exported changeset"
+    );
+}
+
+#[tokio::test]
+async fn session_incremental_sync_reveals_external_index_0() {
+    let (mut session, _) = open_empty_chain_session();
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_sync()
+        .returning(|wallet, _now, _parallel| {
+            assert_eq!(
+                wallet.derivation_index(KeychainKind::External),
+                Some(0),
+                "incremental session sync must reveal index 0 before querying the chain"
+            );
+            Ok(Update::default())
+        });
+
+    session
+        .sync_wallet(&mock_client, SESSION_SYNC_PARALLEL_REQUESTS)
+        .await
+        .expect("session incremental sync");
+}
+
+#[test]
+fn session_apply_esplora_update_rejects_mutinynet_tip_for_signet_session() {
+    let mut session = open_signet_session();
+    let changeset_before = session.export_changeset().expect("export before mismatch");
+    let update = chain_tip_update(session.wallet(), MUTINYNET_TIP_HEIGHT);
+
+    let error = session
+        .apply_esplora_update(update)
+        .expect_err("a Mutinynet tip must not be applied to a Signet session");
+
+    assert_eq!(error.code(), CODE_ESPLORA_NETWORK_MISMATCH);
+    assert_eq!(
+        session.export_changeset().expect("export after mismatch"),
+        changeset_before,
+        "rejected identity mismatch must not change the session changeset"
+    );
+}
+
+#[tokio::test]
+async fn session_incremental_sync_rejects_mutinynet_tip_for_signet_session() {
+    let mut session = open_signet_session();
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_sync()
+        .returning(|wallet, _now, _parallel| Ok(chain_tip_update(wallet, MUTINYNET_TIP_HEIGHT)));
+
+    let error = session
+        .sync_wallet(&mock_client, SESSION_SYNC_PARALLEL_REQUESTS)
+        .await
+        .expect_err("session incremental sync must reject a Mutinynet tip on Signet");
+
+    assert_eq!(error.code(), CODE_ESPLORA_NETWORK_MISMATCH);
+    assert_eq!(
+        session.wallet().local_chain().tip().height(),
+        0,
+        "rejected session sync must not apply the foreign chain tip"
+    );
+}
+
+#[tokio::test]
+async fn session_full_scan_rejects_mutinynet_tip_for_signet_session() {
+    let mut session = open_signet_session();
+    let changeset_before = session.export_changeset().expect("export before mismatch");
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_full_scan()
+        .returning(|wallet, _stop_gap, _now, _parallel| {
+            Ok(chain_tip_update(wallet, MUTINYNET_TIP_HEIGHT))
+        });
+
+    let error = session
+        .full_scan_wallet(
+            &mock_client,
+            SESSION_FULL_SCAN_STOP_GAP,
+            SESSION_SYNC_PARALLEL_REQUESTS,
+        )
+        .await
+        .expect_err("session full scan must reject a Mutinynet tip on Signet");
+
+    assert_eq!(error.code(), CODE_ESPLORA_NETWORK_MISMATCH);
+    assert_eq!(
+        session.export_changeset().expect("export after mismatch"),
+        changeset_before,
+        "rejected session full scan must not change the session changeset"
     );
 }

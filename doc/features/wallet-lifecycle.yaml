@@ -554,6 +554,29 @@ feature:
         description: Wallet switch, network switch, and address-type switch share one queue and the wallet writer lock. Only one of those switches loads WASM at a time. A newer wallet or network choice aborts an in-flight wallet or network switch
       - id: LIFE-WSW-14
         description: Switching wallets while Arkade session open has not reached loaded drops that session immediately and cannot block the switch (LIFE-ARK-LOAD-05). A loaded session is still flushed and closed
+    wallet_session:
+      - id: LIFE-WSESS-01
+        description: A WalletSession can open from descriptors and a changeset, incremental-sync or full-scan, export that session's changeset, and free, without reading or writing ACTIVE_WALLET, ACTIVE_WALLET_NETWORK, ACTIVE_WALLET_GENERATION, or ACCUMULATED_CHANGESET
+        implemented_by:
+          - bitcoin-codex-crypto/tests/wallet_session_tests.rs
+          - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
+      - id: LIFE-WSESS-02
+        description: Session sync applies the same Esplora update rules as committed sync_wallet / full_scan_wallet. Incremental sync reveals external index 0 first, a chain-identity mismatch is rejected, and incremental sync runs anchor reconcile. The exported changeset belongs to the session that synced
+        implemented_by:
+          - bitcoin-codex-crypto/tests/wallet_session_tests.rs
+      - id: LIFE-WSESS-03
+        description: While a committed wallet is loaded, session open, sync, export, and free leave the committed wallet's balance and export_changeset unchanged. A session still works when the global slot is empty
+        implemented_by:
+          - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
+          - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
+      - id: LIFE-WSESS-04
+        description: The committed frontend wallet may keep using global loadWallet, syncWallet, and exportChangeset. The crypto worker exposes session sync on the existing ephemeral handle
+        implemented_by:
+          - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
+      - id: LIFE-WSESS-05
+        description: A Phase 1 WalletSession is watch-only. It can open, sync, full-scan, export, and free. It does not expose signing, transaction build, or mnemonic access
+        implemented_by:
+          - frontend/src/__tests__/wallet-session-wasm-api.test.ts
     invariants:
       - id: LIFE-INV-01
         description: not-configured applies to all three lifecycles on a rail simultaneously

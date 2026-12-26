@@ -420,71 +420,147 @@ async fn apply_esplora_anchor_reconcile_passes(
 ) -> Result<(), JsValue> {
     for _ in 0..ANCHOR_RECONCILE_MAX_PASSES {
         reject_sync_if_active_wallet_replaced(wallet_generation)?;
-        let unconfirmed_txids: Vec<_> =
-            with_wallet(esplora_tx_anchor_reconcile::list_txids_for_anchor_reconcile)?
-                .into_iter()
-                .collect();
-        if unconfirmed_txids.is_empty() {
-            break;
-        }
-
-        let local_chain_tip = with_wallet(|wallet| wallet.local_chain().tip().clone())?;
-        let Some(reconcile_update) =
-            esplora_tx_anchor_reconcile::build_anchor_and_chain_reconcile_update(
-                &local_chain_tip,
-                esplora_client.inner(),
-                &unconfirmed_txids,
-            )
-            .await
-            .map_err(JsValue::from)?
-        else {
-            // `/tx` may still be incomplete on this pass while a later fetch (or the
-            // stuck check) already sees a full confirmed anchor. Keep remaining passes
-            // so we can apply once Esplora returns complete metadata.
-            if stuck_esplora_confirmed_untrusted_receives(esplora_client)
-                .await?
-                .is_empty()
-            {
-                return Ok(());
+        let snapshot = with_wallet(wallet_anchor_reconcile_snapshot)?;
+        match reconcile_step_from_snapshot(esplora_client, snapshot).await? {
+            AnchorReconcileStep::Done => break,
+            AnchorReconcileStep::Retry => {
+                // `/tx` may still be incomplete on this pass while a later fetch (or the
+                // stuck check) already sees a full confirmed anchor. Keep remaining passes
+                // so we can apply once Esplora returns complete metadata.
+                if stuck_esplora_confirmed_untrusted_receives_on_active_wallet(esplora_client)
+                    .await?
+                    .is_empty()
+                {
+                    return Ok(());
+                }
             }
-            continue;
-        };
-
-        reject_sync_if_active_wallet_replaced(wallet_generation)?;
-        with_wallet_mut(|wallet| {
-            sync::apply_update(wallet, reconcile_update).map_err(JsValue::from)
-        })??;
-
-        if stuck_esplora_confirmed_untrusted_receives(esplora_client)
-            .await?
-            .is_empty()
-        {
-            return Ok(());
+            AnchorReconcileStep::Apply(reconcile_update) => {
+                reject_sync_if_active_wallet_replaced(wallet_generation)?;
+                with_wallet_mut(|wallet| {
+                    sync::apply_update(wallet, reconcile_update).map_err(JsValue::from)
+                })??;
+                if stuck_esplora_confirmed_untrusted_receives_on_active_wallet(esplora_client)
+                    .await?
+                    .is_empty()
+                {
+                    return Ok(());
+                }
+            }
         }
     }
 
-    let stuck_txids = stuck_esplora_confirmed_untrusted_receives(esplora_client).await?;
+    let stuck_txids =
+        stuck_esplora_confirmed_untrusted_receives_on_active_wallet(esplora_client).await?;
     reject_sync_if_active_wallet_replaced(wallet_generation)?;
     if !stuck_txids.is_empty() {
         let pending_sats = with_wallet(|wallet| wallet.balance().untrusted_pending.to_sat())?;
-        return Err(JsValue::from(CryptoError::Blockchain(format!(
-            "Esplora-confirmed receives remain untrusted pending ({pending_sats} sats; txids: {}) after anchor+chain reconcile",
-            stuck_txids
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", "),
-        ))));
+        return Err(stuck_untrusted_receives_error(pending_sats, &stuck_txids));
     }
 
     Ok(())
 }
 
-async fn stuck_esplora_confirmed_untrusted_receives(
+async fn apply_esplora_anchor_reconcile_passes_on_wallet(
+    esplora_client: &esplora::EsploraClient,
+    wallet: &mut BdkWallet,
+) -> Result<(), JsValue> {
+    for _ in 0..ANCHOR_RECONCILE_MAX_PASSES {
+        let snapshot = wallet_anchor_reconcile_snapshot(wallet);
+        match reconcile_step_from_snapshot(esplora_client, snapshot).await? {
+            AnchorReconcileStep::Done => break,
+            AnchorReconcileStep::Retry => {
+                if stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, wallet)
+                    .await?
+                    .is_empty()
+                {
+                    return Ok(());
+                }
+            }
+            AnchorReconcileStep::Apply(reconcile_update) => {
+                sync::apply_update(wallet, reconcile_update).map_err(JsValue::from)?;
+                if stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, wallet)
+                    .await?
+                    .is_empty()
+                {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    let stuck_txids =
+        stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, wallet).await?;
+    if !stuck_txids.is_empty() {
+        let pending_sats = wallet.balance().untrusted_pending.to_sat();
+        return Err(stuck_untrusted_receives_error(pending_sats, &stuck_txids));
+    }
+
+    Ok(())
+}
+
+struct WalletAnchorReconcileSnapshot {
+    unconfirmed_txids: Vec<Txid>,
+    local_chain_tip: bdk_wallet::chain::local_chain::CheckPoint,
+}
+
+enum AnchorReconcileStep {
+    Done,
+    Retry,
+    Apply(bdk_wallet::Update),
+}
+
+fn wallet_anchor_reconcile_snapshot(wallet: &BdkWallet) -> WalletAnchorReconcileSnapshot {
+    WalletAnchorReconcileSnapshot {
+        unconfirmed_txids: esplora_tx_anchor_reconcile::list_txids_for_anchor_reconcile(wallet)
+            .into_iter()
+            .collect(),
+        local_chain_tip: wallet.local_chain().tip().clone(),
+    }
+}
+
+async fn reconcile_step_from_snapshot(
+    esplora_client: &esplora::EsploraClient,
+    snapshot: WalletAnchorReconcileSnapshot,
+) -> Result<AnchorReconcileStep, JsValue> {
+    if snapshot.unconfirmed_txids.is_empty() {
+        return Ok(AnchorReconcileStep::Done);
+    }
+
+    let Some(reconcile_update) =
+        esplora_tx_anchor_reconcile::build_anchor_and_chain_reconcile_update(
+            &snapshot.local_chain_tip,
+            esplora_client.inner(),
+            &snapshot.unconfirmed_txids,
+        )
+        .await
+        .map_err(JsValue::from)?
+    else {
+        return Ok(AnchorReconcileStep::Retry);
+    };
+
+    Ok(AnchorReconcileStep::Apply(reconcile_update))
+}
+
+async fn stuck_esplora_confirmed_untrusted_receives_on_active_wallet(
     esplora_client: &esplora::EsploraClient,
 ) -> Result<Vec<Txid>, JsValue> {
     let unconfirmed_unspent_txids =
         with_wallet(esplora_tx_anchor_reconcile::unconfirmed_unspent_txids)?;
+    filter_esplora_confirmed_unspent_txids(esplora_client, unconfirmed_unspent_txids).await
+}
+
+async fn stuck_esplora_confirmed_untrusted_receives_for_wallet(
+    esplora_client: &esplora::EsploraClient,
+    wallet: &BdkWallet,
+) -> Result<Vec<Txid>, JsValue> {
+    let unconfirmed_unspent_txids = esplora_tx_anchor_reconcile::unconfirmed_unspent_txids(wallet);
+    filter_esplora_confirmed_unspent_txids(esplora_client, unconfirmed_unspent_txids).await
+}
+
+async fn filter_esplora_confirmed_unspent_txids(
+    esplora_client: &esplora::EsploraClient,
+    unconfirmed_unspent_txids: impl IntoIterator<Item = Txid>,
+) -> Result<Vec<Txid>, JsValue> {
     let unconfirmed_unspent_txids: Vec<_> = unconfirmed_unspent_txids.into_iter().collect();
     esplora_tx_anchor_reconcile::filter_esplora_confirmed_txids(
         esplora_client.inner(),
@@ -492,6 +568,17 @@ async fn stuck_esplora_confirmed_untrusted_receives(
     )
     .await
     .map_err(JsValue::from)
+}
+
+fn stuck_untrusted_receives_error(pending_sats: u64, stuck_txids: &[Txid]) -> JsValue {
+    JsValue::from(CryptoError::Blockchain(format!(
+        "Esplora-confirmed receives remain untrusted pending ({pending_sats} sats; txids: {}) after anchor+chain reconcile",
+        stuck_txids
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", "),
+    )))
 }
 
 /// Full scan the active wallet against an Esplora server.
@@ -540,11 +627,17 @@ fn reject_sync_if_active_wallet_replaced(captured_generation: u64) -> Result<(),
     )))
 }
 
+fn apply_esplora_update_to_wallet(
+    wallet: &mut BdkWallet,
+    app_network: Option<types::BitcoinNetwork>,
+    update: bdk_wallet::Update,
+) -> Result<(), JsValue> {
+    sync::apply_esplora_update(wallet, app_network, update).map_err(JsValue::from)
+}
+
 fn apply_esplora_update_to_active_wallet(update: bdk_wallet::Update) -> Result<(), JsValue> {
     let app_network = ACTIVE_WALLET_NETWORK.with(Cell::get);
-    with_wallet_mut(|wallet| {
-        sync::apply_esplora_update(wallet, app_network, update).map_err(JsValue::from)
-    })?
+    with_wallet_mut(|wallet| apply_esplora_update_to_wallet(wallet, app_network, update))?
 }
 
 fn build_sync_result() -> Result<JsValue, JsValue> {
@@ -1053,6 +1146,63 @@ impl WalletSession {
     pub fn export_changeset(&mut self) -> Result<String, JsValue> {
         self.session.export_changeset().map_err(JsValue::from)
     }
+
+    /// Incremental Esplora sync for this session. Does not read or write `ACTIVE_WALLET`.
+    /// Applies the session network identity check before the update is kept.
+    pub async fn sync_wallet(&mut self, esplora_url: &str) -> Result<JsValue, JsValue> {
+        let esplora_client =
+            esplora::EsploraClient::for_sync(esplora_url).map_err(JsValue::from)?;
+        let sync_request =
+            wallet::start_incremental_sync_request(self.session.wallet_mut(), current_unix_time());
+
+        use bdk_esplora::EsploraAsyncExt;
+        let update: bdk_wallet::Update = esplora_client
+            .inner()
+            .sync(sync_request, PARALLEL_REQUESTS)
+            .await
+            .map_display_err_to_js()?
+            .into();
+
+        self.session
+            .apply_esplora_update(update)
+            .map_err(JsValue::from)?;
+        apply_esplora_anchor_reconcile_passes_on_wallet(&esplora_client, self.session.wallet_mut())
+            .await?;
+        session_sync_result(&mut self.session)
+    }
+
+    /// Full scan for this session. Does not read or write `ACTIVE_WALLET`.
+    /// Applies the session network identity check before the update is kept.
+    pub async fn full_scan_wallet(
+        &mut self,
+        esplora_url: &str,
+        stop_gap: usize,
+    ) -> Result<JsValue, JsValue> {
+        let esplora_client =
+            esplora::EsploraClient::for_full_scan(esplora_url).map_err(JsValue::from)?;
+        let scan_request = self
+            .session
+            .wallet()
+            .start_full_scan_at(current_unix_time());
+
+        use bdk_esplora::EsploraAsyncExt;
+        let update: bdk_wallet::Update = esplora_client
+            .inner()
+            .full_scan(scan_request, stop_gap, FULL_SCAN_PARALLEL_REQUESTS)
+            .await
+            .map_display_err_to_js()?
+            .into();
+
+        self.session
+            .apply_esplora_update(update)
+            .map_err(JsValue::from)?;
+        session_sync_result(&mut self.session)
+    }
+}
+
+fn session_sync_result(session: &mut wallet_session::WalletSession) -> Result<JsValue, JsValue> {
+    let sync_result = session.sync_result().map_err(JsValue::from)?;
+    to_js(&sync_result)
 }
 
 /// Local confirmed credit on a copy of the persisted wallet. Does not broadcast and does not
