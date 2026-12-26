@@ -19,7 +19,7 @@ Most exports call `with_wallet` / `with_wallet_mut` and assume one loaded wallet
 | Phase | Scope | Status |
 |-------|--------|--------|
 | **0** | Ephemeral read-only sessions: `WalletSession::open`, `get_balance`, `export_changeset` | **Done (PR-9)** — mainnet on-chain balance probe |
-| **1** | Session-based sync: open → sync → export → `free` without touching globals | Future |
+| **1** | Session-based sync: open → sync → export → `free` without touching globals | **Done (WSW-08)** |
 | **2** | `load_wallet` / `create_wallet` return or register a session; deprecate implicit slot | Future |
 | **3** | Remove `ACTIVE_WALLET` and `ACCUMULATED_CHANGESET` thread-locals | Future |
 
@@ -38,6 +38,26 @@ Most exports call `with_wallet` / `with_wallet_mut` and assume one loaded wallet
 
 - `cryptoStore.openWalletSession(params)` → handle with `getBalance`, `exportChangeset`, `free`
 - The mainnet balance probe opens those sessions inside the crypto worker (`sumMainnetOnChainBalanceFromEncryptedPayload`) and the page receives only the satoshi total. Restore of the active descriptor wallet still uses global `loadWallet`.
+
+## Phase 1 (WSW-08) API
+
+**Rust / WASM**
+
+- `session.sync_wallet(esplora_url)` / native `WalletSession::sync_wallet`
+- `session.full_scan_wallet(esplora_url, stop_gap)` / native `WalletSession::full_scan_wallet`
+- Incremental session sync reveals external index 0, applies the same Esplora network-identity check as the committed wallet, and runs incremental anchor reconcile
+- `session.export_changeset()` after sync returns that session's changeset
+- `session.free()` after each ephemeral use, and only after in-flight sync or full scan settles
+
+**Does not** read or write `ACTIVE_WALLET`, `ACTIVE_WALLET_NETWORK`, `ACTIVE_WALLET_GENERATION`, or `ACCUMULATED_CHANGESET`.
+
+**Does not** sign, build transactions, or take a mnemonic. Signing stays on later tickets.
+
+**Frontend**
+
+- `WalletSessionHandle` adds `syncWallet` and `fullScanWallet`
+- The committed frontend wallet still uses global `loadWallet` / `syncWallet` / `exportChangeset`
+- The handle stays watch-only
 
 ## Remaining global consumers (by priority)
 
@@ -65,7 +85,7 @@ Most exports call `with_wallet` / `with_wallet_mut` and assume one loaded wallet
 
 ## Migration guidelines for new code
 
-1. Prefer `WalletSession` when the operation is **read-only** and must not disturb the active wallet slot.
+1. Prefer `WalletSession` when the operation must not disturb the active wallet slot. Phase 1 sessions can sync and export; signing stays on later tickets.
 2. Keep using global `load_wallet` for the **committed active descriptor wallet** until Phase 2.
 3. Always call `free()` on ephemeral sessions in loops.
 4. Do not add new thread-local wallet state; extend `WalletSession` or pass explicit handles.

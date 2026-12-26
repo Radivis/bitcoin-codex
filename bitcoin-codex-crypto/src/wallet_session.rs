@@ -4,10 +4,12 @@
 //! path away from implicit global wallet state. See `bitcoin-codex-crypto/docs/wallet-session-migration.md`.
 
 use bdk_wallet::chain::Merge;
-use bdk_wallet::{ChangeSet, Wallet};
+use bdk_wallet::{ChangeSet, Update, Wallet};
 
+use crate::blockchain::BlockchainClient;
 use crate::error::CryptoError;
-use crate::types::{BalanceInfo, BitcoinNetwork};
+use crate::sync;
+use crate::types::{BalanceInfo, BitcoinNetwork, SyncResult};
 use crate::wallet;
 
 /// Open a wallet from descriptors and persisted changeset without touching global state.
@@ -41,9 +43,12 @@ pub fn open_wallet_from_descriptors(
     Ok((wallet_instance, changeset))
 }
 
+/// Watch-only BDK wallet plus the changeset accumulated for this session.
+/// Descriptors are public. Signing keys are not stored here.
 pub struct WalletSession {
     wallet: Wallet,
     accumulated_changeset: ChangeSet,
+    network: BitcoinNetwork,
 }
 
 impl WalletSession {
@@ -64,7 +69,16 @@ impl WalletSession {
         Ok(Self {
             wallet,
             accumulated_changeset,
+            network,
         })
+    }
+
+    pub fn wallet(&self) -> &Wallet {
+        &self.wallet
+    }
+
+    pub fn wallet_mut(&mut self) -> &mut Wallet {
+        &mut self.wallet
     }
 
     pub fn get_balance(&self) -> BalanceInfo {
@@ -77,6 +91,13 @@ impl WalletSession {
             self.accumulated_changeset.merge(staged_changeset);
         }
         wallet::serialize_changeset(&self.accumulated_changeset)
+    }
+
+    pub fn sync_result(&mut self) -> Result<SyncResult, CryptoError> {
+        Ok(SyncResult {
+            balance: self.get_balance(),
+            changeset_json: self.export_changeset()?,
+        })
     }
 
     /// Reveal the next external address (native tests and future session APIs).
@@ -93,5 +114,36 @@ impl WalletSession {
             &mut self.wallet,
             amount_sats,
         )
+    }
+
+    /// Incremental sync against a blockchain client. Does not touch global wallet state.
+    pub async fn sync_wallet(
+        &mut self,
+        client: &dyn BlockchainClient,
+        parallel_requests: usize,
+    ) -> Result<(), CryptoError> {
+        let now = crate::current_unix_time();
+        wallet::ensure_current_external_address(&mut self.wallet);
+        let update = client.sync(&self.wallet, now, parallel_requests).await?;
+        self.apply_esplora_update(update)
+    }
+
+    /// Full scan against a blockchain client. Does not touch global wallet state.
+    pub async fn full_scan_wallet(
+        &mut self,
+        client: &dyn BlockchainClient,
+        stop_gap: usize,
+        parallel_requests: usize,
+    ) -> Result<(), CryptoError> {
+        let now = crate::current_unix_time();
+        let update = client
+            .full_scan(&self.wallet, stop_gap, now, parallel_requests)
+            .await?;
+        self.apply_esplora_update(update)
+    }
+
+    /// Apply an Esplora update after checking that the server serves this session's network.
+    pub fn apply_esplora_update(&mut self, update: Update) -> Result<(), CryptoError> {
+        sync::apply_esplora_update(&mut self.wallet, Some(self.network), update)
     }
 }

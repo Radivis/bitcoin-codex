@@ -217,7 +217,7 @@ The `bitcoin-codex-crypto` crate is structured in three conceptual layers:
 - **I/O:** `esplora` (network via `EsploraClient`). Browser retry waits use `bitcoin-codex-wasm-sleep` through Esplora's default sleeper. These modules perform or facilitate out-of-process communication.
 - **WASM boundary / glue:** All public JS-facing API lives in `bitcoin-codex-crypto/src/lib.rs` (mnemonic, descriptors, wallet create/load, sync, transaction build/sign, lab build/sign). `bitcoin-codex-crypto/src/lab.rs` also exposes many `#[wasm_bindgen]` functions used by the lab worker (mining, tx build/sign, block effects, keypair, address validation). Key derivation (Argon2) is in the separate **bitcoin-codex-encryption** crate and used only by the encryption worker.
 
-Wallet state lives in **thread-local** `ACTIVE_WALLET` and related `RefCell`s in WASM; a single crypto worker holds one logical wallet. Lab-related descriptors are copied into `EXTERNAL_DESCRIPTOR_FOR_LAB` / `INTERNAL_DESCRIPTOR_FOR_LAB` when the wallet is created or loaded.
+Wallet state lives in **thread-local** `ACTIVE_WALLET` and related `RefCell`s in WASM; a single crypto worker holds one logical wallet. Lab-related descriptors are copied into `EXTERNAL_DESCRIPTOR_FOR_LAB` / `INTERNAL_DESCRIPTOR_FOR_LAB` when the wallet is created or loaded. Ephemeral `WalletSession` handles can open, sync, export, and free a sidecar descriptor wallet without reading or writing that committed slot.
 
 ### On-chain sends: `nLockTime` and fee sniping (design choice)
 
