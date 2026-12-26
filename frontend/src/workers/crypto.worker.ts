@@ -61,7 +61,11 @@ import {
 } from '@/workers/descriptor-wallet-payload-patch';
 import { sumMainnetOnChainBalanceFromEncryptedPayload as sumMainnetBalanceFromPayload } from '@/workers/mainnet-onchain-balance-from-payload';
 import { applyPendingWalletDataMigrationsEncrypted } from '@/workers/wallet-data-migration-payload';
-import { rethrowWasmCryptoErrorForComlink } from '@/lib/shared/wasm-crypto-error';
+import {
+  NO_ACTIVE_WALLET_WASM_MESSAGE,
+  WASM_CRYPTO_ERROR_CODE_NO_ACTIVE_WALLET,
+  rethrowWasmCryptoErrorForComlink,
+} from '@/lib/shared/wasm-crypto-error';
 import {
   type DecryptedSigningMaterial,
   replaceActiveWalletEncryptedMnemonic,
@@ -74,6 +78,16 @@ type BitcoinCodexCryptoModule = typeof import('@/wasm-pkg/bitcoin_codex_crypto')
 let cryptoWasmModule: BitcoinCodexCryptoModule | null = null;
 let wasmInitError: string | null = null;
 let secretsProxy: Remote<SecretsChannelService> | null = null;
+
+type CommittedWalletSession = InstanceType<BitcoinCodexCryptoModule['WalletSession']>;
+
+type CommittedWalletSessionRuntime = {
+  session: CommittedWalletSession;
+  inFlightCount: number;
+  retired: boolean;
+};
+
+let committedWalletSessionRuntime: CommittedWalletSessionRuntime | null = null;
 
 let lightningWasm: typeof import('@/wasm-pkg/bitcoin_codex_lightning') | null = null;
 
@@ -104,57 +118,6 @@ async function invokeWasmCrypto<T>(
   } catch (err) {
     return rethrowWasmCryptoErrorForComlink(err);
   }
-}
-
-type FundingPsbtWasm = {
-  sign_funding_psbt(
-    psbtBase64: string,
-    mnemonic: string,
-    addressType: string,
-    accountId: number,
-  ): Promise<unknown>;
-  apply_unconfirmed_funding_transaction(
-    rawTxHex: string,
-    lastSeenUnixSeconds: bigint,
-  ): Promise<void>;
-};
-
-function fundingPsbtWasm(wasmModule: BitcoinCodexCryptoModule): FundingPsbtWasm {
-  return wasmModule as unknown as FundingPsbtWasm;
-}
-
-type P2aCpfpWasm = {
-  sign_p2a_cpfp_child(
-    parentTxHex: string,
-    effectiveFeeRateSatPerVb: number,
-    mnemonic: string,
-    addressType: string,
-    accountId: number,
-  ): Promise<string>;
-};
-
-function p2aCpfpWasm(wasmModule: BitcoinCodexCryptoModule): P2aCpfpWasm {
-  return wasmModule as unknown as P2aCpfpWasm;
-}
-
-type LabSignWasmParams = {
-  utxosJson: string
-  toAddress: string
-  amountSats: bigint
-  feeRateSatPerVb: number
-  changeAddress: string
-  applyChangeFreeBump: boolean
-  mnemonic: string
-  addressType: string
-  accountId: number
-}
-
-type LabSignWasm = {
-  build_and_sign_lab_transaction(params: LabSignWasmParams): Promise<unknown>
-}
-
-function labSignWasm(wasmModule: BitcoinCodexCryptoModule): LabSignWasm {
-  return wasmModule as unknown as LabSignWasm;
 }
 
 async function initWasm() {
@@ -306,7 +269,6 @@ async function findOrCreateDescriptorWalletRow(
     targetAddressType: AddressType;
     targetAccountId: number;
   },
-  createWalletExport: 'create_wallet' | 'create_wallet_without_activating',
 ) {
   const {
     encryptedPayload,
@@ -321,7 +283,12 @@ async function findOrCreateDescriptorWalletRow(
       encrypt: encryptPlaintextToStoreFields,
       deriveDescriptorWalletRow: async ({ mnemonic, network, addressType, accountId }) => {
         const walletResultWire = await invokeWasmCrypto((wasmModule) =>
-          wasmModule[createWalletExport](mnemonic, network, addressType, accountId),
+          wasmModule.create_wallet_without_activating(
+            mnemonic,
+            network,
+            addressType,
+            accountId,
+          ),
         );
         const walletResult = mapWireCreateWalletResultToDomain(
           walletResultWire as WireCreateWalletResult,
@@ -394,6 +361,95 @@ async function openLocalWalletSession(params: {
   });
 }
 
+function throwNoCommittedWalletSession(): never {
+  throw {
+    code: WASM_CRYPTO_ERROR_CODE_NO_ACTIVE_WALLET,
+    message: NO_ACTIVE_WALLET_WASM_MESSAGE,
+  };
+}
+
+function requireCommittedWalletSessionRuntime(): CommittedWalletSessionRuntime {
+  if (committedWalletSessionRuntime == null) {
+    throwNoCommittedWalletSession();
+  }
+  return committedWalletSessionRuntime;
+}
+
+function beginCommittedWalletSessionWork(
+  runtime: CommittedWalletSessionRuntime,
+): void {
+  runtime.inFlightCount += 1;
+}
+
+function endCommittedWalletSessionWork(
+  runtime: CommittedWalletSessionRuntime,
+): void {
+  runtime.inFlightCount -= 1;
+  if (runtime.inFlightCount > 0) {
+    return;
+  }
+  if (runtime.retired) {
+    runtime.session.free();
+  }
+}
+
+function retireCommittedWalletSessionRuntime(
+  runtime: CommittedWalletSessionRuntime,
+): void {
+  runtime.retired = true;
+  if (runtime.inFlightCount === 0) {
+    runtime.session.free();
+  }
+}
+
+function replaceCommittedWalletSession(
+  nextSession: CommittedWalletSession,
+): void {
+  const previousRuntime = committedWalletSessionRuntime;
+  committedWalletSessionRuntime = {
+    session: nextSession,
+    inFlightCount: 0,
+    retired: false,
+  };
+  if (previousRuntime != null) {
+    retireCommittedWalletSessionRuntime(previousRuntime);
+  }
+}
+
+async function registerCommittedWalletSessionFromDescriptors(params: {
+  externalDescriptor: string;
+  internalDescriptor: string;
+  network: BitcoinNetwork;
+  changesetJson: string;
+  useEmptyChain: boolean;
+}): Promise<void> {
+  const nextSession = await invokeWasmCrypto(
+    (wasmModule) =>
+      new wasmModule.WalletSession(
+        params.externalDescriptor,
+        params.internalDescriptor,
+        params.network,
+        params.changesetJson,
+        params.useEmptyChain,
+      ),
+  );
+  replaceCommittedWalletSession(nextSession);
+}
+
+async function withCommittedWalletSession<T>(
+  run: (session: CommittedWalletSession) => T | Promise<T>,
+): Promise<T> {
+  return invokeWasmCrypto(async () => {
+    const runtime = requireCommittedWalletSessionRuntime();
+    beginCommittedWalletSessionWork(runtime);
+    try {
+      return await run(runtime.session);
+    } finally {
+      endCommittedWalletSessionWork(runtime);
+    }
+  });
+}
+
 function installCryptoSecretsPort(port: MessagePort): void {
   secretsProxy = wrap<SecretsChannelService>(port);
 }
@@ -433,9 +489,24 @@ const cryptoService = {
   }): Promise<CreateWalletResult> {
     const { mnemonic, network, addressType, accountId } = params;
     const wire = await invokeWasmCrypto((wasmModule) =>
-      wasmModule.create_wallet(mnemonic, network, addressType, accountId),
+      wasmModule.create_wallet_without_activating(
+        mnemonic,
+        network,
+        addressType,
+        accountId,
+      ),
     );
-    return mapWireCreateWalletResultToDomain(wire as WireCreateWalletResult);
+    const createdWallet = mapWireCreateWalletResultToDomain(
+      wire as WireCreateWalletResult,
+    );
+    await registerCommittedWalletSessionFromDescriptors({
+      externalDescriptor: createdWallet.externalDescriptor,
+      internalDescriptor: createdWallet.internalDescriptor,
+      network,
+      changesetJson: createdWallet.changesetJson,
+      useEmptyChain: false,
+    });
+    return createdWallet;
   },
 
   async loadWallet(params: {
@@ -458,17 +529,15 @@ const cryptoService = {
       addressType,
       accountId,
     } = params;
-    const loaded = await invokeWasmCrypto((wasmModule) =>
-      wasmModule.load_wallet(
-        externalDescriptor,
-        internalDescriptor,
-        network,
-        changesetJson,
-        useEmptyChain,
-      ),
-    );
+    await registerCommittedWalletSessionFromDescriptors({
+      externalDescriptor,
+      internalDescriptor,
+      network,
+      changesetJson,
+      useEmptyChain,
+    });
     setActiveWalletSigningContext({ encryptedMnemonic, addressType, accountId });
-    return loaded;
+    return true;
   },
 
   async openWalletSession(params: {
@@ -524,15 +593,17 @@ const cryptoService = {
   },
 
   async getNewAddress(): Promise<string> {
-    return invokeWasmCrypto((wasmModule) => wasmModule.get_new_address());
+    return withCommittedWalletSession((session) => session.get_new_address());
   },
 
   async getCurrentAddress(): Promise<string> {
-    return invokeWasmCrypto((wasmModule) => wasmModule.get_current_address());
+    return withCommittedWalletSession((session) => session.get_current_address());
   },
 
   async getExternalReceiveGap(): Promise<import('./crypto-api').ExternalReceiveGap> {
-    const wire = await invokeWasmCrypto((wasmModule) => wasmModule.get_external_receive_gap());
+    const wire = await withCommittedWalletSession((session) =>
+      session.get_external_receive_gap(),
+    );
     return mapWireExternalReceiveGapToDomain(wire as WireExternalReceiveGap);
   },
 
@@ -553,18 +624,20 @@ const cryptoService = {
       applyChangeFreeBump = false,
     } = params;
     const wasmLabSignResponse = await invokeWasmCryptoWithSigningMaterial(
-      (wasmModule, { mnemonic, addressType, accountId }) =>
-        labSignWasm(wasmModule).build_and_sign_lab_transaction({
-          utxosJson,
-          toAddress,
-          amountSats: BigInt(amountSats),
-          feeRateSatPerVb,
-          changeAddress,
-          applyChangeFreeBump,
-          mnemonic,
-          addressType,
-          accountId,
-        }),
+      (_wasmModule, { mnemonic, addressType, accountId }) =>
+        withCommittedWalletSession((session) =>
+          session.build_and_sign_lab_transaction({
+            utxosJson,
+            toAddress,
+            amountSats: BigInt(amountSats),
+            feeRateSatPerVb,
+            changeAddress,
+            applyChangeFreeBump,
+            mnemonic,
+            addressType,
+            accountId,
+          }),
+        ),
     );
     return mapWireLabSignResultToDomain(
       parseWasmJsonWire<WireLabSignResult>(wasmLabSignResponse),
@@ -587,8 +660,8 @@ const cryptoService = {
       changeAddress,
       applyChangeFreeBump = false,
     } = params;
-    const wasmDraftPsbtResponse = await invokeWasmCrypto((wasmModule) =>
-      wasmModule.draft_lab_psbt_transaction(
+    const wasmDraftPsbtResponse = await withCommittedWalletSession((session) =>
+      session.draft_lab_psbt_transaction(
         utxosJson,
         toAddress,
         BigInt(amountSats),
@@ -603,7 +676,7 @@ const cryptoService = {
   },
 
   async getLabChangeAddress(): Promise<string> {
-    return invokeWasmCrypto((wasmModule) => wasmModule.get_lab_change_address());
+    return withCommittedWalletSession((session) => session.get_lab_change_address());
   },
 
   async labEntityDraftPsbtTransaction(
@@ -647,26 +720,30 @@ const cryptoService = {
   },
 
   async getBalance(): Promise<BalanceInfo> {
-    const wire = await invokeWasmCrypto((wasmModule) => wasmModule.get_balance());
+    const wire = await withCommittedWalletSession((session) => session.get_balance());
     return mapWireBalanceToDomain(wire as WireBalanceInfo);
   },
 
   async getLocalChainTipHeight(): Promise<number> {
-    return invokeWasmCrypto((wasmModule) => wasmModule.get_local_chain_tip_height());
+    return withCommittedWalletSession((session) =>
+      session.get_local_chain_tip_height(),
+    );
   },
 
   async exportChangeset(): Promise<string> {
-    return invokeWasmCrypto((wasmModule) => wasmModule.export_changeset());
+    return withCommittedWalletSession((session) => session.export_changeset());
   },
 
   async syncWallet(esploraUrl: string): Promise<SyncResult> {
-    const wire = await invokeWasmCrypto((wasmModule) => wasmModule.sync_wallet(esploraUrl));
+    const wire = await withCommittedWalletSession((session) =>
+      session.sync_wallet(esploraUrl),
+    );
     return mapWireSyncResultToDomain(wire as WireSyncResult);
   },
 
   async fullScanWallet(esploraUrl: string, stopGap: number): Promise<SyncResult> {
-    const wire = await invokeWasmCrypto((wasmModule) =>
-      wasmModule.full_scan_wallet(esploraUrl, stopGap),
+    const wire = await withCommittedWalletSession((session) =>
+      session.full_scan_wallet(esploraUrl, stopGap),
     );
     return mapWireSyncResultToDomain(wire as WireSyncResult);
   },
@@ -677,13 +754,12 @@ const cryptoService = {
     feeRateSatPerVb: number;
     network: BitcoinNetwork;
   }): Promise<string> {
-    const { toAddress, amountSats, feeRateSatPerVb, network } = params;
-    return invokeWasmCrypto((wasmModule) =>
-      wasmModule.build_transaction(
+    const { toAddress, amountSats, feeRateSatPerVb } = params;
+    return withCommittedWalletSession((session) =>
+      session.build_transaction(
         toAddress,
         BigInt(amountSats),
         feeRateSatPerVb,
-        network,
       ),
     );
   },
@@ -709,17 +785,15 @@ const cryptoService = {
       toAddress,
       amountSats,
       feeRateSatPerVb,
-      network,
       applyChangeFreeBump = false,
       selectedOutpoints,
     } = params;
     const selectedOutpointsJson = serializeSelectedOutpointsForWasm(selectedOutpoints);
-    const wasmPrepareResult = await invokeWasmCrypto((wasmModule) =>
-      wasmModule.prepare_onchain_send_transaction(
+    const wasmPrepareResult = await withCommittedWalletSession((session) =>
+      session.prepare_onchain_send_transaction(
         toAddress,
         BigInt(amountSats),
         feeRateSatPerVb,
-        network,
         applyChangeFreeBump,
         selectedOutpointsJson,
       ),
@@ -730,8 +804,8 @@ const cryptoService = {
   },
 
   async listWalletUtxos(): Promise<WalletUtxoRow[]> {
-    const wasmListResult = await invokeWasmCrypto((wasmModule) =>
-      wasmModule.list_wallet_utxos(),
+    const wasmListResult = await withCommittedWalletSession((session) =>
+      session.list_wallet_utxos(),
     );
     return mapWireWalletUtxoListToDomain(
       parseWasmJsonWire<WireWalletUtxoRow[]>(wasmListResult),
@@ -739,29 +813,35 @@ const cryptoService = {
   },
 
   async signAndExtractTransaction(psbtBase64: string): Promise<string> {
-    return invokeWasmCryptoWithSigningMaterial((wasmModule, { mnemonic, addressType, accountId }) =>
-      wasmModule.sign_and_extract_transaction(psbtBase64, mnemonic, addressType, accountId),
+    return invokeWasmCryptoWithSigningMaterial((_wasmModule, { mnemonic, addressType, accountId }) =>
+      withCommittedWalletSession((session) =>
+        session.sign_and_extract_transaction(psbtBase64, mnemonic, addressType, accountId),
+      ),
     );
   },
 
   async signP2aCpfpChild(
     params: import('./crypto-api').SignP2aCpfpChildParams,
   ): Promise<string> {
-    return invokeWasmCryptoWithSigningMaterial((wasmModule, { mnemonic, addressType, accountId }) =>
-      p2aCpfpWasm(wasmModule).sign_p2a_cpfp_child(
-        params.parentTxHex,
-        params.effectiveFeeRateSatPerVb,
-        mnemonic,
-        addressType,
-        accountId,
+    return invokeWasmCryptoWithSigningMaterial((_wasmModule, { mnemonic, addressType, accountId }) =>
+      withCommittedWalletSession((session) =>
+        session.sign_p2a_cpfp_child(
+          params.parentTxHex,
+          params.effectiveFeeRateSatPerVb,
+          mnemonic,
+          addressType,
+          accountId,
+        ),
       ),
     );
   },
 
   async signFundingPsbt(psbtBase64: string): Promise<import('./crypto-api').SignedFundingPsbt> {
     const signed = await invokeWasmCryptoWithSigningMaterial(
-      (wasmModule, { mnemonic, addressType, accountId }) =>
-        fundingPsbtWasm(wasmModule).sign_funding_psbt(psbtBase64, mnemonic, addressType, accountId),
+      (_wasmModule, { mnemonic, addressType, accountId }) =>
+        withCommittedWalletSession((session) =>
+          session.sign_funding_psbt(psbtBase64, mnemonic, addressType, accountId),
+        ),
     );
     return parseWasmJsonWire<import('./crypto-api').SignedFundingPsbt>(signed);
   },
@@ -770,8 +850,8 @@ const cryptoService = {
     rawTxHex: string,
     lastSeenUnixSeconds: number,
   ): Promise<void> {
-    await invokeWasmCrypto((wasmModule) =>
-      fundingPsbtWasm(wasmModule).apply_unconfirmed_funding_transaction(
+    await withCommittedWalletSession((session) =>
+      session.apply_unconfirmed_funding_transaction(
         rawTxHex,
         BigInt(lastSeenUnixSeconds),
       ),
@@ -788,8 +868,8 @@ const cryptoService = {
   },
 
   async getTransactionList(): Promise<TransactionDetails[]> {
-    const wireList = await invokeWasmCrypto((wasmModule) =>
-      wasmModule.get_transaction_list(),
+    const wireList = await withCommittedWalletSession((session) =>
+      session.get_transaction_list(),
     );
     return mapWireTransactionListToDomain(wireList as WireTransactionDetails[]);
   },
@@ -801,7 +881,7 @@ const cryptoService = {
     targetAddressType: AddressType;
     targetAccountId: number;
   }) {
-    return findOrCreateDescriptorWalletRow(params, 'create_wallet')
+    return findOrCreateDescriptorWalletRow(params)
   },
 
   async createDescriptorWalletRowIfMissing(params: {
@@ -811,7 +891,7 @@ const cryptoService = {
     targetAddressType: AddressType;
     targetAccountId: number;
   }) {
-    return findOrCreateDescriptorWalletRow(params, 'create_wallet_without_activating')
+    return findOrCreateDescriptorWalletRow(params)
   },
 
   async updateDescriptorWalletChangeset(params: {
@@ -881,7 +961,6 @@ const cryptoService = {
         targetAddressType: BUMPER_ADDRESS_TYPE,
         targetAccountId: BUMPER_ACCOUNT_ID,
       },
-      'create_wallet_without_activating',
     );
     return {
       encryptedPayloadToStore: created.encryptedPayloadToStore,
@@ -951,7 +1030,7 @@ const cryptoService = {
     const { network, addressType, accountId, wordCount } = params;
     const { mnemonic, walletResult } = await invokeWasmCrypto(async (wasmModule) => {
       const generatedMnemonic = wasmModule.generate_mnemonic(wordCount);
-      const createdWalletWire = wasmModule.create_wallet(
+      const createdWalletWire = wasmModule.create_wallet_without_activating(
         generatedMnemonic,
         network,
         addressType,
@@ -963,6 +1042,13 @@ const cryptoService = {
           createdWalletWire as WireCreateWalletResult,
         ),
       };
+    });
+    await registerCommittedWalletSessionFromDescriptors({
+      externalDescriptor: walletResult.externalDescriptor,
+      internalDescriptor: walletResult.internalDescriptor,
+      network,
+      changesetJson: walletResult.changesetJson,
+      useEmptyChain: false,
     });
     const payload = buildInitialWalletSecretsPayload({
       network,
@@ -993,11 +1079,23 @@ const cryptoService = {
     const { network, addressType, accountId } = params;
     const mnemonic = normalizeMnemonic(params.mnemonic);
     const walletResultWire = await invokeWasmCrypto((wasmModule) =>
-      wasmModule.create_wallet(mnemonic, network, addressType, accountId),
+      wasmModule.create_wallet_without_activating(
+        mnemonic,
+        network,
+        addressType,
+        accountId,
+      ),
     );
     const walletResult = mapWireCreateWalletResultToDomain(
       walletResultWire as WireCreateWalletResult,
     );
+    await registerCommittedWalletSessionFromDescriptors({
+      externalDescriptor: walletResult.externalDescriptor,
+      internalDescriptor: walletResult.internalDescriptor,
+      network,
+      changesetJson: walletResult.changesetJson,
+      useEmptyChain: false,
+    });
     const payload = buildInitialWalletSecretsPayload({
       network,
       addressType,

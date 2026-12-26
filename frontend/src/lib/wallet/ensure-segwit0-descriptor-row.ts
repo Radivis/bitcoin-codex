@@ -8,7 +8,7 @@ import { ensureSecretsChannel } from '@/workers/secrets-channel'
 import { useCryptoStore } from '@/stores/cryptoStore'
 import type { BumperSegwit0RowView } from '@/workers/crypto-api'
 
-/** Ensure `(network, segwit, 0)` exists without replacing crypto ACTIVE_WALLET. */
+/** Ensure `(network, segwit, 0)` exists without replacing the committed wallet session. */
 export async function ensureSegwit0DescriptorRow(params: {
   walletId: number
   network: BitcoinNetwork

@@ -13,17 +13,23 @@ use bitcoin::{Amount, BlockHash, OutPoint, Transaction, TxIn, TxOut, Txid, trans
 use mockall::mock;
 
 use bitcoin_codex_crypto::blockchain::BlockchainClient;
-use bitcoin_codex_crypto::error::{CODE_ESPLORA_NETWORK_MISMATCH, CryptoError};
+use bitcoin_codex_crypto::error::{
+    CODE_ESPLORA_NETWORK_MISMATCH, CODE_SIGNING_KEY_MISMATCH, CryptoError,
+};
 use bitcoin_codex_crypto::types::{AddressType, BitcoinNetwork};
 use bitcoin_codex_crypto::wallet;
 use bitcoin_codex_crypto::wallet_session::{WalletSession, open_wallet_from_descriptors};
 use common::wallet_fixtures::{
-    DEFAULT_ADDRESS_TYPE, DEFAULT_NETWORK, create_test_wallet, descriptors_for_test,
+    DEFAULT_ACCOUNT_ID, DEFAULT_ADDRESS_TYPE, DEFAULT_NETWORK, TEST_MNEMONIC_12, TEST_MNEMONIC_24,
+    create_test_wallet, descriptors_for_test, fund_test_wallet,
 };
 
 const SESSION_SYNC_PARALLEL_REQUESTS: usize = 1;
 const SESSION_FULL_SCAN_STOP_GAP: usize = 20;
 const FUNDED_SESSION_SATS: u64 = 50_000;
+const SESSION_SEND_AMOUNT_SATS: u64 = 10_000;
+const SESSION_SEND_FEE_RATE: f64 = 2.0;
+const SESSION_SEND_RECIPIENT: &str = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
 const FUNDING_BLOCK_HEIGHT: u32 = 1_000;
 const FUNDING_CONFIRMATION_TIME: u64 = 1_700_000_000;
 const MUTINYNET_TIP_HEIGHT: u32 = 3_547_496;
@@ -422,4 +428,123 @@ async fn session_full_scan_rejects_mutinynet_tip_for_signet_session() {
         changeset_before,
         "rejected session full scan must not change the session changeset"
     );
+}
+
+fn create_mnemonic_session() -> (WalletSession, String) {
+    let (mut session, create_result) = WalletSession::create_from_mnemonic(
+        TEST_MNEMONIC_12,
+        DEFAULT_NETWORK,
+        DEFAULT_ADDRESS_TYPE,
+        DEFAULT_ACCOUNT_ID,
+    )
+    .expect("create session from mnemonic");
+    let changeset_json = session
+        .export_changeset()
+        .expect("export created session changeset");
+    assert_eq!(changeset_json, create_result.changeset_json);
+    (session, create_result.first_address)
+}
+
+#[test]
+fn session_create_from_mnemonic_reveals_first_address() {
+    let (session, first_address) = create_mnemonic_session();
+    assert!(!first_address.is_empty());
+    assert_eq!(session.get_current_address(), first_address);
+    assert_eq!(session.get_balance().total_sats, 0);
+}
+
+#[test]
+fn session_get_new_address_changes_export() {
+    let (mut session, first_address) = create_mnemonic_session();
+    let changeset_before = session.export_changeset().expect("export before reveal");
+
+    let next_address = session.get_new_address();
+    assert_ne!(next_address, first_address);
+    assert_eq!(session.get_current_address(), next_address);
+
+    let changeset_after = session.export_changeset().expect("export after reveal");
+    assert_ne!(
+        changeset_after, changeset_before,
+        "revealing the next address must change the session changeset"
+    );
+}
+
+#[test]
+fn two_sessions_reveal_independently() {
+    let (mut session_a, _) = create_mnemonic_session();
+    let pair_b = descriptors_for_test(DEFAULT_NETWORK, AddressType::Segwit);
+    let mut session_b = WalletSession::open(
+        &pair_b.external_descriptor,
+        &pair_b.internal_descriptor,
+        DEFAULT_NETWORK,
+        "{}",
+        true,
+    )
+    .expect("open second session");
+    let export_b_before = session_b.export_changeset().expect("export session b");
+
+    session_a.get_new_address();
+
+    assert_eq!(
+        session_b
+            .export_changeset()
+            .expect("export session b after a reveal"),
+        export_b_before,
+        "revealing on session A must not change session B"
+    );
+}
+
+#[test]
+fn session_prepare_and_sign_funded_send() {
+    let (mut session, _) = create_mnemonic_session();
+    fund_test_wallet(session.wallet_mut(), FUNDED_SESSION_SATS);
+    assert_eq!(session.get_balance().confirmed_sats, FUNDED_SESSION_SATS);
+    assert_eq!(session.list_wallet_utxos().len(), 1);
+    assert_eq!(session.get_transaction_list().len(), 1);
+
+    let prepared = session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            SESSION_SEND_AMOUNT_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect("prepare funded session send");
+    assert!(!prepared.psbt_base64.is_empty());
+
+    let signed_hex = session
+        .sign_and_extract_transaction(
+            &prepared.psbt_base64,
+            TEST_MNEMONIC_12,
+            DEFAULT_ADDRESS_TYPE,
+            DEFAULT_ACCOUNT_ID,
+        )
+        .expect("sign funded session send");
+    assert!(!signed_hex.is_empty());
+}
+
+#[test]
+fn session_sign_rejects_mismatched_mnemonic() {
+    let (mut session, _) = create_mnemonic_session();
+    fund_test_wallet(session.wallet_mut(), FUNDED_SESSION_SATS);
+    let prepared = session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            SESSION_SEND_AMOUNT_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect("prepare funded session send");
+
+    let error = session
+        .sign_and_extract_transaction(
+            &prepared.psbt_base64,
+            TEST_MNEMONIC_24,
+            DEFAULT_ADDRESS_TYPE,
+            DEFAULT_ACCOUNT_ID,
+        )
+        .expect_err("a mnemonic that does not match the session descriptors must fail");
+    assert_eq!(error.code(), CODE_SIGNING_KEY_MISMATCH);
 }

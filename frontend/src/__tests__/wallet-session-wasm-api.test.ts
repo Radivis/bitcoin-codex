@@ -11,9 +11,11 @@ describe('WalletSession WASM API', () => {
     expect(walletSessionPrototypeHasMethod('full_scan_wallet')).toBe(true)
   })
 
-  it('does not expose signing methods', () => {
-    expect(walletSessionPrototypeHasMethod('sign_and_extract_transaction')).toBe(false)
-    expect(walletSessionPrototypeHasMethod('sign_funding_psbt')).toBe(false)
-    expect(walletSessionPrototypeHasMethod('build_transaction')).toBe(false)
+  it('WalletSession exposes address and send methods', () => {
+    expect(walletSessionPrototypeHasMethod('get_new_address')).toBe(true)
+    expect(walletSessionPrototypeHasMethod('get_current_address')).toBe(true)
+    expect(walletSessionPrototypeHasMethod('prepare_onchain_send_transaction')).toBe(true)
+    expect(walletSessionPrototypeHasMethod('sign_and_extract_transaction')).toBe(true)
+    expect(walletSessionPrototypeHasMethod('build_transaction')).toBe(true)
   })
 })
