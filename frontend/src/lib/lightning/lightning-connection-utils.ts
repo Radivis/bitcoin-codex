@@ -1,8 +1,8 @@
 import type { ConnectedLightningWallet } from '@/lib/lightning/lightning-backend-service'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useLightningStore } from '@/stores/lightningStore'
-import { useWalletStore } from '@/stores/walletStore'
 import type { NetworkMode } from '@/stores/walletStore'
+import { getActiveLightningDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
 import {
   isLightningSupported,
   LIGHTNING_NETWORK_MODES,
@@ -138,11 +138,11 @@ export function resolveActiveLightningConnection(params: {
 
 /** Dashboard-scoped NWC connections for the active wallet and current network. */
 export function getMatchingLightningConnectionsForDashboard(): ConnectedLightningWallet[] {
-  const { activeWalletId, networkMode } = useWalletStore.getState()
-  return getMatchingLightningConnectionsForScope({
-    walletId: activeWalletId,
-    networkMode,
-  })
+  const lightningScope = getActiveLightningDashboardScope()
+  if (lightningScope == null) {
+    return []
+  }
+  return getMatchingLightningConnectionsForScope(lightningScope)
 }
 
 export function getMatchingLightningConnectionsForScope(scope: {

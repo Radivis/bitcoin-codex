@@ -121,10 +121,6 @@ vi.mock('@/lib/arkade/arkade-encrypted-persistence-manager', () => ({
   saveLastSuccessfulOperatorSyncAtEncrypted: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock('@/lib/arkade/arkade-query-keys', () => ({
-  removeArkadeDashboardQueries: vi.fn(),
-}))
-
 vi.mock('@/lib/arkade/arkade-dashboard-sync', () => ({
   removeArkadeDashboardSyncQueries: vi.fn(),
   invalidateArkadeDashboardQueries: vi.fn(),

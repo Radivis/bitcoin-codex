@@ -3,6 +3,11 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+  syncLockLifecycleWithActiveWallet,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { onchainDashboardMapForScope } from '@/test-utils/keyed-dashboard-fixture'
 
 const mockNavigate = vi.fn()
@@ -50,10 +55,22 @@ vi.mock('@/stores/cryptoStore', () => ({
 let walletStoreState: Record<string, unknown> = {}
 vi.mock('@/stores/walletStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/walletStore')>()
+  const useWalletStoreMock = Object.assign(
+    (selector: (s: Record<string, unknown>) => unknown) => selector(walletStoreState),
+    { getState: () => walletStoreState },
+  )
   return {
     ...actual,
-    useWalletStore: (selector: (s: Record<string, unknown>) => unknown) =>
-      selector(walletStoreState),
+    useWalletStore: useWalletStoreMock,
+    getCommittedNetworkMode: () =>
+      (walletStoreState.loadedDescriptorWallet as { networkMode: string } | undefined)
+        ?.networkMode ?? walletStoreState.networkMode,
+    getCommittedAddressType: () =>
+      (walletStoreState.loadedDescriptorWallet as { addressType: string } | undefined)
+        ?.addressType ?? walletStoreState.addressType,
+    getCommittedAccountId: () =>
+      (walletStoreState.loadedDescriptorWallet as { accountId: number } | undefined)
+        ?.accountId ?? walletStoreState.accountId ?? 0,
   }
 })
 
@@ -196,6 +213,7 @@ describe('SendPage', () => {
     })
     useBitcoinDisplayUnitStore.setState({ defaultBitcoinUnit: 'sat' })
     useSendStore.getState().reset()
+    resetLockLifecycleStateForTests()
     walletStoreState = {
       activeWalletId: 1,
       walletStatus: 'unlocked',
@@ -226,6 +244,8 @@ describe('SendPage', () => {
       lastSyncTime: (walletStoreState.lastSyncTime as Date | null) ?? null,
       transactions: (walletStoreState.transactions as never[]) ?? [],
     })
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
   })
 
   it('redirects to setup when no active wallet', () => {

@@ -12,6 +12,14 @@ import { useBarkEmergencyExitFundingStore } from '@/stores/barkEmergencyExitFund
 import { renderWithProviders } from '@/test-utils/test-providers'
 import type { NetworkMode } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleFromWalletStore,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import {
+  replaceBarkLoadLifecycleSnapshotForTests,
+  resetBarkLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
 import { onchainDashboardMapForScope } from '@/test-utils/keyed-dashboard-fixture'
 import type { BarkEmergencyExitRow, BarkExitGraph, BarkVtxoRow } from '@/workers/bark-api'
 
@@ -32,6 +40,7 @@ async function confirmBarkEmergencyExitStart() {
 const walletStoreState = vi.hoisted(() => ({
   networkMode: 'signet' as NetworkMode,
   activeWalletId: 1 as number | null,
+  walletStatus: 'unlocked' as const,
   currentAddress: 'tb1qcurrent' as string | null,
   addressType: 'taproot',
   accountId: 0,
@@ -142,6 +151,10 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
       (selector: (state: typeof walletStoreState) => unknown) => selector(walletStoreState),
       { getState: () => walletStoreState },
     ),
+    getCommittedNetworkMode: () =>
+      walletStoreState.loadedDescriptorWallet?.networkMode ?? walletStoreState.networkMode,
+    getCommittedAddressType: () => walletStoreState.addressType,
+    getCommittedAccountId: () => walletStoreState.accountId,
   }
 })
 
@@ -170,9 +183,15 @@ vi.mock('@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator', () => ({
   orchestrateBarkSync: vi.fn(async () => undefined),
 }))
 
-vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
-  orchestrateOnchainSyncThenSave: vi.fn(async () => undefined),
-}))
+vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    orchestrateOnchainSyncThenSave: vi.fn(async () => undefined),
+  }
+})
 
 function exitRow(partial: Partial<BarkEmergencyExitRow> & Pick<BarkEmergencyExitRow, 'vtxoId'>): BarkEmergencyExitRow {
   return {
@@ -185,13 +204,24 @@ function exitRow(partial: Partial<BarkEmergencyExitRow> & Pick<BarkEmergencyExit
 describe('BarkEmergencyExitPage', () => {
   beforeEach(() => {
     featureState.isBarkEnabled = true
+    resetLockLifecycleStateForTests()
+    resetBarkLoadLifecycleStateForTests()
     walletStoreState.networkMode = 'signet'
+    walletStoreState.walletStatus = 'unlocked'
     walletStoreState.loadedDescriptorWallet = { networkMode: 'signet' }
+    syncLockLifecycleFromWalletStore()
     walletStoreState.currentAddress = 'tb1qcurrent'
     walletStoreState.balance.confirmedSats = 50_000
     loadSnapshot.loadPhase = 'loaded'
     loadSnapshot.railScope = { walletId: 1, networkMode: 'signet' }
     loadSnapshot.errorMessage = null
+    replaceBarkLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    })
     const onchainScope = {
       walletId: 1,
       networkMode: 'signet' as const,

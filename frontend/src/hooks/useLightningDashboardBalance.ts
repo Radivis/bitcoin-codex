@@ -7,21 +7,20 @@ import {
 } from '@/hooks/useLightningLifecycleSnapshots'
 import { useLightningBalancesForDashboardQuery } from '@/hooks/useLightningMutations'
 import { useLightningManualSyncMutation } from '@/hooks/useRailManualSyncMutations'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import {
   hasNetworkConnectedWallet,
   useLightningStore,
 } from '@/stores/lightningStore'
-import { useFeatureStore } from '@/stores/featureStore'
-import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 export function useIsLightningDashboardBalanceShown(): boolean {
   return useLightningDashboardBalanceModel().shown
 }
 
 export function useLightningDashboardBalanceModel() {
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const isLightningEnabled = useFeatureStore((featureState) => featureState.isLightningEnabled)
+  const lightningScope = useDashboardStore((state) => state.activeDashboardScopes.lightning)
+  const gate = useRailQueryGate('lightning')
   const connectedLightningWallets = useLightningStore(
     (lightningState) => lightningState.connectedWallets,
   )
@@ -33,9 +32,13 @@ export function useLightningDashboardBalanceModel() {
   const lightningManualSync = useLightningManualSyncMutation()
 
   const showLightningBalances =
-    isLightningEnabled &&
-    networkMode !== 'lab' &&
-    hasNetworkConnectedWallet(connectedLightningWallets, activeWalletId, networkMode)
+    gate.desired != null &&
+    lightningScope != null &&
+    hasNetworkConnectedWallet(
+      connectedLightningWallets,
+      lightningScope.walletId,
+      lightningScope.networkMode,
+    )
 
   const isLightningBalancesSectionLoading =
     showLightningBalances &&

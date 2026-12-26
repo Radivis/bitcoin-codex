@@ -300,7 +300,7 @@ export async function orchestrateBarkSync(params: BarkSyncParams): Promise<void>
       }
       try {
         await awaitUnlessBarkSyncIsTornDown(
-          settleBarkEmergencyExitAfterSync(params.networkMode),
+          settleBarkEmergencyExitAfterSync(params.networkMode, params.walletId),
           teardownSignal,
         )
       } catch (settleError) {

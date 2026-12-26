@@ -35,7 +35,7 @@ vi.mock('@/db/database', () => ({
 
 import { useWalletStore } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
-import { resolveOnchainEsploraSyncMetadata, removeOnchainDashboardQueries, ONCHAIN_DASHBOARD_QUERY_KEY } from '@/lib/wallet/onchain-dashboard-sync'
+import { resolveOnchainEsploraSyncMetadata } from '@/lib/wallet/onchain-dashboard-sync'
 
 describe('resolveOnchainEsploraSyncMetadata', () => {
   beforeEach(() => {
@@ -148,14 +148,5 @@ describe('resolveOnchainEsploraSyncMetadata', () => {
     const result = await resolveOnchainEsploraSyncMetadata()
     expect(result.isStaleOnchain).toBe(true)
     expect(result.lastSuccessfulEsploraSyncAt).toBe(isoTimestamp)
-  })
-})
-
-describe('removeOnchainDashboardQueries', () => {
-  it('removes cached onchain dashboard query entries', () => {
-    removeOnchainDashboardQueries()
-    expect(removeQueriesMock).toHaveBeenCalledWith({
-      queryKey: ONCHAIN_DASHBOARD_QUERY_KEY,
-    })
   })
 })

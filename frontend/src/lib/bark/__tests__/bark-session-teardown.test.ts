@@ -37,15 +37,9 @@ vi.mock('@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator', () => ({
 
 const awaitBarkSyncQuiescence = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const forceResetBarkSyncLifecycleForTeardown = vi.hoisted(() => vi.fn())
-const removeBarkWalletQueries = vi.hoisted(() => vi.fn())
-
 vi.mock('@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator', () => ({
   awaitBarkSyncQuiescence: () => awaitBarkSyncQuiescence(),
   forceResetBarkSyncLifecycleForTeardown: () => forceResetBarkSyncLifecycleForTeardown(),
-}))
-
-vi.mock('@/lib/bark/bark-wallet-queries', () => ({
-  removeBarkWalletQueries: () => removeBarkWalletQueries(),
 }))
 
 import {
@@ -70,7 +64,6 @@ describe('closeBarkSession', () => {
     expect(callOrder).toEqual(['close', 'terminate'])
     expect(awaitBarkSyncQuiescence).toHaveBeenCalled()
     expect(forceResetBarkSyncLifecycleForTeardown).toHaveBeenCalled()
-    expect(removeBarkWalletQueries).toHaveBeenCalled()
   })
 
   it('aborts the worker when quiescence fails during a wallet change', async () => {
@@ -80,7 +73,6 @@ describe('closeBarkSession', () => {
 
     expect(terminateBarkWorker).toHaveBeenCalled()
     expect(forceResetBarkSyncLifecycleForTeardown).toHaveBeenCalled()
-    expect(removeBarkWalletQueries).toHaveBeenCalled()
   })
 
   it('abortBarkSessionForWalletDeletion terminates a loaded session without waiting for sync', () => {
@@ -98,7 +90,6 @@ describe('closeBarkSession', () => {
     expect(terminateBarkWorker).toHaveBeenCalled()
     expect(forceResetBarkSyncLifecycleForTeardown).toHaveBeenCalled()
     expect(forceResetBarkLoadLifecycleForTeardown).toHaveBeenCalled()
-    expect(removeBarkWalletQueries).toHaveBeenCalled()
   })
 
   it('drops a session that is still opening without waiting for it', async () => {
@@ -110,6 +101,5 @@ describe('closeBarkSession', () => {
     expect(awaitBarkLoadQuiescence).not.toHaveBeenCalled()
     expect(terminateBarkWorker).toHaveBeenCalled()
     expect(forceResetBarkLoadLifecycleForTeardown).toHaveBeenCalled()
-    expect(removeBarkWalletQueries).toHaveBeenCalled()
   })
 })

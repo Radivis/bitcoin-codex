@@ -5,8 +5,6 @@ import {
   onWorkerHealthChange,
   type WorkerHealthStatus,
 } from '@/workers/crypto-factory';
-import { removeLightningConnectionsHydrationQueries } from '@/lib/lightning/lightning-connections-hydration';
-import { removeOnchainDashboardQueries } from '@/lib/wallet/onchain-dashboard-sync';
 import { useWalletStore } from '@/stores/walletStore';
 import { useLightningStore } from '@/stores/lightningStore';
 import { clearAutoLockTimer, clearLegacySessionState } from '@/stores/sessionStore';
@@ -391,8 +389,6 @@ export const useCryptoStore = create<CryptoState>((set, get) => {
       navigateToStartIfOnWalletRoute();
       useWalletStore.getState().lockWallet();
       useLightningStore.getState().purgeLightningConnectionsFromMemory();
-      removeLightningConnectionsHydrationQueries();
-      removeOnchainDashboardQueries();
       // An in-flight NWC pay has to settle first. Killing the worker mid-call makes the app
       // report a failure after the hub may already have paid. Other Lightning calls are cut off.
       await awaitLightningPaymentQuiescence();

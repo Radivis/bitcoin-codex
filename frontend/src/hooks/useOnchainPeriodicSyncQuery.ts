@@ -1,46 +1,47 @@
 import { useQuery } from '@tanstack/react-query'
-import { useWalletStore } from '@/stores/walletStore'
-import { useIsOnchainRailLoaded } from '@/hooks/useOnchainLifecycleSnapshots'
-import { getActiveDescriptorWalletKey } from '@/lib/wallet/onchain-dashboard-sync'
+import { useActiveRailScopeKey, useRailQueryGate } from '@/hooks/useRailQueryGate'
+import { requireOnchainWasmHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import { railQueryKey } from '@/lib/wallet/session/rail-query-keys'
 import { runIncrementalDashboardWalletSync } from '@/lib/wallet/wallet-utils'
 import { usePeriodicSyncRefetchInterval } from '@/lib/wallet/periodic-sync/usePeriodicSyncRefetchInterval'
-
-const onchainPeriodicSyncQueryKeyRoot = ['onchain', 'periodic-sync'] as const
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 /** Sentinel — React Query requires query data to be non-undefined. */
 type OnchainPeriodicSyncQueryData = 'completed'
 
-export function onchainPeriodicSyncQueryKey(
-  descriptorWalletKey: string,
-  networkMode: string,
-  walletId: number | null,
-) {
-  return [...onchainPeriodicSyncQueryKeyRoot, descriptorWalletKey, networkMode, walletId] as const
+export function onchainPeriodicSyncQueryKey(scopeKey: string | null) {
+  return railQueryKey('onchain', scopeKey, 'periodic-sync')
 }
 
 /**
  * Background Esplora incremental sync when periodic sync is enabled for the on-chain rail.
  */
 export function useOnchainPeriodicSyncQuery(): void {
-  const networkMode = useWalletStore((walletState) => walletState.networkMode)
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const descriptorWalletKey = getActiveDescriptorWalletKey()
-  const onchainRailLoaded = useIsOnchainRailLoaded()
+  const onchainScope = useDashboardStore((state) => state.activeDashboardScopes.onchain)
+  const scopeKey = useActiveRailScopeKey('onchain')
+  const gate = useRailQueryGate('onchain')
   const refetchInterval = usePeriodicSyncRefetchInterval('onchain')
 
   const enabled =
-    networkMode !== 'lab' &&
-    descriptorWalletKey != null &&
-    onchainRailLoaded &&
+    gate.enabled &&
+    onchainScope != null &&
+    onchainScope.networkMode !== 'lab' &&
     refetchInterval !== false
 
   useQuery({
-    queryKey:
-      descriptorWalletKey != null
-        ? onchainPeriodicSyncQueryKey(descriptorWalletKey, networkMode, activeWalletId)
-        : [...onchainPeriodicSyncQueryKeyRoot, 'inactive'],
+    queryKey: onchainPeriodicSyncQueryKey(scopeKey),
     queryFn: async (): Promise<OnchainPeriodicSyncQueryData> => {
-      await runIncrementalDashboardWalletSync({ networkMode, activeWalletId })
+      if (onchainScope == null) {
+        return 'completed'
+      }
+      requireOnchainWasmHoldsOperationScope(onchainScope)
+      await runIncrementalDashboardWalletSync({
+        networkMode: onchainScope.networkMode,
+        activeWalletId: onchainScope.walletId,
+        addressType: onchainScope.addressType,
+        accountId: onchainScope.accountId,
+      })
+      requireOnchainWasmHoldsOperationScope(onchainScope)
       return 'completed'
     },
     enabled,

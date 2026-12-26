@@ -1,6 +1,7 @@
 import { getDatabase } from '@/db/database'
 import { getWalletSecretsEncrypted } from '@/db/wallet-persistence'
 import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
+import { barkRailScopesEqual, type BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
 import { getEsploraUrl } from '@/lib/wallet/bitcoin-utils'
 import { isBarkReceiveKeyIndex, type BarkRailNetwork } from '@/lib/wallet/wallet-domain-types'
 import { useBarkExitChainNoticeStore } from '@/lib/bark/bark-exit-seizure-notice'
@@ -148,13 +149,19 @@ export function syncBarkLoadLifecycleWithLockPhase(lockPhase: LockLifecyclePhase
 }
 
 /** After Generate new address persists a cursor, keep the in-memory index aligned. */
-export function rememberBarkReceiveKeyIndex(receiveKeyIndex: number): void {
+export function rememberBarkReceiveKeyIndex(
+  receiveKeyIndex: number,
+  operationScope: BarkRailScope,
+): void {
   if (!isBarkReceiveKeyIndex(receiveKeyIndex)) {
     throw new Error('Bark receive key index is invalid')
   }
   const current = getBarkLoadLifecycleSnapshot()
   if (current.loadPhase !== 'loaded') {
     throw new Error('Bark session is not open')
+  }
+  if (!barkRailScopesEqual(current.railScope, operationScope)) {
+    throw new Error('Bark session scope mismatch')
   }
   setSnapshot({ ...current, receiveKeyIndex })
 }

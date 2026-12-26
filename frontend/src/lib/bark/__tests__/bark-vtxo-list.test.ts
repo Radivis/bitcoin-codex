@@ -83,8 +83,9 @@ describe('readBarkVtxoListJson', () => {
 
 describe('barkVtxoListQueryKey', () => {
   it('changes when the last successful sync time changes', () => {
-    expect(barkVtxoListQueryKey(1, 'signet', null)).not.toEqual(
-      barkVtxoListQueryKey(1, 'signet', '2024-03-01T12:00:00.000Z'),
+    const barkScope = { walletId: 1, networkMode: 'signet' as const }
+    expect(barkVtxoListQueryKey(barkScope, null)).not.toEqual(
+      barkVtxoListQueryKey(barkScope, '2024-03-01T12:00:00.000Z'),
     )
   })
 })

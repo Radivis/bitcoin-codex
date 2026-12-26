@@ -5,6 +5,10 @@ import { useDashboardStore } from '@/stores/dashboardStore'
 import type { LockLifecycleSnapshot } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
 import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
 import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import {
+  replaceArkadeLoadLifecycleSnapshotForTests,
+  resetArkadeLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator'
 
 const lockSnapshot: LockLifecycleSnapshot = {
   phase: 'unlocked',
@@ -32,6 +36,13 @@ const PREVIOUS_ONCHAIN_SCOPE = {
 
 describe('commitActiveDashboardScope', () => {
   beforeEach(() => {
+    resetArkadeLoadLifecycleStateForTests()
+    replaceArkadeLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet', arkadeAccountId: 'conn-1' },
+      errorMessage: null,
+    })
     lockSnapshot.phase = 'unlocked'
     useWalletStore.setState({
       activeWalletId: 1,
@@ -119,5 +130,26 @@ describe('commitActiveDashboardScope', () => {
       addressType: AddressType.Taproot,
       accountId: 0,
     })
+  })
+
+  it('wallet switch does not publish a hybrid Arkade dashboard scope', () => {
+    commitActiveDashboardScope()
+    expect(useDashboardStore.getState().activeDashboardScopes.arkade).toEqual({
+      walletId: 1,
+      networkMode: 'signet',
+      arkadeAccountId: 'conn-1',
+    })
+
+    useWalletStore.setState({
+      activeWalletId: 2,
+      loadedDescriptorWallet: {
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      },
+    })
+    commitActiveDashboardScope()
+
+    expect(useDashboardStore.getState().activeDashboardScopes.arkade).toBeNull()
   })
 })

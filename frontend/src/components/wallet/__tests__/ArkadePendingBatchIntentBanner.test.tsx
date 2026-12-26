@@ -30,6 +30,8 @@ const boardingStatusQueryRef = vi.hoisted(() => ({
   boardingAddress: 'tb1qboarding' as string | undefined,
   isPending: false,
   isFetching: false,
+  isError: false,
+  error: null as Error | null,
   expiredSats: 0,
   finalizedCommitmentTxid: undefined as string | undefined,
 }))
@@ -122,15 +124,19 @@ vi.mock('@/hooks/useArkadeQueries', () => ({
     isLoading: boardingStatusQueryRef.isPending && boardingStatusQueryRef.isFetching,
     isPending: boardingStatusQueryRef.isPending,
     isFetching: boardingStatusQueryRef.isFetching,
-    data: {
-      boardingAddress: boardingStatusQueryRef.boardingAddress,
-      trackedAddresses: ['tb1qboarding'],
-      spendableSats: 50_000,
-      pendingSats: 0,
-      expiredSats: boardingStatusQueryRef.expiredSats,
-      finalizedCommitmentTxid: boardingStatusQueryRef.finalizedCommitmentTxid,
-      pendingBatchIntents: pendingIntentsRef.current,
-    },
+    isError: boardingStatusQueryRef.isError,
+    error: boardingStatusQueryRef.error,
+    data: boardingStatusQueryRef.isError
+      ? undefined
+      : {
+          boardingAddress: boardingStatusQueryRef.boardingAddress,
+          trackedAddresses: ['tb1qboarding'],
+          spendableSats: 50_000,
+          pendingSats: 0,
+          expiredSats: boardingStatusQueryRef.expiredSats,
+          finalizedCommitmentTxid: boardingStatusQueryRef.finalizedCommitmentTxid,
+          pendingBatchIntents: pendingIntentsRef.current,
+        },
   }),
   useArkadeBalanceQuery: () => ({
     isLoading: false,
@@ -215,6 +221,7 @@ vi.mock('@/hooks/useArkadeLifecycleSnapshots', () => ({
     syncPhase: 'not-syncing',
     savePhase: 'not-saving',
   }),
+  useIsArkadeSessionReady: () => true,
 }))
 
 vi.mock('@/hooks/useRailManualSyncMutations', () => ({
@@ -268,6 +275,8 @@ describe('ArkadePendingBatchIntentBanner', () => {
     boardingStatusQueryRef.boardingAddress = 'tb1qboarding'
     boardingStatusQueryRef.isPending = false
     boardingStatusQueryRef.isFetching = false
+    boardingStatusQueryRef.isError = false
+    boardingStatusQueryRef.error = null
     boardingStatusQueryRef.expiredSats = 0
     boardingStatusQueryRef.finalizedCommitmentTxid = undefined
     toastSuccess.mockClear()
@@ -469,6 +478,8 @@ describe('ArkadeBoardPage boarding address', () => {
     boardingStatusQueryRef.boardingAddress = 'tb1qboarding'
     boardingStatusQueryRef.isPending = false
     boardingStatusQueryRef.isFetching = false
+    boardingStatusQueryRef.isError = false
+    boardingStatusQueryRef.error = null
   })
 
   it('shows loading while the boarding address query is pending', () => {
@@ -497,5 +508,14 @@ describe('ArkadeBoardPage boarding address', () => {
     expect(screen.getByText(/Could not load boarding address/)).toBeInTheDocument()
     expect(screen.getByText(/operator unreachable/)).toBeInTheDocument()
     expect(screen.queryByTestId('arkade-boarding-address')).not.toBeInTheDocument()
+  })
+
+  it('boarding status error is shown and Settle stays disabled', () => {
+    boardingStatusQueryRef.isError = true
+    boardingStatusQueryRef.error = new Error('boarding status unavailable')
+    renderWithProviders(<ArkadeBoardPage />)
+    expect(screen.getByText(/Could not load boarding status/)).toBeInTheDocument()
+    expect(screen.getByText(/boarding status unavailable/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Settle boarding UTXO' })).toBeDisabled()
   })
 })

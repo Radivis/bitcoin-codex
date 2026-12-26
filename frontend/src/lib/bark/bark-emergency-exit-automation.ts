@@ -9,6 +9,7 @@ import { runBarkEmergencyExitProgress } from '@/lib/bark/bark-emergency-exit-pro
 import { isBarkCpfpUnfundableError, isBarkSessionGoneError } from '@/lib/bark/perform-bark-emergency-exit'
 import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
 import { presetRatesForNetwork } from '@/hooks/useEsploraFeePresets'
+import { barkScopeQueryKey } from '@/lib/bark/bark-wallet-queries'
 import { appQueryClient } from '@/lib/shared/app-query-client'
 import { userFacingErrorMessage } from '@/lib/shared/utils'
 import { getBarkLoadLifecycleSnapshot, subscribeBarkLoadLifecycle } from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
@@ -460,10 +461,16 @@ async function progressBarkEmergencyExitWhileSessionExists(params: {
 async function invalidateBarkEmergencyExitQueries(
   scope: BarkEmergencyExitAutomationScope,
 ): Promise<void> {
-  const barkListPrefix = (listName: string) => ['bark', listName, scope.walletId] as const
-  await appQueryClient.invalidateQueries({ queryKey: barkListPrefix('emergency-exits') })
-  await appQueryClient.invalidateQueries({ queryKey: barkListPrefix('exit-topology') })
-  await appQueryClient.invalidateQueries({ queryKey: barkListPrefix('vtxos') })
+  const barkScope = { walletId: scope.walletId, networkMode: scope.networkMode }
+  await appQueryClient.invalidateQueries({
+    queryKey: barkScopeQueryKey(barkScope, 'emergency-exits'),
+  })
+  await appQueryClient.invalidateQueries({
+    queryKey: barkScopeQueryKey(barkScope, 'exit-topology'),
+  })
+  await appQueryClient.invalidateQueries({
+    queryKey: barkScopeQueryKey(barkScope, 'vtxos'),
+  })
 }
 
 function waitForBarkEmergencyExitTipPoll(

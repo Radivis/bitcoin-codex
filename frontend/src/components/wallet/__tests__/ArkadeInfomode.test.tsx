@@ -130,6 +130,7 @@ vi.mock('@/hooks/useArkadeLifecycleSnapshots', () => ({
     syncPhase: 'not-syncing',
     savePhase: 'not-saving',
   }),
+  useIsArkadeSessionReady: () => true,
 }))
 
 vi.mock('@/hooks/useRailManualSyncMutations', () => ({

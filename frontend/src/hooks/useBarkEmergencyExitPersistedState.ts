@@ -1,13 +1,17 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { useBarkLoadLifecycleSnapshot } from '@/hooks/useBarkLoadLifecycleSnapshot'
-import { useIsBarkRailLoaded } from '@/hooks/useIsBarkRailLoaded'
 import { useOnchainFeeRateSelection } from '@/hooks/useOnchainFeeRateSelection'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import { effectiveBarkEmergencyExitMaxFeeRate } from '@/lib/bark/bark-emergency-exit-automated-fee'
 import {
   syncBarkEmergencyExitAutomation,
   stopBarkEmergencyExitAutomation,
 } from '@/lib/bark/bark-emergency-exit-automation'
+import {
+  barkQueryFnForScope,
+  barkScopeQueryKey,
+  withCapturedBarkWorker,
+} from '@/lib/bark/bark-wallet-queries'
 import { isBarkNetworkMode } from '@/lib/bark/bark-utils'
 import { errorMessage } from '@/lib/shared/utils'
 import {
@@ -15,49 +19,28 @@ import {
   resolveAutomatedStepFeeRateSatPerVb,
 } from '@/lib/onchain/automated-step-fee-rate'
 import { DEFAULT_BARK_EMERGENCY_EXIT_FEE_PRESET } from '@/lib/wallet/wallet-domain-types'
+import { getActiveBarkDashboardScope } from '@/lib/wallet/session/active-dashboard-scopes'
+import type { BarkRailScope } from '@/lib/wallet/lifecycle/bark-rail-types'
 import {
   clearBarkEmergencyExitAutomationPause,
   pauseBarkEmergencyExitAutomation,
   useBarkEmergencyExitAutomationStore,
 } from '@/stores/barkEmergencyExitAutomationStore'
-import { useFeatureStore } from '@/stores/featureStore'
-import { selectCommittedNetworkMode, useWalletStore, type NetworkMode } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
 import type { BarkEmergencyExitFeePrefs, PendingEmergencyClaim } from '@/workers/bark-api'
 import { getBarkWorker } from '@/workers/bark-factory'
 
-export function barkPendingEmergencyClaimQueryKey(
-  walletId: number | null,
-  networkMode: string,
-) {
-  return ['bark', 'pending-emergency-claim', walletId, networkMode] as const
+export function barkPendingEmergencyClaimQueryKey(scope: BarkRailScope | null) {
+  return barkScopeQueryKey(scope, 'pending-emergency-claim')
 }
 
-export function barkProceedAutomaticallyQueryKey(
-  walletId: number | null,
-  networkMode: string,
-) {
-  return ['bark', 'proceed-automatically', walletId, networkMode] as const
+export function barkProceedAutomaticallyQueryKey(scope: BarkRailScope | null) {
+  return barkScopeQueryKey(scope, 'proceed-automatically')
 }
 
-export function barkEmergencyExitFeePrefsQueryKey(
-  walletId: number | null,
-  networkMode: string,
-) {
-  return ['bark', 'emergency-exit-fee-prefs', walletId, networkMode] as const
-}
-
-function sessionQueryEnabled(params: {
-  isBarkEnabled: boolean
-  networkMode: NetworkMode
-  loadPhase: string
-  walletId: number | null
-}): boolean {
-  return (
-    params.isBarkEnabled &&
-    isBarkNetworkMode(params.networkMode) &&
-    params.loadPhase === 'loaded' &&
-    params.walletId != null
-  )
+export function barkEmergencyExitFeePrefsQueryKey(scope: BarkRailScope | null) {
+  return barkScopeQueryKey(scope, 'emergency-exit-fee-prefs')
 }
 
 function replaceFeePrefs(
@@ -90,34 +73,31 @@ function writeFeePrefsCache(
  * Start, progress, and claim stay on the page hook.
  */
 export function useBarkEmergencyExitPersistedState() {
-  const networkMode = useWalletStore(selectCommittedNetworkMode)
-  const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
-  const isBarkEnabled = useFeatureStore((featureState) => featureState.isBarkEnabled)
+  const barkScope = useDashboardStore((state) => state.activeDashboardScopes.bark)
+  const gate = useRailQueryGate('bark')
+  const committedNetworkMode = useWalletStore(selectCommittedNetworkMode)
+  const networkMode = barkScope?.networkMode ?? committedNetworkMode
   const feeSelection = useOnchainFeeRateSelection(networkMode)
-  const loadSnapshot = useBarkLoadLifecycleSnapshot()
-  const barkRailLoaded = useIsBarkRailLoaded()
   const queryClient = useQueryClient()
-  const enabled = sessionQueryEnabled({
-    isBarkEnabled,
-    networkMode,
-    loadPhase: barkRailLoaded ? 'loaded' : loadSnapshot.loadPhase,
-    walletId: activeWalletId,
-  })
+  const enabled = gate.enabled && barkScope != null
 
   const pendingClaimQuery = useQuery({
-    queryKey: barkPendingEmergencyClaimQueryKey(activeWalletId, networkMode),
+    queryKey: barkPendingEmergencyClaimQueryKey(barkScope),
     enabled,
-    queryFn: () => getBarkWorker().readPendingEmergencyClaim(),
+    queryFn: () =>
+      barkQueryFnForScope(barkScope, () => getBarkWorker().readPendingEmergencyClaim()),
   })
   const proceedAutomaticallyQuery = useQuery({
-    queryKey: barkProceedAutomaticallyQueryKey(activeWalletId, networkMode),
+    queryKey: barkProceedAutomaticallyQueryKey(barkScope),
     enabled,
-    queryFn: () => getBarkWorker().readProceedAutomatically(),
+    queryFn: () =>
+      barkQueryFnForScope(barkScope, () => getBarkWorker().readProceedAutomatically()),
   })
   const feePrefsQuery = useQuery({
-    queryKey: barkEmergencyExitFeePrefsQueryKey(activeWalletId, networkMode),
+    queryKey: barkEmergencyExitFeePrefsQueryKey(barkScope),
     enabled,
-    queryFn: () => getBarkWorker().readEmergencyExitFeePrefs(),
+    queryFn: () =>
+      barkQueryFnForScope(barkScope, () => getBarkWorker().readEmergencyExitFeePrefs()),
   })
 
   const proceedAutomatically = proceedAutomaticallyQuery.data === true
@@ -155,29 +135,39 @@ export function useBarkEmergencyExitPersistedState() {
   }
 
   async function onProceedAutomaticallyChange(enabledProceeding: boolean) {
-    if (activeWalletId == null || !isBarkNetworkMode(networkMode)) return
-    const queryKey = barkProceedAutomaticallyQueryKey(activeWalletId, networkMode)
-    const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(activeWalletId, networkMode)
+    const operationScope = getActiveBarkDashboardScope()
+    if (operationScope == null || !isBarkNetworkMode(operationScope.networkMode)) return
+    const queryKey = barkProceedAutomaticallyQueryKey(operationScope)
+    const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(operationScope)
     queryClient.setQueryData(queryKey, enabledProceeding)
     try {
-      await getBarkWorker().writeProceedAutomatically(enabledProceeding)
+      await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().writeProceedAutomatically(enabledProceeding),
+      )
       if (enabledProceeding) {
         const maxFeeRate = defaultMaxFeeRateSatPerVb(feeSelection.presetSatPerVbByLabel.High)
-        await getBarkWorker().writeEmergencyExitMaxFeeRate(maxFeeRate)
+        await withCapturedBarkWorker(operationScope, () =>
+          getBarkWorker().writeEmergencyExitMaxFeeRate(maxFeeRate),
+        )
         writeFeePrefsCache(
           queryClient,
           feePrefsKey,
           { maxFeeRateSatPerVb: maxFeeRate },
           automatedFeePresetLabel,
         )
-        void syncBarkEmergencyExitAutomation({ walletId: activeWalletId, networkMode })
+        void syncBarkEmergencyExitAutomation({
+          walletId: operationScope.walletId,
+          networkMode: operationScope.networkMode,
+        })
       } else {
         stopBarkEmergencyExitAutomation()
       }
     } catch (err) {
       queryClient.setQueryData(queryKey, !enabledProceeding)
       if (enabledProceeding) {
-        await getBarkWorker().writeProceedAutomatically(false).catch(() => undefined)
+        await withCapturedBarkWorker(operationScope, () =>
+          getBarkWorker().writeProceedAutomatically(false),
+        ).catch(() => undefined)
       }
       toast.error(errorMessage(err) || 'Could not save automatic proceeding')
     }
@@ -186,10 +176,13 @@ export function useBarkEmergencyExitPersistedState() {
   async function onAutomaticFeePresetChange(
     feePresetLabel: BarkEmergencyExitFeePrefs['feePresetLabel'],
   ) {
-    if (activeWalletId == null) return
-    const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(activeWalletId, networkMode)
+    const operationScope = getActiveBarkDashboardScope()
+    if (operationScope == null) return
+    const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(operationScope)
     try {
-      await getBarkWorker().writeEmergencyExitFeePreset(feePresetLabel)
+      await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().writeEmergencyExitFeePreset(feePresetLabel),
+      )
       writeFeePrefsCache(queryClient, feePrefsKey, { feePresetLabel }, feePresetLabel)
       clearBarkEmergencyExitAutomationPause()
     } catch (err) {
@@ -198,10 +191,13 @@ export function useBarkEmergencyExitPersistedState() {
   }
 
   async function onMaxFeeRateChange(nextMaxFeeRateSatPerVb: number) {
-    if (activeWalletId == null) return
-    const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(activeWalletId, networkMode)
+    const operationScope = getActiveBarkDashboardScope()
+    if (operationScope == null) return
+    const feePrefsKey = barkEmergencyExitFeePrefsQueryKey(operationScope)
     try {
-      await getBarkWorker().writeEmergencyExitMaxFeeRate(nextMaxFeeRateSatPerVb)
+      await withCapturedBarkWorker(operationScope, () =>
+        getBarkWorker().writeEmergencyExitMaxFeeRate(nextMaxFeeRateSatPerVb),
+      )
       writeFeePrefsCache(
         queryClient,
         feePrefsKey,

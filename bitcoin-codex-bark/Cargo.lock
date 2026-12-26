@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "bitcoin-codex-wasm-sleep"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "js-sys",
  "wasm-bindgen",

@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use bitcoin::Network;
 use serde::{Deserialize, Serialize};
 
@@ -10,10 +12,10 @@ pub enum AddressType {
     Segwit,
 }
 
-impl TryFrom<&str> for AddressType {
-    type Error = CryptoError;
+impl FromStr for AddressType {
+    type Err = CryptoError;
 
-    fn try_from(address_type_str: &str) -> Result<Self, Self::Error> {
+    fn from_str(address_type_str: &str) -> Result<Self, Self::Err> {
         match address_type_str {
             "taproot" => Ok(AddressType::Taproot),
             "segwit" => Ok(AddressType::Segwit),
@@ -60,10 +62,10 @@ impl From<Network> for BitcoinNetwork {
     }
 }
 
-impl TryFrom<&str> for BitcoinNetwork {
-    type Error = CryptoError;
+impl FromStr for BitcoinNetwork {
+    type Err = CryptoError;
 
-    fn try_from(network_str: &str) -> Result<Self, Self::Error> {
+    fn from_str(network_str: &str) -> Result<Self, Self::Err> {
         match network_str {
             "bitcoin" => Ok(BitcoinNetwork::Bitcoin),
             "testnet" => Ok(BitcoinNetwork::Testnet),

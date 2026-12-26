@@ -126,10 +126,10 @@ export function useCompleteUnilateralExitFlow() {
         destinationAddress: completeDestination.trim(),
         feeRateSatPerVb: completionFeeRateSatPerVb,
       })
-      .then((sweepTxid) => {
+      .then(({ txid }) => {
         void navigate({
           to: '/wallet/management',
-          search: { completedExitTxid: sweepTxid },
+          search: { completedExitTxid: txid },
         })
       })
       .catch(() => {

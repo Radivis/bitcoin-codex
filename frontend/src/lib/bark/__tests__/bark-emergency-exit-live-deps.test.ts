@@ -19,11 +19,18 @@ const cryptoWorkerMock = vi.hoisted(() => ({
   broadcastTransaction: vi.fn(),
 }))
 
-vi.mock('@/stores/walletStore', () => ({
-  useWalletStore: {
-    getState: () => walletState,
-  },
-}))
+vi.mock('@/stores/walletStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/stores/walletStore')>()
+  return {
+    ...actual,
+    useWalletStore: {
+      getState: () => walletState,
+    },
+    getCommittedNetworkMode: () => walletState.networkMode,
+    getCommittedAddressType: () => 'taproot',
+    getCommittedAccountId: () => 0,
+  }
+})
 
 vi.mock('@/lib/wallet/lifecycle/bark-sync-lifecycle-orchestrator', () => ({
   orchestrateBarkSync: syncMock,
@@ -57,6 +64,11 @@ vi.mock('@/lib/wallet/wallet-utils', () => ({
 
 import { barkEmergencyExitClaimDeps } from '@/lib/bark/bark-emergency-exit-live-deps'
 import { claimBarkEmergencyExits } from '@/lib/bark/perform-bark-emergency-exit'
+import {
+  replaceBarkLoadLifecycleSnapshotForTests,
+  resetBarkLoadLifecycleStateForTests,
+} from '@/lib/wallet/lifecycle/bark-load-lifecycle-orchestrator'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 describe('barkEmergencyExitClaimDeps', () => {
   beforeEach(() => {
@@ -64,6 +76,20 @@ describe('barkEmergencyExitClaimDeps', () => {
     customEsploraUrlState.current = null
     walletState.activeWalletId = 1
     walletState.networkMode = 'signet'
+    resetBarkLoadLifecycleStateForTests()
+    useDashboardStore.getState().setActiveDashboardScopes({
+      onchain: null,
+      lightning: null,
+      arkade: null,
+      bark: { walletId: 1, networkMode: 'signet' },
+    })
+    replaceBarkLoadLifecycleSnapshotForTests({
+      loadPhase: 'loaded',
+      networkMode: 'signet',
+      railScope: { walletId: 1, networkMode: 'signet' },
+      errorMessage: null,
+      receiveKeyIndex: 0,
+    })
     barkWorkerMock.readPendingEmergencyClaim.mockResolvedValue(null)
     barkWorkerMock.drainEmergencyExits.mockResolvedValue({
       psbtHex: '00',

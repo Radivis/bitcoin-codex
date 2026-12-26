@@ -136,6 +136,7 @@ vi.mock('@/hooks/useArkadeLifecycleSnapshots', () => ({
   useArkadeRailSnapshot: () => arkadeLifecycleState.rail,
   useArkadeLoadLifecycleSnapshot: () => arkadeLifecycleState.load,
   useArkadeSyncLifecycleSnapshot: () => arkadeLifecycleState.sync,
+  useIsArkadeSessionReady: () => arkadeLifecycleState.load.loadPhase === 'loaded',
 }))
 
 vi.mock('@/hooks/useRailManualSyncMutations', () => ({

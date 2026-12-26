@@ -8,7 +8,6 @@ import { isValidSendAmountSats } from '@/lib/wallet/send/send-amount-validation'
 import { useLightningPayMutation } from '@/hooks/useLightningMutations'
 import { useSendLightningBalances } from '@/hooks/useSendLightningBalances'
 import {
-  isLightningSupported,
   isValidBolt11Invoice,
   isLightningAddress,
   isLnurlPayDestination,
@@ -31,6 +30,7 @@ import {
 } from '@/lib/lightning/send-flow-validation'
 import { msatsAmountNumberFromSatsExact, MAX_SATS_MSAT_AMOUNT_NUMBER } from '@/lib/wallet/bitcoin-utils'
 import type { ConnectedLightningWallet } from '@/lib/lightning/lightning-backend-service'
+import { useRailQueryGate } from '@/hooks/useRailQueryGate'
 import type { NetworkMode } from '@/stores/walletStore'
 
 function invoiceNeedsSignetFamilyConfirmation(
@@ -43,23 +43,19 @@ function invoiceNeedsSignetFamilyConfirmation(
 }
 
 export function useSendFlowLightning({
-  isLightningEnabled,
   networkMode,
-  activeWalletId,
   connectedLightningWallets,
   normalizedRecipient,
   amountSats,
   onchainAddressValid,
 }: {
-  isLightningEnabled: boolean
   networkMode: NetworkMode
-  activeWalletId: number | null
   connectedLightningWallets: ConnectedLightningWallet[]
   normalizedRecipient: string
   amountSats: number
   onchainAddressValid?: boolean
 }) {
-  const lightningAvailable = isLightningEnabled && isLightningSupported(networkMode)
+  const lightningAvailable = useRailQueryGate('lightning').desired != null
   const [isResolvingLightningPayee, setIsResolvingLightningPayee] =
     useState(false)
 
@@ -78,9 +74,6 @@ export function useSendFlowLightning({
     selectedLnBalanceSats,
     hasLightningWalletSelected,
   } = useSendLightningBalances({
-    isLightningEnabled,
-    networkMode,
-    activeWalletId,
     connectedLightningWallets,
     isLightningSendMode,
   })

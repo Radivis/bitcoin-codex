@@ -43,7 +43,6 @@ const findActiveArkadeAccountSummaryMock = vi.hoisted(() => vi.fn())
 const ensureSecretsChannelMock = vi.hoisted(() => vi.fn())
 const ensureArkadeWorkerSecretsChannelMock = vi.hoisted(() => vi.fn())
 const terminateArkadeWorkerMock = vi.hoisted(() => vi.fn())
-const removeArkadeDashboardQueriesMock = vi.hoisted(() => vi.fn())
 const removeArkadeDashboardSyncQueriesMock = vi.hoisted(() => vi.fn())
 const clearArkadeDashboardStoreMock = vi.hoisted(() => vi.fn())
 const ensureArkadeEncryptedSecretsHostMock = vi.hoisted(() => vi.fn())
@@ -135,11 +134,6 @@ vi.mock('@/lib/arkade/arkade-accounts', async (importOriginal) => {
       ensureArkadeAccountMock(...args),
   }
 })
-
-vi.mock('@/lib/arkade/arkade-query-keys', () => ({
-  removeArkadeDashboardQueries: (...args: unknown[]) =>
-    removeArkadeDashboardQueriesMock(...args),
-}))
 
 vi.mock('@/lib/arkade/arkade-encrypted-persistence-manager', () => ({
   saveLastSuccessfulOperatorSyncAtEncrypted: vi.fn().mockResolvedValue(undefined),
@@ -360,7 +354,6 @@ describe('openArkadeSessionForWallet (integration)', () => {
     expect(workerMocks.flushSdkPersistence).not.toHaveBeenCalled()
     expect(workerMocks.closeSession).not.toHaveBeenCalled()
     expect(terminateArkadeWorkerMock).toHaveBeenCalledTimes(1)
-    expect(removeArkadeDashboardQueriesMock).toHaveBeenCalledTimes(1)
     expect(removeArkadeDashboardSyncQueriesMock).toHaveBeenCalledTimes(1)
     expect(clearArkadeDashboardStoreMock).toHaveBeenCalledTimes(1)
   })

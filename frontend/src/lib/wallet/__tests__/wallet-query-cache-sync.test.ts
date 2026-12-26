@@ -41,7 +41,7 @@ describe('invalidateWalletRelatedQueries', () => {
       accountId: 0,
       lockUnlockInProgress: false,
     })
-    const lightningHistoryKey = [...LIGHTNING_DASHBOARD_QUERY_KEY, 'history', 'fp1'] as const
+    const lightningHistoryKey = [...LIGHTNING_DASHBOARD_QUERY_KEY, '1:testnet', 'history', 'fp1'] as const
     const esploraFeePresetsKey = [...ESPLORA_FEE_PRESETS_QUERY_KEY, 'testnet'] as const
     const lnBalanceKey = lnWalletBalanceQueryKey({
       connectionId: 'conn-1',

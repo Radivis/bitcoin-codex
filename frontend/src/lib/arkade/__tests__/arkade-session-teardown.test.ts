@@ -16,10 +16,6 @@ vi.mock('@/lib/arkade/arkade-dashboard-sync', () => ({
   removeArkadeDashboardSyncQueries: vi.fn(),
 }))
 
-vi.mock('@/lib/arkade/arkade-query-keys', () => ({
-  removeArkadeDashboardQueries: vi.fn(),
-}))
-
 vi.mock('@/lib/wallet/lifecycle/arkade-load-lifecycle-orchestrator', () => ({
   forceResetArkadeLoadLifecycleForTeardown: vi.fn(),
 }))

@@ -339,6 +339,9 @@ export async function orchestrateLock(): Promise<void> {
     } finally {
       syncAllRailLifecyclesWithLockPhase('locked')
       setSnapshot({ phase: 'locked', operation: 'none' })
+      const { appQueryClient } = await import('@/lib/shared/app-query-client')
+      await appQueryClient.cancelQueries({ queryKey: ['wallet'] })
+      appQueryClient.removeQueries({ queryKey: ['wallet'] })
     }
     if (lockPurgeError != null) {
       throw lockPurgeError

@@ -43,8 +43,15 @@ vi.mock('@/stores/walletStore', () => ({
       selector(walletStoreState),
     {
       getState: () => walletStoreState,
+      subscribe: () => () => {},
     },
   ),
+  getCommittedNetworkMode: () =>
+    (walletStoreState.networkMode as string | undefined) ?? 'signet',
+  getCommittedAddressType: () =>
+    (walletStoreState.addressType as string | undefined) ?? 'taproot',
+  getCommittedAccountId: () =>
+    (walletStoreState.accountId as number | undefined) ?? 0,
 }))
 
 vi.mock('@/stores/sessionStore', () => ({

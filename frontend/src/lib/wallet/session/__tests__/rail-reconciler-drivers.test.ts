@@ -36,7 +36,6 @@ const activeWalletIdRef = { current: 7 as number | null }
 const syncLightningLoadLifecycleWithLockPhase = vi.fn()
 const syncLightningSyncLifecycleWithLockPhase = vi.fn()
 const syncLightningSaveLifecycleWithLockPhase = vi.fn()
-const removeLightningConnectionsHydrationQueries = vi.fn()
 const reportLightningLoadError = vi.fn()
 const reportArkadeSessionOpenError = vi.fn()
 const reportBarkSessionOpenError = vi.fn()
@@ -154,11 +153,6 @@ vi.mock('@/stores/lightningStore', () => ({
       purgeLightningConnectionsFromMemory,
     }),
   },
-}))
-
-vi.mock('@/lib/lightning/lightning-connections-hydration', () => ({
-  removeLightningConnectionsHydrationQueries: () =>
-    removeLightningConnectionsHydrationQueries(),
 }))
 
 vi.mock('@/lib/wallet/rail-sync-error-toast', () => ({
@@ -328,7 +322,6 @@ describe('productionRailDrivers', () => {
     expect(forceResetLightningLoadLifecycleForTeardown).toHaveBeenCalledTimes(1)
     expect(forceResetLightningSyncLifecycleForTeardown).toHaveBeenCalledTimes(1)
     expect(forceResetLightningSaveLifecycleForTeardown).toHaveBeenCalledTimes(1)
-    expect(removeLightningConnectionsHydrationQueries).toHaveBeenCalledTimes(1)
   })
 
   it('arkade driver start loads and stop awaits closeArkadeSession', async () => {
@@ -409,7 +402,6 @@ describe('productionRailDrivers', () => {
     await expect(productionRailDrivers.lightning.stop()).resolves.toBeUndefined()
 
     expect(forceResetLightningLoadLifecycleForTeardown).toHaveBeenCalledTimes(1)
-    expect(removeLightningConnectionsHydrationQueries).toHaveBeenCalledTimes(1)
   })
 
   it('lightning stop terminates the worker when forgetLightningWallet rejects', async () => {
