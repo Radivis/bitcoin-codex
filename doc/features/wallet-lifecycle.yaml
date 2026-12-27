@@ -579,7 +579,7 @@ feature:
         implemented_by:
           - frontend/src/__tests__/wallet-session-wasm-api.test.ts
       - id: LIFE-WSESS-06
-        description: Worker loadWallet, createWallet, and the create-and-import encrypt paths register a committed WalletSession. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, and P2A CPFP use that handle
+        description: Worker loadWallet and createWallet register a committed WalletSession. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, and P2A CPFP use that handle
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts

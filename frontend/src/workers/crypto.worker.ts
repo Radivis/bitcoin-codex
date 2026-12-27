@@ -225,6 +225,28 @@ async function encryptWalletSecretsPayloadAndMnemonic({
   return { encryptedPayload, encryptedMnemonic };
 }
 
+async function encryptCreatedWalletSecrets(params: {
+  network: BitcoinNetwork;
+  addressType: AddressType;
+  accountId: number;
+  walletResult: CreateWalletResult;
+  mnemonicPlaintext: string;
+}): Promise<{
+  encryptedPayload: EncryptedBlobStoreFields;
+  encryptedMnemonic: EncryptedBlobStoreFields;
+}> {
+  const payload = buildInitialWalletSecretsPayload({
+    network: params.network,
+    addressType: params.addressType,
+    accountId: params.accountId,
+    walletResult: params.walletResult,
+  });
+  return encryptWalletSecretsPayloadAndMnemonic({
+    payload,
+    mnemonicPlaintext: params.mnemonicPlaintext,
+  });
+}
+
 function findDescriptorWalletInPayload({
   payload,
   network,
@@ -1043,25 +1065,13 @@ const cryptoService = {
         ),
       };
     });
-    await registerCommittedWalletSessionFromDescriptors({
-      externalDescriptor: walletResult.externalDescriptor,
-      internalDescriptor: walletResult.internalDescriptor,
-      network,
-      changesetJson: walletResult.changesetJson,
-      useEmptyChain: false,
-    });
-    const payload = buildInitialWalletSecretsPayload({
+    const { encryptedPayload, encryptedMnemonic } = await encryptCreatedWalletSecrets({
       network,
       addressType,
       accountId,
       walletResult,
+      mnemonicPlaintext: mnemonic,
     });
-    const { encryptedPayload, encryptedMnemonic } =
-      await encryptWalletSecretsPayloadAndMnemonic({
-        payload,
-        mnemonicPlaintext: mnemonic,
-      });
-    setActiveWalletSigningContext({ encryptedMnemonic, addressType, accountId });
     return {
       encryptedPayload,
       encryptedMnemonic,
@@ -1089,25 +1099,13 @@ const cryptoService = {
     const walletResult = mapWireCreateWalletResultToDomain(
       walletResultWire as WireCreateWalletResult,
     );
-    await registerCommittedWalletSessionFromDescriptors({
-      externalDescriptor: walletResult.externalDescriptor,
-      internalDescriptor: walletResult.internalDescriptor,
-      network,
-      changesetJson: walletResult.changesetJson,
-      useEmptyChain: false,
-    });
-    const payload = buildInitialWalletSecretsPayload({
+    const { encryptedPayload, encryptedMnemonic } = await encryptCreatedWalletSecrets({
       network,
       addressType,
       accountId,
       walletResult,
+      mnemonicPlaintext: mnemonic,
     });
-    const { encryptedPayload, encryptedMnemonic } =
-      await encryptWalletSecretsPayloadAndMnemonic({
-        payload,
-        mnemonicPlaintext: mnemonic,
-      });
-    setActiveWalletSigningContext({ encryptedMnemonic, addressType, accountId });
     return {
       encryptedPayload,
       encryptedMnemonic,

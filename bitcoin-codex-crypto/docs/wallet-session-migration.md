@@ -68,7 +68,8 @@ The crypto worker holds the committed descriptor wallet as a `WalletSession`. Gl
 **Frontend**
 
 - The crypto worker registers one committed `WalletSession` in JS
-- `loadWallet`, `createWallet`, `createWalletAndEncryptSecrets`, and `importWalletAndEncryptSecrets` open or replace that session
+- `loadWallet` and `createWallet` open or replace that session
+- `createWalletAndEncryptSecrets` and `importWalletAndEncryptSecrets` derive and encrypt without replacing the committed session, so wrap-up can still persist the outgoing wallet; persist then loads the new wallet
 - Committed load, sync, full scan, export, address, balance, send, funding, P2A CPFP, and lab-on-active-wallet calls go through the handle
 - `cryptoStore` keeps the current committed API. Pages do not hold handles
 - Public `openWalletSession` stays the watch-only sidecar used by the mainnet probe

@@ -495,7 +495,8 @@ export interface CryptoService {
   setActiveWalletEncryptedMnemonic(encryptedMnemonic: EncryptedBlobForDb): Promise<void>;
 
   /**
-   * Create wallet (generate mnemonic, create in WASM, encrypt secrets).
+   * Create wallet (generate mnemonic, derive descriptors, encrypt secrets).
+   * Does not replace the committed session; persist loads the new wallet.
    * Returns encrypted blob, wallet result, and mnemonic for one-time backup display.
    */
   createWalletAndEncryptSecrets(
@@ -508,7 +509,8 @@ export interface CryptoService {
   }>;
 
   /**
-   * Import wallet (create in WASM from mnemonic, encrypt secrets).
+   * Import wallet (derive descriptors from mnemonic, encrypt secrets).
+   * Does not replace the committed session; persist loads the new wallet.
    * Mnemonic is passed in and not retained; returns split ciphertexts and wallet result.
    */
   importWalletAndEncryptSecrets(

@@ -75,6 +75,14 @@ function cryptoWorkerSource(): string {
   return readFileSync(join(workersDirectory, '../crypto.worker.ts'), 'utf8')
 }
 
+function cryptoWorkerMethodSource(methodName: string, nextMethodName: string): string {
+  const workerSource = cryptoWorkerSource()
+  return workerSource.slice(
+    workerSource.indexOf(`async ${methodName}`),
+    workerSource.indexOf(`async ${nextMethodName}`),
+  )
+}
+
 async function withHangingEsploraUrl(
   run: (esploraUrl: string) => Promise<void>,
 ): Promise<void> {
@@ -365,6 +373,24 @@ describe('crypto worker WalletSession handle (integration)', () => {
       expect(await cryptoWorkerProxy.getCurrentAddress()).toBe(created.firstAddress)
       void syncDuringHang.catch(() => undefined)
     })
+  })
+
+  it('create and import encrypt paths leave the committed session in place', () => {
+    const createEncryptSource = cryptoWorkerMethodSource(
+      'createWalletAndEncryptSecrets',
+      'importWalletAndEncryptSecrets',
+    )
+    const importEncryptSource = cryptoWorkerMethodSource(
+      'importWalletAndEncryptSecrets',
+      'generateNodeId',
+    )
+
+    expect(createEncryptSource).toContain('create_wallet_without_activating')
+    expect(createEncryptSource).not.toContain('registerCommittedWalletSessionFromDescriptors')
+    expect(createEncryptSource).not.toContain('setActiveWalletSigningContext')
+    expect(importEncryptSource).toContain('create_wallet_without_activating')
+    expect(importEncryptSource).not.toContain('registerCommittedWalletSessionFromDescriptors')
+    expect(importEncryptSource).not.toContain('setActiveWalletSigningContext')
   })
 
   it('public sidecar handle stays watch-only', async () => {
