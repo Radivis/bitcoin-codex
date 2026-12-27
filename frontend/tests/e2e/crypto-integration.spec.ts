@@ -1,4 +1,17 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
+
+const CRYPTO_INTEGRATION_SESSION_PASSWORD = 'crypto-integration-fixture-password'
+
+/**
+ * createWallet encrypts the mnemonic for its signing context, so it needs an active secrets session.
+ * The `.ts` import path reaches the same encryption worker that hosts the crypto worker.
+ */
+async function beginCryptoIntegrationSecretsSession(page: Page): Promise<void> {
+  await page.evaluate(async (sessionPassword) => {
+    const { getEncryptionWorker } = await import('/src/workers/encryption-factory.ts')
+    await getEncryptionWorker().beginSecretsSession(sessionPassword)
+  }, CRYPTO_INTEGRATION_SESSION_PASSWORD)
+}
 
 test.describe('Crypto Worker Integration', () => {
   test.setTimeout(60_000)
@@ -9,6 +22,7 @@ test.describe('Crypto Worker Integration', () => {
   })
 
   test('wallet creation flow via worker', async ({ page }) => {
+    await beginCryptoIntegrationSecretsSession(page)
     const result = await page.evaluate(async () => {
       const store = (window as Window & { __zustand_cryptoStore?: unknown }).__zustand_cryptoStore
       if (!store) {
@@ -96,62 +110,53 @@ test.describe('Crypto Worker Integration', () => {
   })
 
   test('address generation returns different addresses', async ({ page }) => {
+    await beginCryptoIntegrationSecretsSession(page)
     const result = await page.evaluate(async () => {
-      try {
-        const { useCryptoStore } = await import('/src/stores/cryptoStore')
-        const state = useCryptoStore.getState()
-        const mnemonic = await state.generateMnemonic(12)
-        await state.createWallet({
-          mnemonic,
-          network: 'signet',
-          addressType: 'taproot',
-          accountId: 0,
-        })
-        const addr1 = await state.getNewAddress()
-        const addr2 = await state.getNewAddress()
-        return { addr1, addr2, different: addr1 !== addr2 }
-      } catch {
-        return null
-      }
+      const { useCryptoStore } = await import('/src/stores/cryptoStore')
+      const state = useCryptoStore.getState()
+      const mnemonic = await state.generateMnemonic(12)
+      await state.createWallet({
+        mnemonic,
+        network: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      })
+      const addr1 = await state.getNewAddress()
+      const addr2 = await state.getNewAddress()
+      return { addr1, addr2, different: addr1 !== addr2 }
     })
 
-    if (result) {
-      expect(result.different).toBe(true)
-      expect(result.addr1).toBeTruthy()
-      expect(result.addr2).toBeTruthy()
-    }
+    expect(result.different).toBe(true)
+    expect(result.addr1).toBeTruthy()
+    expect(result.addr2).toBeTruthy()
   })
 
   test('changeset persistence round-trip', async ({ page }) => {
+    await beginCryptoIntegrationSecretsSession(page)
     const result = await page.evaluate(async () => {
-      try {
-        const { useCryptoStore } = await import('/src/stores/cryptoStore')
-        const state = useCryptoStore.getState()
-        const mnemonic = await state.generateMnemonic(12)
-        await state.createWallet({
-          mnemonic,
-          network: 'signet',
-          addressType: 'taproot',
-          accountId: 0,
-        })
-        const changeset = await state.exportChangeset()
-        const parsed = JSON.parse(changeset)
-        return {
-          isValidJson: typeof parsed === 'object',
-          hasChangeset: changeset.length > 2,
-        }
-      } catch {
-        return null
+      const { useCryptoStore } = await import('/src/stores/cryptoStore')
+      const state = useCryptoStore.getState()
+      const mnemonic = await state.generateMnemonic(12)
+      await state.createWallet({
+        mnemonic,
+        network: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      })
+      const changeset = await state.exportChangeset()
+      const parsed = JSON.parse(changeset)
+      return {
+        isValidJson: typeof parsed === 'object',
+        hasChangeset: changeset.length > 2,
       }
     })
 
-    if (result) {
-      expect(result.isValidJson).toBe(true)
-      expect(result.hasChangeset).toBe(true)
-    }
+    expect(result.isValidJson).toBe(true)
+    expect(result.hasChangeset).toBe(true)
   })
 
   test('error handling for invalid mnemonic', async ({ page }) => {
+    await beginCryptoIntegrationSecretsSession(page)
     const result = await page.evaluate(async () => {
       try {
         const { useCryptoStore } = await import('/src/stores/cryptoStore')
