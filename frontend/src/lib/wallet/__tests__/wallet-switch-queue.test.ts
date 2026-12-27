@@ -120,6 +120,7 @@ import {
   orchestrateOnchainLoad,
   resetOnchainLoadLifecycleStateForTests,
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import * as onchainSyncOrchestrator from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import {
   resetLockLifecycleStateForTests,
   syncLockLifecycleFromWalletStore,
@@ -209,6 +210,21 @@ describe('wallet switch queue and abort', () => {
     loadWallet.mockClear()
     updateDescriptorWalletChangeset.mockClear()
   }
+
+  it('wallet switch detaches the in-flight scan before loadWallet replaces it', async () => {
+    await unlockLoadedWallet(2)
+    const detach = vi.spyOn(
+      onchainSyncOrchestrator,
+      'detachInFlightOnchainSyncForWalletReplacement',
+    )
+
+    await prepareActiveWalletSwitch(4)
+
+    expect(detach).toHaveBeenCalledTimes(1)
+    expect(detach.mock.invocationCallOrder[0]).toBeLessThan(
+      loadWallet.mock.invocationCallOrder[0],
+    )
+  })
 
   it('overlapping wallet switches do not persist the previous WASM changeset under the in-flight wallet', async () => {
     await unlockLoadedWallet(2)

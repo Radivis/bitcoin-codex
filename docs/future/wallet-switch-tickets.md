@@ -1,6 +1,6 @@
 # Wallet switch: sequenced tickets
 
-Planning note. WSW-01 through WSW-03 have landed. The tickets below are the remaining cleanup and product work that should land before wallet switching is treated as mature as network switching.
+Planning note. WSW-01 through WSW-09* have landed. WSW-10 through much of WSW-12 landed during the WSW-06 review: unlocked wallet switch now wraps up, persists the outgoing descriptor, stays unlocked, loads the target wallet, and shares the network-switch queue. This pass is the WSW-10 gap close. Remaining product work is the WSW-12 leftovers (placeholders, phase copy, shared mutation) and WSW-13.
 
 Related:
 
@@ -19,7 +19,7 @@ Each ticket writes or extends the yaml contracts first, then follows the TDD pro
 
 ## Why this order
 
-Wallet switching today sets `activeWalletId` and stays unlocked. The reconciler restarts rails for the new wallet. It does not persist the outgoing BDK changeset, does not go through `orchestrateLock`, and does not unload the crypto worker. Network switching already saves, loads, commits, and stays unlocked.
+Wallet switching now wraps up the outgoing on-chain load and save, persists that wallet's changeset, stays unlocked, loads the target descriptor, and lets the reconciler restart rails for the new wallet. Network switching already saved, loaded, committed, and stayed unlocked. The remaining gap is making wallet switch as complete as network switch for placeholders, phase copy, a shared mutation, and the locked, near-zero, overlap, and delete-intent paths.
 
 Two cleanups make that product work safe:
 
@@ -180,6 +180,8 @@ First product ticket. Unlocked wallet switch wraps up on-chain load and save, ex
 A failed persist does not change `activeWalletId`. In-flight Esplora work for the outgoing wallet is detached the same way network switch detaches it.
 
 This ticket may still lock and bootstrap. The save is the invariant.
+
+Landed during the WSW-06 review. The WSW-10 gap close locks the outgoing descriptor key, the persist-before-identity order, the sync-error skip, the failed-persist invariant, and detach-before-`loadWallet`.
 
 ---
 

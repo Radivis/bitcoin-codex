@@ -52,6 +52,20 @@ describe('persistOutgoingOnchainChangesetForWalletChange', () => {
     })
   })
 
+  it('persistOutgoing writes the outgoing wallet descriptor key', async () => {
+    noteOnchainWasmDescriptorScope({ walletId: 4, ...TAPROOT_SCOPE })
+
+    await persistOutgoingOnchainChangesetForWalletChange()
+
+    expect(updateDescriptorWalletChangeset).toHaveBeenCalledWith({
+      walletId: 4,
+      network: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+      changesetJson: '{"wasm":true}',
+    })
+  })
+
   it('persistOutgoing skips the write when WASM holds another wallet', async () => {
     noteOnchainWasmDescriptorScope({ walletId: 2, ...TAPROOT_SCOPE })
 

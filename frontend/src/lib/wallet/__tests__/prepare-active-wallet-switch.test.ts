@@ -220,12 +220,13 @@ describe('prepareActiveWalletSwitch', () => {
     expect(callOrder.indexOf('wrapUp')).toBeGreaterThanOrEqual(0)
     expect(callOrder.indexOf('persist')).toBeGreaterThan(callOrder.indexOf('wrapUp'))
     expect(callOrder.indexOf('setActiveWallet')).toBeGreaterThan(callOrder.indexOf('persist'))
-    expect(mockUpdateDescriptorWalletChangeset).toHaveBeenCalledWith(
-      expect.objectContaining({
-        walletId: 1,
-        changesetJson: '{"wallet":1}',
-      }),
-    )
+    expect(mockUpdateDescriptorWalletChangeset).toHaveBeenCalledWith({
+      walletId: 1,
+      network: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+      changesetJson: '{"wallet":1}',
+    })
   })
 
   it('prepareActiveWalletSwitch persist failure does not change wallet id', async () => {
