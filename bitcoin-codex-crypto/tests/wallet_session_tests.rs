@@ -2,23 +2,31 @@
 
 mod common;
 
+use std::str::FromStr;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use bdk_wallet::chain::Merge;
 use bdk_wallet::chain::{BlockId, ConfirmationBlockTime, TxUpdate};
 use bdk_wallet::{ChangeSet, KeychainKind, Update, Wallet};
+use bitcoin::consensus::encode::{deserialize_hex, serialize_hex};
 use bitcoin::hashes::Hash;
-use bitcoin::{Amount, BlockHash, OutPoint, Transaction, TxIn, TxOut, Txid, transaction};
+use bitcoin::{
+    Address, Amount, BlockHash, Network, OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid,
+    transaction,
+};
 use mockall::mock;
 
 use bitcoin_codex_crypto::blockchain::BlockchainClient;
 use bitcoin_codex_crypto::error::{
-    CODE_ESPLORA_NETWORK_MISMATCH, CODE_SIGNING_KEY_MISMATCH, CryptoError,
+    CODE_ESPLORA_NETWORK_MISMATCH, CODE_SIGNING_KEY_MISMATCH, CODE_TRANSACTION, CryptoError,
 };
+use bitcoin_codex_crypto::p2a_cpfp::is_pay_to_anchor_cpfp_child;
 use bitcoin_codex_crypto::types::{AddressType, BitcoinNetwork};
 use bitcoin_codex_crypto::wallet;
-use bitcoin_codex_crypto::wallet_session::{WalletSession, open_wallet_from_descriptors};
+use bitcoin_codex_crypto::wallet_session::{
+    SessionLabSignParams, WalletSession, open_wallet_from_descriptors,
+};
 use common::wallet_fixtures::{
     DEFAULT_ACCOUNT_ID, DEFAULT_ADDRESS_TYPE, DEFAULT_NETWORK, TEST_MNEMONIC_12, TEST_MNEMONIC_24,
     create_test_wallet, descriptors_for_test, fund_test_wallet,
@@ -30,9 +38,17 @@ const FUNDED_SESSION_SATS: u64 = 50_000;
 const SESSION_SEND_AMOUNT_SATS: u64 = 10_000;
 const SESSION_SEND_FEE_RATE: f64 = 2.0;
 const SESSION_SEND_RECIPIENT: &str = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+const SESSION_MAINNET_RECIPIENT: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const FUNDING_BLOCK_HEIGHT: u32 = 1_000;
 const FUNDING_CONFIRMATION_TIME: u64 = 1_700_000_000;
 const MUTINYNET_TIP_HEIGHT: u32 = 3_547_496;
+const P2A_CHILD_FEE_RATE: f64 = 2.0;
+const LAB_UTXO_SATS: u64 = 50_000;
+const LAB_PAYMENT_SATS: u64 = 40_000;
+const LAB_FEE_RATE: f64 = 1.0;
+const LAB_PAYMENT_ADDRESS: &str = "bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080";
+const LAB_FOREIGN_TXID_HEX: &str =
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 mock! {
     pub SessionBlockchain {}
@@ -431,9 +447,13 @@ async fn session_full_scan_rejects_mutinynet_tip_for_signet_session() {
 }
 
 fn create_mnemonic_session() -> (WalletSession, String) {
+    create_mnemonic_session_on(DEFAULT_NETWORK)
+}
+
+fn create_mnemonic_session_on(network: BitcoinNetwork) -> (WalletSession, String) {
     let (mut session, create_result) = WalletSession::create_from_mnemonic(
         TEST_MNEMONIC_12,
-        DEFAULT_NETWORK,
+        network,
         DEFAULT_ADDRESS_TYPE,
         DEFAULT_ACCOUNT_ID,
     )
@@ -443,6 +463,49 @@ fn create_mnemonic_session() -> (WalletSession, String) {
         .expect("export created session changeset");
     assert_eq!(changeset_json, create_result.changeset_json);
     (session, create_result.first_address)
+}
+
+fn funded_mnemonic_session() -> WalletSession {
+    let (mut session, _) = create_mnemonic_session();
+    fund_test_wallet(session.wallet_mut(), FUNDED_SESSION_SATS);
+    session
+}
+
+fn session_lists_txid(session: &WalletSession, txid: &str) -> bool {
+    session
+        .get_transaction_list()
+        .iter()
+        .any(|row| row.txid == txid)
+}
+
+fn parent_with_pay_to_anchor() -> Transaction {
+    Transaction {
+        version: transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![TxIn {
+            previous_output: OutPoint::new(Txid::from_byte_array([2u8; 32]), 0),
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: Amount::ZERO,
+            script_pubkey: ScriptBuf::new_p2a(),
+        }],
+    }
+}
+
+fn lab_script_pubkey_hex(address: &str) -> String {
+    let parsed_address = Address::from_str(address)
+        .expect("lab address")
+        .require_network(Network::Regtest)
+        .expect("lab address is regtest");
+    hex::encode(parsed_address.script_pubkey().as_bytes())
+}
+
+fn lab_foreign_utxo_json(address: &str) -> String {
+    format!(
+        r#"[{{"txid":"{LAB_FOREIGN_TXID_HEX}","vout":0,"amount_sats":{LAB_UTXO_SATS},"script_pubkey_hex":"{}","address":"{address}"}}]"#,
+        lab_script_pubkey_hex(address)
+    )
 }
 
 #[test]
@@ -496,8 +559,7 @@ fn two_sessions_reveal_independently() {
 
 #[test]
 fn session_prepare_and_sign_funded_send() {
-    let (mut session, _) = create_mnemonic_session();
-    fund_test_wallet(session.wallet_mut(), FUNDED_SESSION_SATS);
+    let mut session = funded_mnemonic_session();
     assert_eq!(session.get_balance().confirmed_sats, FUNDED_SESSION_SATS);
     assert_eq!(session.list_wallet_utxos().len(), 1);
     assert_eq!(session.get_transaction_list().len(), 1);
@@ -526,8 +588,7 @@ fn session_prepare_and_sign_funded_send() {
 
 #[test]
 fn session_sign_rejects_mismatched_mnemonic() {
-    let (mut session, _) = create_mnemonic_session();
-    fund_test_wallet(session.wallet_mut(), FUNDED_SESSION_SATS);
+    let mut session = funded_mnemonic_session();
     let prepared = session
         .prepare_onchain_send(
             SESSION_SEND_RECIPIENT,
@@ -547,4 +608,120 @@ fn session_sign_rejects_mismatched_mnemonic() {
         )
         .expect_err("a mnemonic that does not match the session descriptors must fail");
     assert_eq!(error.code(), CODE_SIGNING_KEY_MISMATCH);
+}
+
+#[test]
+fn session_prepare_rejects_mainnet_address_on_testnet_session() {
+    let mut session = funded_mnemonic_session();
+    let error = session
+        .prepare_onchain_send(
+            SESSION_MAINNET_RECIPIENT,
+            SESSION_SEND_AMOUNT_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect_err("a testnet session must reject a mainnet destination");
+    assert_eq!(error.code(), CODE_TRANSACTION);
+}
+
+#[test]
+fn session_sign_funding_psbt_then_apply_inserts_unconfirmed() {
+    let mut session = funded_mnemonic_session();
+    let prepared = session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            SESSION_SEND_AMOUNT_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect("prepare funded session send");
+
+    let signed = session
+        .sign_funding_psbt(
+            &prepared.psbt_base64,
+            TEST_MNEMONIC_12,
+            DEFAULT_ADDRESS_TYPE,
+            DEFAULT_ACCOUNT_ID,
+        )
+        .expect("sign funding psbt");
+    assert!(
+        signed.psbt_base64.parse::<bitcoin::Psbt>().is_ok(),
+        "signed funding PSBT must stay parseable"
+    );
+    assert!(
+        !session_lists_txid(&session, &signed.txid),
+        "signing must not insert the funding transaction"
+    );
+
+    session
+        .apply_unconfirmed_funding_transaction(&signed.raw_tx_hex, FUNDING_CONFIRMATION_TIME)
+        .expect("apply unconfirmed funding");
+    assert!(
+        session_lists_txid(&session, &signed.txid),
+        "applied funding transaction must be visible to the session"
+    );
+}
+
+#[test]
+fn session_sign_p2a_cpfp_child() {
+    let mut session = funded_mnemonic_session();
+    let parent = parent_with_pay_to_anchor();
+    let child_hex = session
+        .sign_p2a_cpfp_child(
+            &serialize_hex(&parent),
+            P2A_CHILD_FEE_RATE,
+            TEST_MNEMONIC_12,
+            DEFAULT_ADDRESS_TYPE,
+            DEFAULT_ACCOUNT_ID,
+        )
+        .expect("sign P2A CPFP child");
+    let child: Transaction = deserialize_hex(&child_hex).expect("child hex");
+    assert_eq!(child.version, transaction::Version(3));
+    assert!(
+        child
+            .input
+            .iter()
+            .any(|input| input.previous_output.txid == parent.compute_txid()),
+        "child must spend the parent anchor"
+    );
+    assert!(is_pay_to_anchor_cpfp_child(&child));
+}
+
+#[test]
+fn session_lab_draft_and_sign() {
+    let (mut session, first_address) = create_mnemonic_session_on(BitcoinNetwork::Regtest);
+    let utxos_json = lab_foreign_utxo_json(&first_address);
+    let change_address = session
+        .get_lab_change_address()
+        .expect("lab change address");
+
+    let draft = session
+        .draft_lab_psbt_transaction(
+            &utxos_json,
+            LAB_PAYMENT_ADDRESS,
+            LAB_PAYMENT_SATS,
+            LAB_FEE_RATE,
+            &change_address,
+            false,
+        )
+        .expect("draft lab psbt");
+    assert!(!draft.psbt_base64.is_empty());
+
+    let signed = session
+        .build_and_sign_lab_transaction(SessionLabSignParams {
+            utxos_json: &utxos_json,
+            to_address: LAB_PAYMENT_ADDRESS,
+            amount_sats: LAB_PAYMENT_SATS,
+            fee_rate_sat_per_vb: LAB_FEE_RATE,
+            change_address: &change_address,
+            apply_change_free_bump: false,
+            mnemonic: TEST_MNEMONIC_12,
+            address_type: DEFAULT_ADDRESS_TYPE,
+            account_id: DEFAULT_ACCOUNT_ID,
+        })
+        .expect("build and sign lab transaction");
+    assert!(!signed.signed_tx_hex.is_empty());
+    assert!(signed.fee_sats > 0, "lab fee must be positive");
 }

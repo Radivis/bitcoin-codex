@@ -63,7 +63,9 @@ import { sumMainnetOnChainBalanceFromEncryptedPayload as sumMainnetBalanceFromPa
 import { applyPendingWalletDataMigrationsEncrypted } from '@/workers/wallet-data-migration-payload';
 import {
   NO_ACTIVE_WALLET_WASM_MESSAGE,
+  SYNC_SUPERSEDED_MESSAGE,
   WASM_CRYPTO_ERROR_CODE_NO_ACTIVE_WALLET,
+  WASM_CRYPTO_ERROR_CODE_SYNC_SUPERSEDED,
   rethrowWasmCryptoErrorForComlink,
 } from '@/lib/shared/wasm-crypto-error';
 import {
@@ -390,6 +392,21 @@ function throwNoCommittedWalletSession(): never {
   };
 }
 
+function throwSyncSuperseded(): never {
+  throw {
+    code: WASM_CRYPTO_ERROR_CODE_SYNC_SUPERSEDED,
+    message: SYNC_SUPERSEDED_MESSAGE,
+  };
+}
+
+function rejectIfCommittedWalletSessionRetired(
+  runtime: CommittedWalletSessionRuntime,
+): void {
+  if (runtime.retired) {
+    throwSyncSuperseded();
+  }
+}
+
 function requireCommittedWalletSessionRuntime(): CommittedWalletSessionRuntime {
   if (committedWalletSessionRuntime == null) {
     throwNoCommittedWalletSession();
@@ -458,6 +475,20 @@ async function registerCommittedWalletSessionFromDescriptors(params: {
   replaceCommittedWalletSession(nextSession);
 }
 
+async function runCommittedWalletSessionWork<T>(
+  runtime: CommittedWalletSessionRuntime,
+  run: (session: CommittedWalletSession) => T | Promise<T>,
+): Promise<T> {
+  try {
+    const result = await run(runtime.session);
+    rejectIfCommittedWalletSessionRetired(runtime);
+    return result;
+  } catch (error) {
+    rejectIfCommittedWalletSessionRetired(runtime);
+    throw error;
+  }
+}
+
 async function withCommittedWalletSession<T>(
   run: (session: CommittedWalletSession) => T | Promise<T>,
 ): Promise<T> {
@@ -465,7 +496,7 @@ async function withCommittedWalletSession<T>(
     const runtime = requireCommittedWalletSessionRuntime();
     beginCommittedWalletSessionWork(runtime);
     try {
-      return await run(runtime.session);
+      return await runCommittedWalletSessionWork(runtime, run);
     } finally {
       endCommittedWalletSessionWork(runtime);
     }

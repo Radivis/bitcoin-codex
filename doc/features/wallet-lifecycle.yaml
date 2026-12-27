@@ -571,7 +571,7 @@ feature:
           - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-04
-        description: The committed frontend wallet uses a worker-held WalletSession for load, sync, full scan, and export. The crypto worker still exposes watch-only session sync on the public ephemeral handle
+        description: The committed frontend wallet uses a worker-held WalletSession for load, sync, full scan, and export. Committed sync or full scan that finishes after loadWallet replaced that session fails with sync_superseded. The crypto worker still exposes watch-only session sync on the public ephemeral handle
         implemented_by:
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-05
@@ -579,7 +579,7 @@ feature:
         implemented_by:
           - frontend/src/__tests__/wallet-session-wasm-api.test.ts
       - id: LIFE-WSESS-06
-        description: Worker loadWallet and createWallet register a committed WalletSession. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, and P2A CPFP use that handle
+        description: Worker loadWallet and createWallet register a committed WalletSession. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, P2A CPFP, and lab use that handle. Prepare and build decode the destination with the session network.
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts

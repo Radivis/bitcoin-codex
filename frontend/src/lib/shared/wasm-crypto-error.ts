@@ -24,7 +24,7 @@ export const WASM_CRYPTO_ERROR_CODE_NO_SIGNING_CONTEXT = 'no_signing_context'
 export const SIGNING_KEYS_UNAVAILABLE_USER_MESSAGE =
   'The loaded wallet is not ready to sign. Lock and unlock the wallet, then try again.'
 
-const SYNC_SUPERSEDED_MESSAGE =
+export const SYNC_SUPERSEDED_MESSAGE =
   'On-chain sync was discarded because the loaded wallet changed'
 
 /** Thrown when an Esplora scan must stop because a different descriptor wallet was loaded. */
