@@ -29,7 +29,7 @@ Each `lab_entities` row is a simulated wallet:
 | `entity_name` | User-chosen name, or null for anonymous (`Anonymous-{id}`) |
 | `is_dead` | Soft-delete flag |
 
-Lab entity wallets are **separate** from the main app's `ACTIVE_WALLET` in the crypto worker.
+Lab entity wallets are **separate** from the main app's committed `WalletSession` in the crypto worker.
 
 ## Runtime vs durable state
 

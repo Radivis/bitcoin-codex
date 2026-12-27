@@ -126,7 +126,7 @@ Only when step 2 finds at least one **Esplora-confirmed** tx that BDK still trea
 4. **`apply_update`** with both `tx_update.anchors` and `chain: Some(...)` — anchor-only updates are not applied without chain extension.
 5. **Up to two passes.** A pass that finds no complete `/tx` anchors yet still continues if Esplora later reports those txs confirmed (so we do not skip the second pass). If unconfirmed UTXOs remain whose Esplora `/tx` status already has a **full confirmed anchor**, sync **fails** with an explicit error (surfaces sync-error instead of silent pending). Genuine **mempool-only** receives (Esplora still unconfirmed) are left pending and sync **succeeds**.
 
-Entry point: `sync_wallet` → `apply_esplora_anchor_reconcile_passes` in [`bitcoin-codex-crypto/src/lib.rs`](../bitcoin-codex-crypto/src/lib.rs).
+Entry point: `WalletSession::sync_wallet` → `apply_esplora_anchor_reconcile_passes_on_wallet` in [`bitcoin-codex-crypto/src/lib.rs`](../bitcoin-codex-crypto/src/lib.rs).
 
 ```mermaid
 sequenceDiagram

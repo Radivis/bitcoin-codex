@@ -1,7 +1,4 @@
-import { readFileSync } from 'node:fs'
 import { createServer, type Server, type ServerResponse } from 'node:http'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { expose, wrap, type Remote } from 'comlink'
 import type { CryptoService, WalletSessionHandle } from '../crypto-api'
@@ -242,11 +239,6 @@ const DUMMY_ENCRYPTED_MNEMONIC = {
   kdfPhc: 'argon2id',
 }
 
-function cryptoWorkerSource(): string {
-  const workersDirectory = dirname(fileURLToPath(import.meta.url))
-  return readFileSync(join(workersDirectory, '../crypto.worker.ts'), 'utf8')
-}
-
 async function withHangingEsploraUrl(
   run: (esploraUrl: string) => Promise<void>,
 ): Promise<void> {
@@ -341,7 +333,7 @@ async function expectBlockchainFailure(operation: Promise<unknown>): Promise<voi
 
 /**
  * Comlink + WASM session handle. Proves LIFE-WSESS-03 / LIFE-WSESS-04:
- * the worker exposes session sync, and a sidecar call does not rewrite the committed slot.
+ * the worker exposes session sync, and a sidecar call does not rewrite the committed session.
  */
 describe('crypto worker WalletSession handle (integration)', () => {
   let cryptoWorkerProxy: Remote<CryptoService>
@@ -426,14 +418,14 @@ describe('crypto worker WalletSession handle (integration)', () => {
     expect(await cryptoWorkerProxy.getBalance()).toEqual(committedBalanceBefore)
   })
 
-  it('session sync works when the global slot is empty', async () => {
-    let globalBalanceError: unknown
+  it('sidecar session works without a committed session and does not register one', async () => {
+    let missingCommittedSessionError: unknown
     try {
       await cryptoWorkerProxy.getBalance()
     } catch (err) {
-      globalBalanceError = err
+      missingCommittedSessionError = err
     }
-    expect(wasmCryptoErrorCode(globalBalanceError)).toBe('no_active_wallet')
+    expect(wasmCryptoErrorCode(missingCommittedSessionError)).toBe('no_active_wallet')
 
     const session = await openSidecarSession(cryptoWorkerProxy)
     try {
@@ -447,13 +439,13 @@ describe('crypto worker WalletSession handle (integration)', () => {
       session.free()
     }
 
-    let globalBalanceAfter: unknown
+    let missingCommittedSessionErrorAfter: unknown
     try {
       await cryptoWorkerProxy.getBalance()
     } catch (err) {
-      globalBalanceAfter = err
+      missingCommittedSessionErrorAfter = err
     }
-    expect(wasmCryptoErrorCode(globalBalanceAfter)).toBe('no_active_wallet')
+    expect(wasmCryptoErrorCode(missingCommittedSessionErrorAfter)).toBe('no_active_wallet')
   })
 
   it('failed session sync leaves the session export unchanged', async () => {
@@ -480,18 +472,16 @@ describe('crypto worker WalletSession handle (integration)', () => {
     }
   })
 
-  it('committed createWallet registers a session instead of the global slot', async () => {
-    const workerSource = cryptoWorkerSource()
-    expect(workerSource).toContain('committedWalletSession')
-    expect(workerSource).not.toContain('wasmModule.load_wallet')
-    expect(workerSource).not.toMatch(/wasmModule\.create_wallet\(/)
-
-    await loadCommittedTaprootWallet(cryptoWorkerProxy)
-    const balance = await cryptoWorkerProxy.getBalance()
-    expect(balance.totalSats).toBe(0)
+  it('committed createWallet registers a session', async () => {
+    const created = await createCommittedTaprootWallet(cryptoWorkerProxy, 'testnet')
+    await expectCommittedWalletUnchanged(cryptoWorkerProxy, {
+      address: created.firstAddress,
+      changesetJson: created.changesetJson,
+      totalSats: 0,
+    })
   })
 
-  it('committed load export address work with empty global slot', async () => {
+  it('committed load, export, and address work on the committed session', async () => {
     const created = await cryptoWorkerProxy.createWallet({
       mnemonic: TEST_MNEMONIC,
       network: 'testnet',
@@ -516,7 +506,7 @@ describe('crypto worker WalletSession handle (integration)', () => {
     expect(nextAddress).not.toBe(created.firstAddress)
   })
 
-  it('second loadWallet does not change a held sidecar session', async () => {
+  it('replacing the committed session does not change a held sidecar session', async () => {
     await loadCommittedTaprootWallet(cryptoWorkerProxy)
     const sidecar = await openSidecarSession(cryptoWorkerProxy)
     try {

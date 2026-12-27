@@ -1,7 +1,7 @@
-//! BDK wallet sessions that do not use thread-local `ACTIVE_WALLET`.
+//! Self-contained BDK wallet sessions.
 //!
-//! Used for sidecar probes, the committed crypto-worker wallet, and as the migration
-//! path away from implicit global wallet state. See `bitcoin-codex-crypto/docs/wallet-session-migration.md`.
+//! Used for sidecar probes and the committed crypto-worker wallet.
+//! See `bitcoin-codex-crypto/docs/wallet-session-migration.md`.
 
 use bdk_wallet::chain::Merge;
 use bdk_wallet::{ChangeSet, KeychainKind, Update, Wallet};
@@ -20,7 +20,7 @@ use crate::types::{
 };
 use crate::wallet;
 
-/// Open a wallet from descriptors and persisted changeset without touching global state.
+/// Open a wallet from descriptors and persisted changeset.
 pub fn open_wallet_from_descriptors(
     external_descriptor: &str,
     internal_descriptor: &str,
@@ -340,7 +340,7 @@ impl WalletSession {
         )
     }
 
-    /// Incremental sync against a blockchain client. Does not touch global wallet state.
+    /// Incremental sync against a blockchain client.
     pub async fn sync_wallet(
         &mut self,
         client: &dyn BlockchainClient,
@@ -352,7 +352,7 @@ impl WalletSession {
         self.apply_esplora_update(update)
     }
 
-    /// Full scan against a blockchain client. Does not touch global wallet state.
+    /// Full scan against a blockchain client.
     pub async fn full_scan_wallet(
         &mut self,
         client: &dyn BlockchainClient,

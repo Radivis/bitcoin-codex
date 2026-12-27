@@ -132,8 +132,10 @@ mod error_tests {
 }
 
 #[test]
-fn active_wallet_generation_advances_when_the_loaded_wallet_is_replaced() {
-    let captured_generation = super::active_wallet_generation();
-    super::bump_active_wallet_generation();
-    assert_ne!(super::active_wallet_generation(), captured_generation);
+fn wasm_boundary_declares_no_thread_local_wallet_state() {
+    let wasm_boundary_source = include_str!("lib.rs");
+    assert!(
+        !wasm_boundary_source.contains("thread_local!"),
+        "committed wallet state belongs on WalletSession, not in thread-locals"
+    );
 }

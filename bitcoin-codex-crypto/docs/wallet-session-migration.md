@@ -1,18 +1,14 @@
 # Wallet session migration
 
-This document tracks the move from implicit thread-local wallet state (`ACTIVE_WALLET` in
+This document records the move from implicit thread-local wallet state (`ACTIVE_WALLET` in
 [`bitcoin-codex-crypto/src/lib.rs`](../src/lib.rs)) to explicit `WalletSession` handles
 ([`bitcoin-codex-crypto/src/wallet_session.rs`](../src/wallet_session.rs)).
 
-## Current global state
+## Current state
 
-| Thread-local | Purpose |
-|--------------|---------|
-| `ACTIVE_WALLET` | Compatibility shim used by global WASM exports and existing boundary tests |
-| `ACCUMULATED_CHANGESET` | Merged persistence delta for global `export_changeset` |
-| `EXTERNAL_DESCRIPTOR_FOR_LAB` / `INTERNAL_DESCRIPTOR_FOR_LAB` | Lab PSBT paths on the global shim |
-
-The crypto worker holds the committed descriptor wallet as a `WalletSession`. Global slot exports remain so existing WASM boundary tests keep working.
+The migration is complete. `bitcoin-codex-crypto` keeps no committed-wallet thread-locals and
+exports no global wallet-slot functions. The crypto worker holds the committed descriptor wallet
+as a `WalletSession`, and every committed-wallet operation is a method on that handle.
 
 ## Phased rollout
 
@@ -20,8 +16,8 @@ The crypto worker holds the committed descriptor wallet as a `WalletSession`. Gl
 |-------|--------|--------|
 | **0** | Ephemeral read-only sessions: `WalletSession::open`, `get_balance`, `export_changeset` | **Done (PR-9)** — mainnet on-chain balance probe |
 | **1** | Session-based sync: open → sync → export → `free` without touching globals | **Done (WSW-08)** |
-| **2** | `load_wallet` / `create_wallet` return or register a session; deprecate implicit slot | **Done (WSW-09)** — worker registers a committed session; global slot remains as shim |
-| **3** | Remove `ACTIVE_WALLET` and `ACCUMULATED_CHANGESET` thread-locals | Future (optional WSW-09*) |
+| **2** | `load_wallet` / `create_wallet` return or register a session; deprecate implicit slot | **Done (WSW-09)** — worker registers a committed session; global slot kept as shim for this phase |
+| **3** | Remove `ACTIVE_WALLET` and `ACCUMULATED_CHANGESET` thread-locals | **Done (WSW-09\*)** — thread-locals and global slot exports removed |
 
 ## Phase 0 (PR-9) API
 
@@ -63,7 +59,7 @@ The crypto worker holds the committed descriptor wallet as a `WalletSession`. Gl
 - `WalletSession` holds its own descriptors and exposes address, balance, UTXO, transaction-list, prepare, build, sign, funding, P2A CPFP, and lab-on-session methods
 - `WalletSession::create_from_mnemonic` opens a session without writing `ACTIVE_WALLET`
 - Signing decrypts the mnemonic for one call. Keys are not stored on the session
-- Global `load_wallet` / `create_wallet` / `export_changeset` and the other slot exports remain as a compatibility shim
+- Global `load_wallet` / `create_wallet` / `export_changeset` and the other slot exports remained as a compatibility shim during this phase
 
 **Frontend**
 
@@ -75,36 +71,37 @@ The crypto worker holds the committed descriptor wallet as a `WalletSession`. Gl
 - Public `openWalletSession` stays the watch-only sidecar used by the mainnet probe
 - `resolveDescriptorWallet` and `createDescriptorWalletRowIfMissing` use `create_wallet_without_activating`
 
-## Remaining global consumers (by priority)
+## Phase 3 (WSW-09*) removal
 
-### Compatibility shim — global slot exports
+**Rust / WASM**
 
-- `create_wallet`, `load_wallet`
-- `sync_wallet`, `full_scan_wallet`
-- `prepare_onchain_send_transaction`, `build_transaction`, `sign_and_extract_transaction`
-- `get_new_address`, `get_current_address`, `get_transaction_list`
-- Global `export_changeset`
-- Global lab PSBT exports that still read lab descriptor thread-locals
+- Removed the thread-locals `ACTIVE_WALLET`, `ACTIVE_WALLET_NETWORK`, `ACTIVE_WALLET_GENERATION`, and `ACCUMULATED_CHANGESET`
+- Removed the lab descriptor thread-locals `EXTERNAL_DESCRIPTOR_FOR_LAB` and `INTERNAL_DESCRIPTOR_FOR_LAB`
+- Removed the global slot exports for create, load, sync, full scan, export, address, balance, receive gap, chain tip, UTXOs, transaction list, prepare, build, sign, funding, and P2A CPFP
+- Removed the global lab exports `draft_lab_psbt_transaction`, `build_and_sign_lab_transaction`, and `get_lab_change_address`
+- `create_wallet_without_activating` stays as a stateless export that returns descriptors and a changeset without opening a session
+- `no_active_wallet` stays as the error code the crypto worker raises when no committed session is registered
 
-### Separate track — lab entity wallets
+**Tests**
+
+- WASM boundary and lab tests use `WalletSession`
+- Isolation tests hold two live sessions and check that each keeps its own balance and changeset
+
+## Separate track — lab entity wallets
 
 - [`lab_entity_wallet.rs`](../src/lab_entity_wallet.rs) — ephemeral wallets, no globals
 
-### Session handles
+## Guidelines for new code
 
-- [`wallet_session.rs`](../src/wallet_session.rs) — sidecar sessions and the committed crypto-worker wallet
+1. Use `WalletSession` for committed-wallet and sidecar operations. The committed frontend wallet is a worker-held session handle.
+2. Always call `free()` on ephemeral sessions in loops.
+3. Do not add thread-local wallet state; extend `WalletSession` or pass explicit handles.
 
-## Migration guidelines for new code
-
-1. Prefer `WalletSession` for committed-wallet and sidecar operations. The committed frontend wallet is a worker-held session handle.
-2. Do not route new committed-wallet code through global `load_wallet` / `create_wallet`. Those exports remain only as the compatibility shim.
-3. Always call `free()` on ephemeral sessions in loops.
-4. Do not add new thread-local wallet state; extend `WalletSession` or pass explicit handles.
-
-## Validation checklist (per phase)
+## Validation checklist
 
 - Native tests in `bitcoin-codex-crypto/tests/wallet_session_tests.rs`
-- WASM boundary test: a held session keeps its own balance and changeset after a later global load or create
+- WASM boundary test: two live sessions keep independent balances and changesets
+- Frontend WASM API test: committed-wallet and lab operations are exported only as `WalletSession` methods
 - No regression on wallet load / send E2E and native wallet tests
 - Frontend probe unit test asserts session path for descriptor loop
 - Worker session integration tests cover committed load, export, address, and send on the handle

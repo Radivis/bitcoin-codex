@@ -10,31 +10,27 @@ use wasm_bindgen_test::*;
 
 wasm_bindgen_test_configure!(run_in_browser);
 
-use bitcoin_codex_crypto::{
-    BuildAndSignLabTransactionParams, build_and_sign_lab_transaction, get_lab_change_address, lab,
-    load_wallet,
-};
+use bitcoin_codex_crypto::{WalletSession, create_wallet_without_activating, lab};
 
 const TOTAL_UTXO_SATS: u64 = 50000;
 const PAYMENT_SATS: u64 = 40000;
 const FEE_RATE_SAT_PER_VB: f64 = 1.0;
-const PAYMENT_ADDRESS: &str = "bcrt1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+const PAYMENT_ADDRESS: &str = "bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080";
 
 fn fresh_regtest_script_pubkey_hex() -> String {
     let mnemonic = bitcoin_codex_crypto::generate_mnemonic(12).expect("generate mnemonic");
-    let created = bitcoin_codex_crypto::create_wallet(&mnemonic, "regtest", "segwit", 0)
-        .expect("create wallet");
-    let first_address = js_sys::Reflect::get(&created, &JsValue::from_str("first_address"))
-        .expect("first_address")
-        .as_string()
-        .expect("first_address string");
+    let wallet_session = WalletSession::create_from_mnemonic(&mnemonic, "regtest", "segwit", 0)
+        .expect("create wallet session");
+    let first_address = wallet_session
+        .get_current_address()
+        .expect("session current address");
     lab::lab_address_to_script_pubkey_hex(&first_address).expect("first address script pubkey")
 }
 
 #[wasm_bindgen_test]
-fn build_and_sign_lab_transaction_returns_signed_tx() {
+fn session_build_and_sign_lab_transaction_returns_signed_tx() {
     let mnemonic = bitcoin_codex_crypto::generate_mnemonic(12).expect("generate mnemonic");
-    let create_result = bitcoin_codex_crypto::create_wallet(&mnemonic, "regtest", "taproot", 0)
+    let create_result = create_wallet_without_activating(&mnemonic, "regtest", "taproot", 0)
         .expect("create wallet");
 
     let first_address = js_sys::Reflect::get(&create_result, &JsValue::from_str("first_address"))
@@ -54,7 +50,8 @@ fn build_and_sign_lab_transaction_returns_signed_tx() {
         .as_string()
         .expect("internal string");
 
-    load_wallet(&external, &internal, "regtest", &changeset, false).expect("load wallet");
+    let wallet_session = WalletSession::new(&external, &internal, "regtest", &changeset, false)
+        .expect("load wallet session");
 
     let script_pubkey_hex = lab::lab_address_to_script_pubkey_hex(&first_address).unwrap();
     let utxos_json = format!(
@@ -65,22 +62,34 @@ fn build_and_sign_lab_transaction_returns_signed_tx() {
         first_address
     );
 
-    let change_address = get_lab_change_address().expect("get change address");
-    let result = build_and_sign_lab_transaction(BuildAndSignLabTransactionParams {
-        utxos_json,
-        to_address: PAYMENT_ADDRESS.to_string(),
-        amount_sats: PAYMENT_SATS,
-        fee_rate_sat_per_vb: FEE_RATE_SAT_PER_VB,
-        change_address: change_address.clone(),
-        apply_change_free_bump: false,
-        mnemonic,
-        address_type: "taproot".to_string(),
-        account_id: 0,
-    })
-    .expect("build and sign");
+    let change_address = wallet_session
+        .get_lab_change_address()
+        .expect("get change address");
+    assert!(change_address.starts_with("bcrt1"));
+    assert_ne!(change_address, first_address);
 
-    let result_str = result.as_string().expect("result should be string");
-    let parsed: serde_json::Value = serde_json::from_str(&result_str).unwrap();
+    let lab_sign_params = serde_json::json!({
+        "utxosJson": utxos_json,
+        "toAddress": PAYMENT_ADDRESS,
+        "amountSats": PAYMENT_SATS,
+        "feeRateSatPerVb": FEE_RATE_SAT_PER_VB,
+        "changeAddress": change_address,
+        "applyChangeFreeBump": false,
+        "mnemonic": mnemonic,
+        "addressType": "taproot",
+        "accountId": 0,
+    });
+    let lab_sign_params_js = serde::Serialize::serialize(
+        &lab_sign_params,
+        &serde_wasm_bindgen::Serializer::json_compatible(),
+    )
+    .expect("serialize lab sign params");
+    let result = wallet_session
+        .build_and_sign_lab_transaction(lab_sign_params_js)
+        .expect("build and sign");
+
+    let parsed: serde_json::Value =
+        serde_wasm_bindgen::from_value(result).expect("lab sign result object");
     let signed_tx_hex = parsed["signed_tx_hex"].as_str().expect("signed_tx_hex");
     let fee_sats = parsed["fee_sats"].as_u64().expect("fee_sats");
     let has_change = parsed["has_change"].as_bool().expect("has_change");

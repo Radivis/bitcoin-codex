@@ -79,7 +79,7 @@ pub enum CryptoError {
     /// The Esplora chain cannot be reconciled with the wallet's saved local chain.
     #[error("Esplora chain mismatch: {0}")]
     EsploraChainMismatch(String),
-    /// An Esplora update arrived after `load_wallet` / `create_wallet` replaced the active wallet.
+    /// An Esplora update arrived after the committed wallet session was replaced.
     #[error("{0}")]
     SyncSuperseded(String),
     /// The mnemonic does not derive the descriptors loaded in the wallet.
