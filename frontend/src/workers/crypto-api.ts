@@ -353,7 +353,7 @@ export interface CryptoService {
   draftLabPsbtTransaction(
     params: DraftLabPsbtTransactionParams,
   ): Promise<DraftLabPsbtTransactionResult>;
-  /** First internal address for lab change outputs. */
+  /** Next unused internal address for lab change outputs. */
   getLabChangeAddress(): Promise<string>;
 
   /** Unsigned lab PSBT draft for a lab entity (dust / change-free metadata). */

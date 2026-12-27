@@ -552,6 +552,7 @@ const cryptoService = {
     const createdWallet = mapWireCreateWalletResultToDomain(
       wire as WireCreateWalletResult,
     );
+    const encryptedMnemonic = await requestEncrypt(mnemonic);
     await registerCommittedWalletSessionFromDescriptors({
       externalDescriptor: createdWallet.externalDescriptor,
       internalDescriptor: createdWallet.internalDescriptor,
@@ -559,6 +560,7 @@ const cryptoService = {
       changesetJson: createdWallet.changesetJson,
       useEmptyChain: false,
     });
+    setActiveWalletSigningContext({ encryptedMnemonic, addressType, accountId });
     return createdWallet;
   },
 

@@ -274,9 +274,10 @@ impl WalletSession {
 
     pub fn get_lab_change_address(&self) -> Result<String, CryptoError> {
         self.require_lab_descriptors()?;
+        let next_internal_index = self.wallet.next_derivation_index(KeychainKind::Internal);
         Ok(self
             .wallet
-            .peek_address(KeychainKind::Internal, 0)
+            .peek_address(KeychainKind::Internal, next_internal_index)
             .address
             .to_string())
     }
@@ -326,6 +327,15 @@ impl WalletSession {
             },
         )?;
         self.accumulate_staged_changes();
+        if outcome.has_change {
+            let revealed_change_address = self
+                .wallet
+                .reveal_next_address(KeychainKind::Internal)
+                .address
+                .to_string();
+            debug_assert_eq!(revealed_change_address, params.change_address);
+            self.accumulate_staged_changes();
+        }
         Ok(outcome)
     }
 

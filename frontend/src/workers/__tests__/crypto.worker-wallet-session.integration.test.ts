@@ -654,6 +654,38 @@ describe('crypto worker WalletSession handle (integration)', () => {
     })
     expect(signed.signedTxHex.length).toBeGreaterThan(0)
     expect(signed.feeSats).toBeGreaterThan(0)
+    expect(signed.hasChange).toBe(true)
+
+    const nextChangeAddress = await cryptoWorkerProxy.getLabChangeAddress()
+    expect(nextChangeAddress.startsWith('bcrt1')).toBe(true)
+    expect(nextChangeAddress).not.toBe(changeAddress)
+  })
+
+  it('createWallet refreshes signing context for the new session', async () => {
+    const firstWallet = await createCommittedTaprootWallet(cryptoWorkerProxy, 'regtest')
+    await loadCommittedWalletWithSigningContext(cryptoWorkerProxy, {
+      network: 'regtest',
+      created: firstWallet,
+    })
+
+    const secondWallet = await cryptoWorkerProxy.createWallet({
+      mnemonic: TEST_MNEMONIC_24,
+      network: 'regtest',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+    expect(secondWallet.firstAddress).not.toBe(firstWallet.firstAddress)
+
+    const utxosJson = labForeignUtxoJson(secondWallet.firstAddress)
+    const changeAddress = await cryptoWorkerProxy.getLabChangeAddress()
+    const signed = await cryptoWorkerProxy.buildAndSignLabTransaction({
+      utxosJson,
+      toAddress: LAB_PAYMENT_ADDRESS,
+      amountSats: LAB_PAYMENT_SATS,
+      feeRateSatPerVb: LAB_FEE_RATE,
+      changeAddress,
+    })
+    expect(signed.signedTxHex.length).toBeGreaterThan(0)
   })
 
   it('committed prepare uses the session network', async () => {

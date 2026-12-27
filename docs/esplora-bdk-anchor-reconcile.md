@@ -1,6 +1,6 @@
 # Esplora / BDK anchor+chain reconcile
 
-Bitcoin Codex **invokes** a post-sync reconcile step after every incremental Esplora sync (`sync_wallet` in WASM). In most syncs that step is a cheap no-op; it only runs the full **repair job** when Esplora and BDK disagree on whether a receive is confirmed. This document explains **why that pass exists**, what symptom it fixes, and how it differs from Full rescan.
+Bitcoin Codex **invokes** a post-sync reconcile step after every incremental Esplora sync and after every full scan (`sync_wallet` and `full_scan_wallet` in WASM). In most syncs that step is a cheap no-op; it only runs the full **repair job** when Esplora and BDK disagree on whether a receive is confirmed. This document explains **why that pass exists**, what symptom it fixes, and how it differs from Full rescan.
 
 For on-chain balance semantics and descriptor-wallet switching, see also:
 
@@ -126,7 +126,7 @@ Only when step 2 finds at least one **Esplora-confirmed** tx that BDK still trea
 4. **`apply_update`** with both `tx_update.anchors` and `chain: Some(...)` — anchor-only updates are not applied without chain extension.
 5. **Up to two passes.** A pass that finds no complete `/tx` anchors yet still continues if Esplora later reports those txs confirmed (so we do not skip the second pass). If unconfirmed UTXOs remain whose Esplora `/tx` status already has a **full confirmed anchor**, sync **fails** with an explicit error (surfaces sync-error instead of silent pending). Genuine **mempool-only** receives (Esplora still unconfirmed) are left pending and sync **succeeds**.
 
-Entry point: `WalletSession::sync_wallet` → `apply_esplora_anchor_reconcile_passes_on_wallet` in [`bitcoin-codex-crypto/src/lib.rs`](../bitcoin-codex-crypto/src/lib.rs).
+Entry points: `WalletSession::sync_wallet` and `WalletSession::full_scan_wallet` → `apply_esplora_anchor_reconcile_passes_on_wallet` in [`bitcoin-codex-crypto/src/lib.rs`](../bitcoin-codex-crypto/src/lib.rs).
 
 ```mermaid
 sequenceDiagram

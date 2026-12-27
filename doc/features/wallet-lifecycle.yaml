@@ -561,13 +561,14 @@ feature:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
       - id: LIFE-WSESS-02
-        description: Session sync_wallet and full_scan_wallet apply the on-chain Esplora update rules. Incremental sync reveals external index 0 first, a chain-identity mismatch is rejected, and incremental sync runs anchor reconcile. The exported changeset belongs to the session that synced
+        description: Session sync_wallet and full_scan_wallet apply the on-chain Esplora update rules. Incremental sync reveals external index 0 first, a chain-identity mismatch is rejected, and both incremental sync and full scan run anchor reconcile. The exported changeset belongs to the session that synced
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - bitcoin-codex-crypto/tests/esplora_tx_anchor_reconcile_tests.rs
       - id: LIFE-WSESS-03
-        description: While one WalletSession is live, opening, syncing, full-scanning, exporting, and freeing another WalletSession leave the first session's balance and changeset unchanged. A sidecar session in the crypto worker leaves the worker-held committed session unchanged. A WalletSession still works when no other session is open
+        description: While one WalletSession is live, opening, syncing, full-scanning, exporting, and freeing another WalletSession leave the first session's balance and changeset unchanged. A successful sync or full scan on one session leaves the other session unchanged. A sidecar session in the crypto worker leaves the worker-held committed session unchanged. A WalletSession still works when no other session is open
         implemented_by:
+          - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-04
@@ -580,7 +581,7 @@ feature:
           - frontend/src/__tests__/wallet-session-wasm-api.test.ts
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-06
-        description: Worker loadWallet and createWallet register a committed WalletSession. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, P2A CPFP, and lab use that handle. Prepare and build decode the destination with the session network.
+        description: Worker loadWallet and createWallet register a committed WalletSession. createWallet also refreshes the signing context for the new session. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, P2A CPFP, and lab use that handle. Prepare and build decode the destination with the session network.
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts

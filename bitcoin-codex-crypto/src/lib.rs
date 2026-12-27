@@ -740,7 +740,7 @@ impl WalletSession {
         .map_err(JsValue::from)
     }
 
-    /// Return the first internal address for lab change outputs.
+    /// Return the next unused internal address for lab change outputs.
     pub fn get_lab_change_address(&self) -> Result<String, JsValue> {
         self.with_session(|session| session.get_lab_change_address())?
             .map_err(|_| {
@@ -862,6 +862,7 @@ impl WalletSession {
             .into();
 
         self.with_session_mut(|session| session.apply_esplora_update(update))??;
+        apply_esplora_anchor_reconcile_passes_on_wallet(&esplora_client, self).await?;
         self.with_session_mut(session_sync_result)?
     }
 }
