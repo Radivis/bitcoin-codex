@@ -1,10 +1,10 @@
 import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
 import {
   enqueueNetworkSwitch,
-  inFlightWalletSwitchTarget,
   networkSwitchWasAborted,
   startNetworkSwitch,
   trackWalletSwitch,
+  walletSwitchIsLoadingTarget,
 } from '@/lib/settings/network-switch-abort'
 import { publishOnchainLoadStarting } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import {
@@ -53,7 +53,7 @@ export async function prepareActiveWalletSwitch(
   walletId: number,
   options: PrepareActiveWalletSwitchOptions = {},
 ): Promise<void> {
-  if (walletId === inFlightWalletSwitchTarget()) {
+  if (walletSwitchIsLoadingTarget(walletId)) {
     return
   }
 

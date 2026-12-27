@@ -4,7 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createTestQueryClient } from '@/test-utils/test-utils'
 import { useActiveWalletSwitchMutation } from '@/hooks/useActiveWalletSwitchMutation'
-import { DEFAULT_SWITCHING_WALLET_STATUS_LINE } from '@/lib/wallet/wallet-switch-status-messages'
+import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
+import { resetWalletSwitchUiStoreForTests } from '@/stores/walletSwitchUiStore'
+import {
+  DEFAULT_SWITCHING_WALLET_STATUS_LINE,
+  loadingTargetWalletMessage,
+} from '@/lib/wallet/wallet-switch-status-messages'
 
 const prepareActiveWalletSwitchMock = vi.hoisted(() => vi.fn())
 
@@ -22,17 +27,25 @@ vi.mock('@/db/hooks', () => ({
   }),
 }))
 
-function MutationHarness() {
+function MutationHarness({
+  label,
+  prefixStatus = false,
+}: {
+  label: string
+  prefixStatus?: boolean
+}) {
   const { mutateAsync, isSwitching, statusLine } = useActiveWalletSwitchMutation()
   return (
     <div>
       <button type="button" onClick={() => void mutateAsync(2)}>
-        Switch Beta
+        {label} Beta
       </button>
       <button type="button" onClick={() => void mutateAsync(3)}>
-        Switch Gamma
+        {label} Gamma
       </button>
-      {isSwitching ? <p>{statusLine}</p> : null}
+      {isSwitching ? (
+        <p>{prefixStatus ? `${label}: ${statusLine}` : statusLine}</p>
+      ) : null}
     </div>
   )
 }
@@ -40,13 +53,15 @@ function MutationHarness() {
 function renderHarness() {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <MutationHarness />
+      <MutationHarness label="Switch" />
     </QueryClientProvider>,
   )
 }
 
 describe('useActiveWalletSwitchMutation', () => {
   beforeEach(() => {
+    resetNetworkSwitchQueueForTests()
+    resetWalletSwitchUiStoreForTests()
     prepareActiveWalletSwitchMock.mockReset()
   })
 
@@ -83,7 +98,7 @@ describe('useActiveWalletSwitchMutation', () => {
     )
     prepareActiveWalletSwitchMock.mockImplementationOnce(
       (_walletId: number, options?: { onPhase?: (message: string) => void }) => {
-        options?.onPhase?.('Switching wallet: Loading Gamma data')
+        options?.onPhase?.(loadingTargetWalletMessage('Gamma'))
         return Promise.resolve()
       },
     )
@@ -93,12 +108,103 @@ describe('useActiveWalletSwitchMutation', () => {
     await screen.findByText(DEFAULT_SWITCHING_WALLET_STATUS_LINE)
 
     await user.click(screen.getByRole('button', { name: 'Switch Gamma' }))
-    reportPhase?.('Switching wallet: Loading Beta data')
+    reportPhase?.(loadingTargetWalletMessage('Beta'))
     releaseFirst()
 
     await waitFor(() => {
-      expect(screen.queryByText('Switching wallet: Loading Beta data')).not.toBeInTheDocument()
+      expect(screen.queryByText(loadingTargetWalletMessage('Beta'))).not.toBeInTheDocument()
     })
-    expect(screen.queryByText('Switching wallet: Loading Gamma data')).not.toBeInTheDocument()
+    expect(screen.queryByText(loadingTargetWalletMessage('Gamma'))).not.toBeInTheDocument()
+  })
+
+  it('two mutation hook instances share the wallet switch status line', async () => {
+    const user = userEvent.setup()
+    let releaseSwitch = () => {}
+    prepareActiveWalletSwitchMock.mockImplementation(
+      (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
+        new Promise<void>((resolve) => {
+          options?.onPhase?.(loadingTargetWalletMessage('Beta'))
+          releaseSwitch = resolve
+        }),
+    )
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <MutationHarness label="Drawer" prefixStatus />
+        <MutationHarness label="Page" prefixStatus />
+      </QueryClientProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Page Beta' }))
+
+    expect(
+      await screen.findByText(`Drawer: ${loadingTargetWalletMessage('Beta')}`),
+    ).toBeInTheDocument()
+    expect(screen.getByText(`Page: ${loadingTargetWalletMessage('Beta')}`)).toBeInTheDocument()
+    releaseSwitch()
+  })
+
+  it('aborted wallet switch mutation reports aborted', async () => {
+    const user = userEvent.setup()
+    const switchResults: string[] = []
+    let releaseFirst = () => {}
+    let releaseSecond = () => {}
+    prepareActiveWalletSwitchMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirst = resolve
+        }),
+    )
+    prepareActiveWalletSwitchMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSecond = resolve
+        }),
+    )
+
+    function ResultHarness() {
+      const { mutateAsync } = useActiveWalletSwitchMutation()
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              void mutateAsync(2).then((result) => {
+                switchResults.push(String(result))
+              })
+            }}
+          >
+            Switch Beta
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void mutateAsync(3).then((result) => {
+                switchResults.push(String(result))
+              })
+            }}
+          >
+            Switch Gamma
+          </button>
+        </div>
+      )
+    }
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <ResultHarness />
+      </QueryClientProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Switch Beta' }))
+    await user.click(screen.getByRole('button', { name: 'Switch Gamma' }))
+    releaseFirst()
+
+    await waitFor(() => {
+      expect(switchResults).toEqual(['aborted'])
+    })
+    releaseSecond()
+    await waitFor(() => {
+      expect(switchResults).toEqual(['aborted', 'committed'])
+    })
   })
 })

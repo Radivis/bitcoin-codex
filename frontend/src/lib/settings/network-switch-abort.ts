@@ -83,6 +83,16 @@ export function inFlightWalletSwitchTarget(): number | null {
   return activeWalletSwitch?.targetWalletId ?? null
 }
 
+/** True when this wallet is the one the in-flight switch is already loading. */
+export function walletSwitchIsLoadingTarget(walletId: number): boolean {
+  return inFlightWalletSwitchTarget() === walletId
+}
+
+/** Resolves once the tracked wallet switch settles, whether it succeeded or not. */
+export function awaitInFlightWalletSwitch(): Promise<void> {
+  return activeWalletSwitch?.settled ?? Promise.resolve()
+}
+
 /**
  * Remember the wallet switch that started, so choosing that same wallet again
  * can be ignored while it is still loading.

@@ -35,7 +35,10 @@ import { DesignWalletDrawer } from '@/components/design/DesignWalletDrawer'
 import { WalletTopBar } from '@/components/WalletTopBar'
 import { useWallets } from '@/db/hooks'
 import { useUnreadInboxCount } from '@/lib/inbox/use-unread-inbox-count'
-import { isWalletSwitchInFlight } from '@/lib/settings/network-switch-abort'
+import {
+  isWalletSwitchInFlight,
+  walletSwitchIsLoadingTarget,
+} from '@/lib/settings/network-switch-abort'
 import { reportWalletSwitchError } from '@/lib/wallet/wallet-save-error-toast'
 import { useActiveWalletSwitchMutation } from '@/hooks/useActiveWalletSwitchMutation'
 import { BarkExitSeizureBanner } from '@/components/bark/BarkExitSeizureBanner'
@@ -485,8 +488,14 @@ export function WalletLayout({ children }: WalletLayoutProps) {
       setWalletDrawerOpen(false)
       return
     }
+    if (walletSwitchIsLoadingTarget(walletId)) {
+      return
+    }
     try {
-      await switchActiveWallet(walletId)
+      const switchResult = await switchActiveWallet(walletId)
+      if (switchResult !== 'committed') {
+        return
+      }
       setWalletDrawerOpen(false)
     } catch (error) {
       reportWalletSwitchError(error)

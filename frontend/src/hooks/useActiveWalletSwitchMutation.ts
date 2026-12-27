@@ -1,38 +1,46 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useWallets } from '@/db/hooks'
 import {
-  inFlightWalletSwitchTarget,
   startNetworkSwitch,
+  walletSwitchIsLoadingTarget,
 } from '@/lib/settings/network-switch-abort'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
-import { DEFAULT_SWITCHING_WALLET_STATUS_LINE } from '@/lib/wallet/wallet-switch-status-messages'
 import { useWalletStore } from '@/stores/walletStore'
+import {
+  useWalletSwitchUiStore,
+  walletSwitchUiStatusLine,
+} from '@/stores/walletSwitchUiStore'
+
+export type WalletSwitchMutationResult = 'committed' | 'aborted' | 'ignored'
 
 export function useActiveWalletSwitchMutation(): {
   mutate: (walletId: number) => void
-  mutateAsync: (walletId: number) => Promise<void>
+  mutateAsync: (walletId: number) => Promise<WalletSwitchMutationResult>
   isSwitching: boolean
   statusLine: string | null
 } {
-  const [switchPhaseMessage, setSwitchPhaseMessage] = useState<string | null>(null)
   const { data: wallets = [] } = useWallets()
+  const activeSignal = useWalletSwitchUiStore((state) => state.activeSignal)
+  const phaseMessage = useWalletSwitchUiStore((state) => state.phaseMessage)
 
   const runSwitch = useCallback(
-    async (walletId: number) => {
-      if (walletId === inFlightWalletSwitchTarget()) {
-        return
+    async (walletId: number): Promise<WalletSwitchMutationResult> => {
+      if (walletSwitchIsLoadingTarget(walletId)) {
+        return 'ignored'
       }
 
       const signal = startNetworkSwitch()
+      const { beginWalletSwitchUi, reportWalletSwitchUiPhase, endWalletSwitchUi } =
+        useWalletSwitchUiStore.getState()
+      beginWalletSwitchUi(signal)
       const destinationWalletName = walletNameForId(wallets, walletId)
       const outgoingWalletName = walletNameForId(
         wallets,
         useWalletStore.getState().activeWalletId,
       )
       const onPhase = (message: string) => {
-        if (signal.aborted) return
-        setSwitchPhaseMessage(message)
+        reportWalletSwitchUiPhase(signal, message)
       }
       try {
         await prepareActiveWalletSwitch(walletId, {
@@ -41,8 +49,10 @@ export function useActiveWalletSwitchMutation(): {
           destinationWalletName,
           outgoingWalletName,
         })
+        if (signal.aborted) return 'aborted'
+        return 'committed'
       } finally {
-        if (!signal.aborted) setSwitchPhaseMessage(null)
+        endWalletSwitchUi(signal)
       }
     },
     [wallets],
@@ -52,16 +62,11 @@ export function useActiveWalletSwitchMutation(): {
     mutationFn: runSwitch,
   })
 
-  const statusLine = useMemo(() => {
-    if (!mutation.isPending) return null
-    return switchPhaseMessage ?? DEFAULT_SWITCHING_WALLET_STATUS_LINE
-  }, [mutation.isPending, switchPhaseMessage])
-
   return {
     mutate: mutation.mutate,
     mutateAsync: mutation.mutateAsync,
-    isSwitching: mutation.isPending,
-    statusLine,
+    isSwitching: activeSignal != null,
+    statusLine: walletSwitchUiStatusLine(activeSignal, phaseMessage),
   }
 }
 
