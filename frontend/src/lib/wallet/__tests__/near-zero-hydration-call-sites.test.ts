@@ -72,6 +72,7 @@ describe('near-zero secrets-session operation call sites', () => {
     ).toEqual([
       'components/wallet/SeedPhraseBackup.tsx',
       'lib/wallet/near-zero-wallet-hydration.ts',
+      'lib/wallet/prepare-active-wallet-switch.ts',
       'lib/wallet/require-unlocked-wallet.ts',
     ])
   })

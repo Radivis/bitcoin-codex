@@ -5,6 +5,9 @@ import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-a
 import { useWalletStore } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
+import { ArkadeSaveBlockingLockError } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator'
+import { LightningSaveBlockingLockError } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
+import { WalletUnlockRequiredError } from '@/lib/wallet/require-unlocked-wallet'
 import {
   loadingTargetWalletMessage,
   savingPreviousWalletMessage,
@@ -64,6 +67,10 @@ const mockWithWalletWriterLock = vi.hoisted(() =>
 
 vi.mock('@/db/wallet-secrets-write-tracker', () => ({
   awaitInFlightWalletSecretsWrites: mockAwaitInFlightWalletSecretsWrites,
+}))
+
+vi.mock('@/lib/wallet/wallet-secrets-session', () => ({
+  isWalletSecretsSessionActive: async () => true,
 }))
 
 vi.mock('@/lib/arkade/arkade-session-service', () => ({
@@ -166,7 +173,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
 
 const walletStoreState = {
   activeWalletId: 1 as number | null,
-  walletStatus: 'unlocked' as const,
+  walletStatus: 'unlocked' as 'unlocked' | 'locked',
   networkMode: 'signet' as const,
   addressType: AddressType.Taproot,
   accountId: 0,
@@ -198,6 +205,7 @@ describe('prepareActiveWalletSwitch', () => {
     mockAwaitRailReconcilerIdle.mockResolvedValue(undefined)
     mockWithWalletWriterLock.mockImplementation(async (work: () => Promise<unknown>) => work())
     walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
     mockSetActiveWallet.mockImplementation((walletId: number) => {
       walletStoreState.activeWalletId = walletId
     })
@@ -272,6 +280,19 @@ describe('prepareActiveWalletSwitch', () => {
     ])
   })
 
+  it('prepareActiveWalletSwitch while locked does not change wallet id or load WASM', async () => {
+    walletStoreState.walletStatus = 'locked'
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toBeInstanceOf(
+      WalletUnlockRequiredError,
+    )
+
+    expect(mockSetActiveWallet).not.toHaveBeenCalled()
+    expect(walletStoreState.activeWalletId).toBe(1)
+    expect(mockOrchestrateOnchainLoad).not.toHaveBeenCalled()
+    expect(mockWrapUpOnchainBeforeDescriptorSwitch).not.toHaveBeenCalled()
+  })
+
   it('prepareActiveWalletSwitch save-error blocks switch', async () => {
     mockIsOnchainSaveBlockingLock.mockReturnValue(true)
 
@@ -280,6 +301,30 @@ describe('prepareActiveWalletSwitch', () => {
     )
 
     expect(mockSetActiveWallet).not.toHaveBeenCalled()
+    expect(mockWrapUpOnchainBeforeDescriptorSwitch).not.toHaveBeenCalled()
+  })
+
+  it('prepareActiveWalletSwitch Arkade save-error blocks switch', async () => {
+    mockIsArkadeSaveBlockingLock.mockReturnValue(true)
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toBeInstanceOf(
+      ArkadeSaveBlockingLockError,
+    )
+
+    expect(mockSetActiveWallet).not.toHaveBeenCalled()
+    expect(walletStoreState.activeWalletId).toBe(1)
+    expect(mockWrapUpOnchainBeforeDescriptorSwitch).not.toHaveBeenCalled()
+  })
+
+  it('prepareActiveWalletSwitch Lightning save-error blocks switch', async () => {
+    mockIsLightningSaveBlockingLock.mockReturnValue(true)
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toBeInstanceOf(
+      LightningSaveBlockingLockError,
+    )
+
+    expect(mockSetActiveWallet).not.toHaveBeenCalled()
+    expect(walletStoreState.activeWalletId).toBe(1)
     expect(mockWrapUpOnchainBeforeDescriptorSwitch).not.toHaveBeenCalled()
   })
 

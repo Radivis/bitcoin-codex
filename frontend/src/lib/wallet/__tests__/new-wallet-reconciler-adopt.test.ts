@@ -45,6 +45,14 @@ vi.mock('@/workers/crypto-factory', () => ({
   waitForCryptoWorkerHealthy: (...args: unknown[]) => waitForCryptoWorkerHealthy(...args),
 }))
 
+vi.mock('@/lib/wallet/wallet-secrets-session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/wallet/wallet-secrets-session')>()
+  return {
+    ...actual,
+    isWalletSecretsSessionActive: async () => true,
+  }
+})
+
 vi.mock('@/lib/wallet/descriptor-wallet-manager', () => ({
   resolveDescriptorWallet: (...args: unknown[]) => resolveDescriptorWallet(...args),
   updateDescriptorWalletChangeset: (...args: unknown[]) =>

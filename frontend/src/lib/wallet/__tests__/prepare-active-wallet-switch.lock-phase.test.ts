@@ -20,6 +20,10 @@ vi.mock('@/db/wallet-secrets-write-tracker', () => ({
   awaitInFlightWalletSecretsWrites: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('@/lib/wallet/wallet-secrets-session', () => ({
+  isWalletSecretsSessionActive: async () => true,
+}))
+
 vi.mock('@/lib/wallet/session/sync-active-dashboard-scopes', () => ({
   commitActiveDashboardScope: vi.fn(),
 }))

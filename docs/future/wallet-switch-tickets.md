@@ -1,6 +1,6 @@
 # Wallet switch: sequenced tickets
 
-Planning note. WSW-01 through WSW-09* have landed. WSW-10 through much of WSW-12 landed during the WSW-06 review: unlocked wallet switch now wraps up, persists the outgoing descriptor, stays unlocked, loads the target wallet, hydrates from BDK, starts background Esplora, and shares the network-switch queue. This pass is the WSW-11 gap close. Remaining product work is the WSW-12 leftovers (placeholders, phase copy, shared mutation) and WSW-13.
+Planning note. WSW-01 through WSW-12 have landed. Unlocked wallet switch wraps up, persists the outgoing descriptor, stays unlocked, loads the target wallet, hydrates from BDK, starts background Esplora, and shares the network-switch queue. Remaining product work is WSW-13.
 
 Related:
 
@@ -65,7 +65,7 @@ Add to `wallet.yaml` and `wallet-lifecycle.yaml`:
 
 - User story: switch the active Bitcoin Codex wallet from the header drawer and from the Wallets page.
 - Unlocked switch with a live secrets session stays unlocked, persists the outgoing on-chain changeset, loads the target wallet, and starts that wallet’s rails.
-- Locked switch updates the active wallet id only. WASM load waits for the next unlock.
+- Wallet switch is not offered while locked. The user unlocks first, then switches. A later unlock loads whichever wallet is already active.
 - Near-zero switch restores or reuses the secrets session and finishes bootstrap for the new wallet.
 - A second switch replaces the first. The superseded switch does not commit.
 - Late work from the previous wallet does not paint the new dashboard and does not persist into the new wallet.
@@ -191,7 +191,7 @@ When the secrets session is live, wallet switch loads the target descriptor wall
 
 Route the transition through LockLifecycle so `walletStatus` and the lock phase cannot disagree. Rails start because the reconciler sees the new unlocked context.
 
-Locked switch stays preference-only, as WSW-01 specifies.
+Wallet switch is not offered while locked, matching LIFE-WSW-04.
 
 Landed during the WSW-06 review. The WSW-11 gap close locks destination resolve for the committed triple, BDK hydrate, background Esplora, and the stay-unlocked lock phase.
 
@@ -215,8 +215,8 @@ Reuse the descriptor-switch queue where the abort and persist rules match. Do no
 
 Finish the WSW-01 contracts that WSW-10 to WSW-12 leave open:
 
-- Locked switch, including a later unlock onto the new wallet.
-- Near-zero switch from a wallet route, without leaving the Unlocking spinner up.
+- Wallet switch is not offered while locked. A later unlock loads whichever wallet is already active.
+- Near-zero switch restores or reuses the secrets session and finishes load for the new wallet, without leaving the Unlocking spinner up.
 - Re-selecting the committed wallet while a switch runs.
 - Delete-intent after a failed switch does not open Management on the wrong wallet.
 - Existing unlock, network-switch, create, import, and Arkade wallet-switch tests stay green.

@@ -38,6 +38,10 @@ vi.mock('@/workers/crypto-factory', () => ({
   waitForCryptoWorkerHealthy: (...args: unknown[]) => waitForCryptoWorkerHealthy(...args),
 }))
 
+vi.mock('@/lib/wallet/wallet-secrets-session', () => ({
+  isWalletSecretsSessionActive: async () => true,
+}))
+
 vi.mock('@/lib/wallet/descriptor-wallet-manager', () => ({
   resolveDescriptorWallet: (...args: unknown[]) => resolveDescriptorWallet(...args),
   updateDescriptorWalletChangeset: (...args: unknown[]) =>

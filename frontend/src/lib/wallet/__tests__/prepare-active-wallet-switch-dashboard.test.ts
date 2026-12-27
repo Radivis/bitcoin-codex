@@ -6,6 +6,10 @@ vi.mock('@/db/wallet-secrets-write-tracker', () => ({
   awaitInFlightWalletSecretsWrites: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('@/lib/wallet/wallet-secrets-session', () => ({
+  isWalletSecretsSessionActive: async () => true,
+}))
+
 vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
   syncLockLifecycleFromWalletStore: vi.fn(),
 }))
