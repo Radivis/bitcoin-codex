@@ -143,6 +143,35 @@ describe('useActiveWalletSwitchMutation', () => {
     releaseSwitch()
   })
 
+  it('successor wallet switch shows Switching wallet until its first phase', async () => {
+    const user = userEvent.setup()
+    let releaseFirst = () => {}
+    let releaseSecond = () => {}
+    prepareActiveWalletSwitchMock.mockImplementationOnce(
+      (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
+        new Promise<void>((resolve) => {
+          options?.onPhase?.(loadingTargetWalletMessage('Beta'))
+          releaseFirst = resolve
+        }),
+    )
+    prepareActiveWalletSwitchMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSecond = resolve
+        }),
+    )
+    renderHarness()
+
+    await user.click(screen.getByRole('button', { name: 'Switch Beta' }))
+    expect(await screen.findByText(loadingTargetWalletMessage('Beta'))).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Switch Gamma' }))
+
+    expect(await screen.findByText(DEFAULT_SWITCHING_WALLET_STATUS_LINE)).toBeInTheDocument()
+    releaseFirst()
+    releaseSecond()
+  })
+
   it('aborted wallet switch mutation reports aborted', async () => {
     const user = userEvent.setup()
     const switchResults: string[] = []

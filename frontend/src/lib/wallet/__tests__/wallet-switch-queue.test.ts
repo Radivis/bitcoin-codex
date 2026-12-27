@@ -365,6 +365,40 @@ describe('wallet switch queue and abort', () => {
     expect(networkSwitchStarted).toBe(true)
   })
 
+  it('aborted wallet switch does not start Esplora for the superseded wallet', async () => {
+    await unlockLoadedWallet(2)
+    let releaseFirstLoad: (() => void) | undefined
+    loadWallet.mockImplementation(async () => {
+      if (releaseFirstLoad == null && useWalletStore.getState().activeWalletId === 4) {
+        await new Promise<void>((resolve) => {
+          releaseFirstLoad = resolve
+        })
+      }
+      return true
+    })
+
+    const firstSwitch = prepareActiveWalletSwitch(4)
+    await vi.waitFor(() => {
+      expect(useWalletStore.getState().activeWalletId).toBe(4)
+    })
+    const secondSwitch = prepareActiveWalletSwitch(5)
+    releaseFirstLoad?.()
+    await Promise.allSettled([firstSwitch, secondSwitch])
+
+    expect(orchestrateOnchainSyncThenSave).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletId: 4,
+        syncKind: 'postUnlock',
+      }),
+    )
+    expect(orchestrateOnchainSyncThenSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletId: 5,
+        syncKind: 'postUnlock',
+      }),
+    )
+  })
+
   it('newer wallet switch aborts the previous switch and does not leave the superseded wallet active', async () => {
     await unlockLoadedWallet(2)
     let releaseFirstLoad: (() => void) | undefined

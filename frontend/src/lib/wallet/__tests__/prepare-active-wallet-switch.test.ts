@@ -256,6 +256,22 @@ describe('prepareActiveWalletSwitch', () => {
     expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
   })
 
+  it('wallet switch skips saving copy when persist is skipped on sync-error', async () => {
+    mockShouldSkipOutgoingDescriptorSaveOnSyncError.mockReturnValue(true)
+    const onPhase = vi.fn()
+
+    await prepareActiveWalletSwitch(42, {
+      destinationWalletName: 'Beta',
+      outgoingWalletName: 'Alpha',
+      onPhase,
+    })
+
+    expect(onPhase.mock.calls.map((call) => String(call[0]))).toEqual([
+      loadingTargetWalletMessage('Beta'),
+      syncingTargetWalletMessage('Beta'),
+    ])
+  })
+
   it('prepareActiveWalletSwitch save-error blocks switch', async () => {
     mockIsOnchainSaveBlockingLock.mockReturnValue(true)
 
@@ -315,6 +331,73 @@ describe('prepareActiveWalletSwitch', () => {
       accountId: 0,
       clearLastSyncTime: true,
     })
+  })
+
+  it('load-failure restore still starts Esplora for the outgoing wallet', async () => {
+    mockOrchestrateOnchainLoad
+      .mockRejectedValueOnce(new Error('target load failed'))
+      .mockResolvedValueOnce(undefined)
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toThrow('target load failed')
+
+    expect(mockOrchestrateOnchainPostUnlockSync).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    })
+  })
+
+  it('abort restore does not start Esplora for the outgoing wallet', async () => {
+    let releaseLoad: (() => void) | undefined
+    mockOrchestrateOnchainLoad.mockImplementation(async (params: { walletId: number }) => {
+      if (params.walletId === 42 && releaseLoad == null) {
+        await new Promise<void>((resolve) => {
+          releaseLoad = resolve
+        })
+      }
+    })
+
+    const firstSwitch = prepareActiveWalletSwitch(42)
+    await vi.waitFor(() => {
+      expect(releaseLoad).toBeTypeOf('function')
+    })
+    const secondSwitch = prepareActiveWalletSwitch(43)
+    releaseLoad?.()
+    await Promise.allSettled([firstSwitch, secondSwitch])
+
+    expect(mockOrchestrateOnchainPostUnlockSync).not.toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 1 }),
+    )
+    expect(mockOrchestrateOnchainPostUnlockSync).toHaveBeenCalledWith({
+      walletId: 43,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    })
+  })
+
+  it('abort during reconciler idle restores the outgoing wallet and skips leftover drop', async () => {
+    let releaseIdle: (() => void) | undefined
+    mockAwaitRailReconcilerIdle.mockImplementation(async () => {
+      if (releaseIdle == null && walletStoreState.activeWalletId === 42) {
+        await new Promise<void>((resolve) => {
+          releaseIdle = resolve
+        })
+      }
+    })
+
+    const firstSwitch = prepareActiveWalletSwitch(42)
+    await vi.waitFor(() => {
+      expect(releaseIdle).toBeTypeOf('function')
+    })
+    const secondSwitch = prepareActiveWalletSwitch(43)
+    releaseIdle?.()
+    await Promise.allSettled([firstSwitch, secondSwitch])
+
+    expect(mockSetActiveWallet.mock.calls.map((call) => call[0])).toEqual([42, 1, 43])
+    expect(mockDropLeftoverLayer2Sessions).toHaveBeenCalledTimes(1)
+    expect(walletStoreState.activeWalletId).toBe(43)
   })
 
   it('prepareActiveWalletSwitch stays unlocked and does not store-lock', async () => {

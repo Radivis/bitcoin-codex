@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { Trash2, Wallet } from 'lucide-react'
 import { useWallets } from '@/db/hooks'
 import {
@@ -22,8 +22,11 @@ import {
 } from '@/components/design/DesignCard'
 import { LoadingSpinner } from '@/components/LoadingSpinner'
 
+const WALLETS_PAGE_PATH = '/wallet/wallets'
+
 export function WalletsPage() {
   const navigate = useNavigate()
+  const router = useRouter()
   const { data: wallets, isLoading } = useWallets()
   const {
     mutateAsync: switchActiveWallet,
@@ -38,6 +41,9 @@ export function WalletsPage() {
     try {
       const switchResult = await switchWalletUnlessIdleAlreadyActive(walletId)
       if (switchResult !== 'committed') {
+        return
+      }
+      if (router.state.location.pathname !== WALLETS_PAGE_PATH) {
         return
       }
       navigate({ to: '/wallet' })

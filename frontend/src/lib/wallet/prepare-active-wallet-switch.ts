@@ -9,9 +9,11 @@ import {
 import { publishOnchainLoadStarting } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import {
   loadOnchainWalletForCommittedDescriptor,
+  outgoingWalletChangesetSaveWillRun,
+  persistOutgoingOnchainChangesetForWalletChange,
   readOutgoingWalletDescriptor,
   restoreOutgoingWalletAfterFailedLoad,
-  wrapUpAndPersistOutgoingWalletForChange,
+  wrapUpOutgoingWalletForChange,
   type OutgoingWalletDescriptor,
 } from '@/lib/wallet/outgoing-wallet-change'
 import { dropLeftoverLayer2Sessions } from '@/lib/wallet/session/drop-leftover-layer2-sessions'
@@ -84,12 +86,17 @@ async function runQueuedWalletSwitch(
   if (networkSwitchWasAborted(signal)) return
 
   const outgoing = readOutgoingWalletDescriptor()
-  reportWalletSwitchPhase(
-    signal,
-    options.onPhase,
-    savingPreviousWalletMessage(options.outgoingWalletName ?? ''),
-  )
-  await wrapUpAndPersistOutgoingWalletForChange()
+  await wrapUpOutgoingWalletForChange()
+  if (networkSwitchWasAborted(signal)) return
+
+  if (outgoingWalletChangesetSaveWillRun()) {
+    reportWalletSwitchPhase(
+      signal,
+      options.onPhase,
+      savingPreviousWalletMessage(options.outgoingWalletName ?? ''),
+    )
+  }
+  await persistOutgoingOnchainChangesetForWalletChange()
   if (networkSwitchWasAborted(signal)) return
 
   reportWalletSwitchPhase(
@@ -108,12 +115,10 @@ async function runQueuedWalletSwitch(
     await restoreOutgoingWalletIfPresent(outgoing)
     throw loadError
   }
-  if (networkSwitchWasAborted(signal)) {
-    await restoreOutgoingWalletIfPresent(outgoing)
-    return
-  }
+  if (await restoreOutgoingWalletIfAborted(signal, outgoing)) return
   commitActiveDashboardScope()
   await awaitRailReconcilerIdle()
+  if (await restoreOutgoingWalletIfAborted(signal, outgoing)) return
   dropLeftoverLayer2Sessions()
 }
 
@@ -137,7 +142,17 @@ function publishDestinationWalletLoading(walletId: number): void {
 
 async function restoreOutgoingWalletIfPresent(
   outgoing: OutgoingWalletDescriptor | null,
+  startPostUnlockSync = true,
 ): Promise<void> {
   if (outgoing == null) return
-  await restoreOutgoingWalletAfterFailedLoad(outgoing)
+  await restoreOutgoingWalletAfterFailedLoad(outgoing, { startPostUnlockSync })
+}
+
+async function restoreOutgoingWalletIfAborted(
+  signal: AbortSignal,
+  outgoing: OutgoingWalletDescriptor | null,
+): Promise<boolean> {
+  if (!networkSwitchWasAborted(signal)) return false
+  await restoreOutgoingWalletIfPresent(outgoing, false)
+  return true
 }

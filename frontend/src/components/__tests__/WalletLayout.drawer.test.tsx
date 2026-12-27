@@ -51,9 +51,18 @@ vi.mock('@/db/hooks', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/lib/wallet/prepare-active-wallet-switch', () => ({
-  prepareActiveWalletSwitch: prepareActiveWalletSwitchMock,
-}))
+vi.mock('@/lib/wallet/prepare-active-wallet-switch', async () => {
+  const { trackMockedWalletSwitch } = await import(
+    '@/test-utils/track-mocked-wallet-switch'
+  )
+  return {
+    prepareActiveWalletSwitch: (walletId: number, options?: unknown) =>
+      trackMockedWalletSwitch(
+        walletId,
+        prepareActiveWalletSwitchMock(walletId, options),
+      ),
+  }
+})
 
 vi.mock('sonner', () => ({
   toast: {
@@ -480,7 +489,7 @@ describe('WalletLayout side drawer', () => {
     releaseSwitch()
   })
 
-  it('header drawer ignores a click on the wallet that is already loading', async () => {
+  it('header drawer ignores a second click on the wallet it just started loading', async () => {
     const user = userEvent.setup()
     walletListState.wallets = [
       { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
@@ -493,16 +502,22 @@ describe('WalletLayout side drawer', () => {
       loadedDescriptorWallet: null,
     })
     let releaseSwitch = () => {}
-    const inFlightSwitch = new Promise<void>((resolve) => {
-      releaseSwitch = resolve
-    })
-    trackWalletSwitch(inFlightSwitch, 2)
+    prepareActiveWalletSwitchMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSwitch = resolve
+        }),
+    )
     renderSetupLayout()
 
     await user.click(await screen.findByRole('button', { name: 'Wallets' }))
     await user.click(screen.getByRole('button', { name: 'Beta' }))
+    await waitFor(() => {
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
+    })
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
 
-    expect(prepareActiveWalletSwitchMock).not.toHaveBeenCalled()
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('dialog', { name: 'Select wallet' })).toBeInTheDocument()
     releaseSwitch()
   })

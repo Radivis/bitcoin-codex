@@ -29,9 +29,18 @@ vi.mock('@/db/hooks', () => ({
   useWallets: () => ({ data: walletListState.wallets, isLoading: false }),
 }))
 
-vi.mock('@/lib/wallet/prepare-active-wallet-switch', () => ({
-  prepareActiveWalletSwitch: prepareActiveWalletSwitchMock,
-}))
+vi.mock('@/lib/wallet/prepare-active-wallet-switch', async () => {
+  const { trackMockedWalletSwitch } = await import(
+    '@/test-utils/track-mocked-wallet-switch'
+  )
+  return {
+    prepareActiveWalletSwitch: (walletId: number, options?: unknown) =>
+      trackMockedWalletSwitch(
+        walletId,
+        prepareActiveWalletSwitchMock(walletId, options),
+      ),
+  }
+})
 
 vi.mock('sonner', () => ({
   toast: {
@@ -165,18 +174,24 @@ describe('WalletsPage', () => {
     releaseSwitch()
   })
 
-  it('Wallets page ignores a click on the wallet that is already loading', async () => {
+  it('Wallets page ignores a second click on the wallet it just started loading', async () => {
     const user = userEvent.setup()
     let releaseSwitch = () => {}
-    const inFlightSwitch = new Promise<void>((resolve) => {
-      releaseSwitch = resolve
-    })
-    trackWalletSwitch(inFlightSwitch, 2)
+    prepareActiveWalletSwitchMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSwitch = resolve
+        }),
+    )
     const router = renderWalletsPage()
 
     await user.click(await screen.findByText('Beta'))
+    await waitFor(() => {
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
+    })
+    await user.click(screen.getByText('Beta'))
 
-    expect(prepareActiveWalletSwitchMock).not.toHaveBeenCalled()
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
     expect(router.state.location.pathname).toBe('/wallet/wallets')
     releaseSwitch()
   })
@@ -241,17 +256,24 @@ describe('WalletsPage', () => {
     expect(router.state.location.pathname).toBe('/wallet/wallets')
   })
 
-  it('delete-intent waits for an in-flight switch of that wallet', async () => {
+  it('delete-intent waits when the Wallets page just started loading that wallet', async () => {
     const user = userEvent.setup()
     let releaseSwitch = () => {}
-    const inFlightSwitch = new Promise<void>((resolve) => {
-      releaseSwitch = resolve
-    })
-    trackWalletSwitch(inFlightSwitch, 2)
+    prepareActiveWalletSwitchMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSwitch = resolve
+        }),
+    )
     const router = renderWalletsPage()
 
-    await user.click(await screen.findByRole('button', { name: 'Delete wallet Beta' }))
+    await user.click(await screen.findByText('Beta'))
+    await waitFor(() => {
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
+    })
+    await user.click(screen.getByRole('button', { name: 'Delete wallet Beta' }))
 
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
     expect(router.state.location.pathname).toBe('/wallet/wallets')
     useWalletStore.setState({ activeWalletId: 2 })
     releaseSwitch()
