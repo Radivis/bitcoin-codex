@@ -20,17 +20,32 @@ const testSecretsChannel = vi.hoisted(() => ({
 const testSecretsService = vi.hoisted(() => {
   const plaintextByBlobId = new Map<string, string>()
   let nextBlobId = 0
-  const service: SecretsChannelService & { reset: () => void } = {
+  let secretsSessionActive = true
+  const service: SecretsChannelService & {
+    reset: () => void
+    setSecretsSessionActive: (active: boolean) => void
+  } = {
     reset() {
       plaintextByBlobId.clear()
       nextBlobId = 0
+      secretsSessionActive = true
     },
-    async beginSession() {},
-    async endSession() {},
+    setSecretsSessionActive(active: boolean) {
+      secretsSessionActive = active
+    },
+    async beginSession() {
+      secretsSessionActive = true
+    },
+    async endSession() {
+      secretsSessionActive = false
+    },
     async isSessionActive() {
-      return true
+      return secretsSessionActive
     },
     async encrypt(plaintext: string) {
+      if (!secretsSessionActive) {
+        throw new Error('Wallet secrets session is not active — unlock the wallet first')
+      }
       nextBlobId += 1
       const blobId = `test-secrets-blob-${nextBlobId}`
       plaintextByBlobId.set(blobId, plaintext)
@@ -659,6 +674,49 @@ describe('crypto worker WalletSession handle (integration)', () => {
     const nextChangeAddress = await cryptoWorkerProxy.getLabChangeAddress()
     expect(nextChangeAddress.startsWith('bcrt1')).toBe(true)
     expect(nextChangeAddress).not.toBe(changeAddress)
+  })
+
+  it('createWallet registers a session when the secrets session is inactive', async () => {
+    testSecretsService.setSecretsSessionActive(false)
+
+    const created = await cryptoWorkerProxy.createWallet({
+      mnemonic: TEST_MNEMONIC,
+      network: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+
+    expect(created.firstAddress.length).toBeGreaterThan(0)
+    expect(await cryptoWorkerProxy.getCurrentAddress()).toBe(created.firstAddress)
+  })
+
+  it('createWallet without a secrets session clears the previous signing context', async () => {
+    const firstWallet = await createCommittedTaprootWallet(cryptoWorkerProxy, 'regtest')
+    await loadCommittedWalletWithSigningContext(cryptoWorkerProxy, {
+      network: 'regtest',
+      created: firstWallet,
+    })
+
+    testSecretsService.setSecretsSessionActive(false)
+    const secondWallet = await cryptoWorkerProxy.createWallet({
+      mnemonic: TEST_MNEMONIC_24,
+      network: 'regtest',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+    expect(secondWallet.firstAddress).not.toBe(firstWallet.firstAddress)
+
+    const utxosJson = labForeignUtxoJson(secondWallet.firstAddress)
+    const changeAddress = await cryptoWorkerProxy.getLabChangeAddress()
+    await expect(
+      cryptoWorkerProxy.buildAndSignLabTransaction({
+        utxosJson,
+        toAddress: LAB_PAYMENT_ADDRESS,
+        amountSats: LAB_PAYMENT_SATS,
+        feeRateSatPerVb: LAB_FEE_RATE,
+        changeAddress,
+      }),
+    ).rejects.toThrow()
   })
 
   it('createWallet refreshes signing context for the new session', async () => {

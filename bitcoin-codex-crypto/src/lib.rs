@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use bdk_wallet::{ChangeSet, Wallet as BdkWallet};
+use bdk_wallet::Wallet as BdkWallet;
 use bitcoin::Txid;
 use wasm_bindgen::prelude::*;
 
@@ -113,27 +113,6 @@ pub fn public_descriptor_from_private(descriptor: &str) -> Result<String, JsValu
 // Wallet wrappers
 // ---------------------------------------------------------------------------
 
-fn build_create_wallet_result(
-    mnemonic_str: &str,
-    network: &str,
-    address_type: &str,
-    account_id: u32,
-) -> Result<(types::CreateWalletResult, BdkWallet, ChangeSet), JsValue> {
-    let bitcoin_network = network
-        .parse::<types::BitcoinNetwork>()
-        .map_err(JsValue::from)?;
-    let address_type_enum = address_type
-        .parse::<types::AddressType>()
-        .map_err(JsValue::from)?;
-    wallet::create_wallet_from_mnemonic(
-        mnemonic_str,
-        bitcoin_network,
-        address_type_enum,
-        account_id,
-    )
-    .map_err(JsValue::from)
-}
-
 /// Create a descriptor-wallet changeset without opening a `WalletSession`.
 #[wasm_bindgen]
 pub fn create_wallet_without_activating(
@@ -142,8 +121,20 @@ pub fn create_wallet_without_activating(
     address_type: &str,
     account_id: u32,
 ) -> Result<JsValue, JsValue> {
+    let bitcoin_network = network
+        .parse::<types::BitcoinNetwork>()
+        .map_err(JsValue::from)?;
+    let address_type_enum = address_type
+        .parse::<types::AddressType>()
+        .map_err(JsValue::from)?;
     let (create_wallet_result, _bdk_wallet, _initial_changeset) =
-        build_create_wallet_result(mnemonic_str, network, address_type, account_id)?;
+        wallet::create_wallet_from_mnemonic(
+            mnemonic_str,
+            bitcoin_network,
+            address_type_enum,
+            account_id,
+        )
+        .map_err(JsValue::from)?;
     serde_wasm_bindgen::to_value(&create_wallet_result).map_display_err_to_js()
 }
 

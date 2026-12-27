@@ -2,7 +2,7 @@ export type WasmCryptoErrorPayload = { code: string; message: string }
 
 /** Matches Rust `MSG_NO_ACTIVE_WALLET` in `bitcoin-codex-crypto/src/error.rs`. */
 export const NO_ACTIVE_WALLET_WASM_MESSAGE =
-  'No active wallet. Call create_wallet or load_wallet first.'
+  'No active wallet. Load a committed wallet session first.'
 
 export const WASM_CRYPTO_ERROR_CODE_NO_ACTIVE_WALLET = 'no_active_wallet'
 

@@ -565,6 +565,7 @@ feature:
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - bitcoin-codex-crypto/tests/esplora_tx_anchor_reconcile_tests.rs
+          - bitcoin-codex-crypto/src/tests.rs
       - id: LIFE-WSESS-03
         description: While one WalletSession is live, opening, syncing, full-scanning, exporting, and freeing another WalletSession leave the first session's balance and changeset unchanged. A successful sync or full scan on one session leaves the other session unchanged. A sidecar session in the crypto worker leaves the worker-held committed session unchanged. A WalletSession still works when no other session is open
         implemented_by:
@@ -581,7 +582,7 @@ feature:
           - frontend/src/__tests__/wallet-session-wasm-api.test.ts
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-06
-        description: Worker loadWallet and createWallet register a committed WalletSession. createWallet also refreshes the signing context for the new session. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, P2A CPFP, and lab use that handle. Prepare and build decode the destination with the session network.
+        description: Worker loadWallet and createWallet register a committed WalletSession. createWallet does not require an active secrets session. When a secrets session is active, createWallet encrypts the mnemonic and refreshes the signing context for the new session. When no secrets session is active, createWallet clears the previous signing context so a later sign cannot use the previous wallet. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, P2A CPFP, and lab use that handle. Prepare and build decode the destination with the session network.
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
@@ -605,10 +606,7 @@ feature:
           committed-wallet code adds no thread-local wallet state
         implemented_by:
           - frontend/src/__tests__/wallet-session-wasm-api.test.ts
-          - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
-          - bitcoin-codex-crypto/tests/lab_tests.rs
           - bitcoin-codex-crypto/src/tests.rs
-          - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
     invariants:
       - id: LIFE-INV-01
         description: not-configured applies to all three lifecycles on a rail simultaneously

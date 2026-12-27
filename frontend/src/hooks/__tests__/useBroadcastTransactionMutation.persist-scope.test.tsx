@@ -10,6 +10,9 @@ const broadcastTransaction = vi.hoisted(() => vi.fn())
 const applyUnconfirmedFundingTx = vi.hoisted(() => vi.fn())
 const exportChangeset = vi.hoisted(() => vi.fn())
 const updateWalletChangeset = vi.hoisted(() => vi.fn())
+const orchestrateOnchainSyncThenSave = vi.hoisted(() => vi.fn())
+const toastError = vi.hoisted(() => vi.fn())
+const toastSuccess = vi.hoisted(() => vi.fn())
 const wasmDescriptorScope = vi.hoisted(() => ({
   current: {
     walletId: 1,
@@ -57,7 +60,7 @@ vi.mock('@/lib/wallet/wallet-utils', async (importOriginal) => {
 })
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
-  orchestrateOnchainSyncThenSave: vi.fn(),
+  orchestrateOnchainSyncThenSave: (...args: unknown[]) => orchestrateOnchainSyncThenSave(...args),
 }))
 
 vi.mock('@/lib/esplora/esplora-fallback', () => ({
@@ -95,7 +98,7 @@ vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (imp
 })
 
 vi.mock('sonner', () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
+  toast: { error: toastError, success: toastSuccess },
 }))
 
 import { useWalletStore } from '@/stores/walletStore'
@@ -240,5 +243,34 @@ describe('useBroadcastTransactionMutation persist scope', () => {
     expect(broadcastTransaction).toHaveBeenCalled()
     expect(applyUnconfirmedFundingTx).not.toHaveBeenCalled()
     expect(updateWalletChangeset).not.toHaveBeenCalled()
+  })
+
+  it('Broadcast apply failure after Esplora accept is not reported as broadcast failure', async () => {
+    applyUnconfirmedFundingTx.mockRejectedValue(new Error('session apply failed'))
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true))
+    expect(broadcastTransaction).toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalled()
+    expect(toastError.mock.calls[0]?.[0]).not.toMatch(/^Broadcast failed:/)
+    expect(String(toastError.mock.calls[0]?.[0])).toMatch(/broadcast/i)
+  })
+
+  it('Broadcast starts background sync after Esplora accept even if apply fails', async () => {
+    applyUnconfirmedFundingTx.mockRejectedValue(new Error('session apply failed'))
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true))
+    await waitFor(() => expect(orchestrateOnchainSyncThenSave).toHaveBeenCalled())
+    expect(orchestrateOnchainSyncThenSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletId: 1,
+        syncKind: 'postBroadcast',
+      }),
+    )
   })
 })

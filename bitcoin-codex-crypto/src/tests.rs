@@ -132,10 +132,58 @@ mod error_tests {
 }
 
 #[test]
-fn wasm_boundary_declares_no_thread_local_wallet_state() {
-    let wasm_boundary_source = include_str!("lib.rs");
+fn crypto_crate_sources_declare_no_thread_local_wallet_state() {
+    let crate_src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut source_paths: Vec<_> = std::fs::read_dir(&crate_src_dir)
+        .expect("read bitcoin-codex-crypto/src")
+        .map(|entry| entry.expect("src entry").path())
+        .filter(|path| {
+            path.extension().and_then(|extension| extension.to_str()) == Some("rs")
+                && path.file_name().and_then(|name| name.to_str()) != Some("tests.rs")
+        })
+        .collect();
+    source_paths.sort();
     assert!(
-        !wasm_boundary_source.contains("thread_local!"),
-        "committed wallet state belongs on WalletSession, not in thread-locals"
+        !source_paths.is_empty(),
+        "bitcoin-codex-crypto/src must contain Rust sources"
+    );
+
+    for source_path in source_paths {
+        let source_text = std::fs::read_to_string(&source_path).unwrap_or_else(|error| {
+            panic!("read {}: {error}", source_path.display());
+        });
+        let source_name = source_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("unknown");
+        assert!(
+            !source_text.contains("thread_local!"),
+            "{source_name} must keep committed wallet state on WalletSession, not in thread-locals"
+        );
+    }
+}
+
+#[test]
+fn wasm_full_scan_wallet_runs_anchor_reconcile() {
+    let wasm_boundary_source = include_str!("lib.rs");
+    let full_scan_start = wasm_boundary_source
+        .find("pub async fn full_scan_wallet(")
+        .expect("WASM WalletSession::full_scan_wallet");
+    let after_full_scan = &wasm_boundary_source[full_scan_start..];
+    let full_scan_end = after_full_scan
+        .find("\n    }\n}")
+        .expect("end of WASM WalletSession impl");
+    let full_scan_body = &after_full_scan[..full_scan_end];
+    assert!(
+        full_scan_body.contains("apply_esplora_anchor_reconcile_passes_on_wallet"),
+        "WASM full_scan_wallet must run Esplora anchor reconcile"
+    );
+}
+
+#[test]
+fn no_active_wallet_message_names_the_committed_session() {
+    assert_eq!(
+        crate::error::MSG_NO_ACTIVE_WALLET,
+        "No active wallet. Load a committed wallet session first."
     );
 }

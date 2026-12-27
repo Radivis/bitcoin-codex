@@ -11,6 +11,7 @@ feature:
     - Lab state is persisted (blocks, utxos, addresses, mempool) and restored when returning to lab
     - Mining and transaction building use the same WASM as the main crypto worker (lab_* functions)
     - Wallet send in lab is orchestrated on the main thread (lab prepare → crypto buildAndSignLabTransaction → lab addSignedTransaction)
+    - After a wallet lab send, the committed session changeset is persisted so a revealed lab change index survives lock and reload
   pages:
     - LabIndex:
       - description: "Labnet view: mine blocks, view state, create transactions"

@@ -41,7 +41,7 @@ as a `WalletSession`, and every committed-wallet operation is a method on that h
 
 - `session.sync_wallet(esplora_url)` / native `WalletSession::sync_wallet`
 - `session.full_scan_wallet(esplora_url, stop_gap)` / native `WalletSession::full_scan_wallet`
-- Incremental session sync reveals external index 0, applies the same Esplora network-identity check as the committed wallet, and runs incremental anchor reconcile
+- Incremental session sync reveals external index 0, applies the same Esplora network-identity check as the committed wallet, and both incremental sync and full scan run anchor reconcile
 - `session.export_changeset()` after sync returns that session's changeset
 - `session.free()` after each ephemeral use, and only after in-flight sync or full scan settles
 
