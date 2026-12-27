@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { wrap, type Remote } from 'comlink'
+import { expose, wrap, type Remote } from 'comlink'
 import type { CryptoService } from '../crypto-api'
+import type { EncryptedBlobMessage, SecretsChannelService } from '../secrets-channel-types'
 import {
   NO_ACTIVE_WALLET_WASM_MESSAGE,
   wasmCryptoErrorCode,
@@ -10,6 +11,42 @@ import {
 const comlinkExposePort = vi.hoisted(() => ({
   port: null as MessagePort | null,
 }))
+
+const testSecretsChannel = vi.hoisted(() => ({
+  channel: null as MessageChannel | null,
+}))
+
+const testSecretsService = vi.hoisted(() => {
+  const plaintextByBlobId = new Map<string, string>()
+  let nextBlobId = 0
+  const service: SecretsChannelService = {
+    async beginSession() {},
+    async endSession() {},
+    async isSessionActive() {
+      return true
+    },
+    async encrypt(plaintext: string) {
+      nextBlobId += 1
+      const blobId = `test-secrets-blob-${nextBlobId}`
+      plaintextByBlobId.set(blobId, plaintext)
+      return {
+        ciphertext: new TextEncoder().encode(blobId),
+        iv: new Uint8Array(12),
+        salt: new Uint8Array(16),
+        kdfPhc: 'argon2id',
+      }
+    },
+    async decrypt(encryptedBlob: EncryptedBlobMessage) {
+      const blobId = new TextDecoder().decode(encryptedBlob.ciphertext)
+      const plaintext = plaintextByBlobId.get(blobId)
+      if (plaintext == null) {
+        throw new Error(`Unknown test secrets blob ${blobId}`)
+      }
+      return plaintext
+    },
+  }
+  return service
+})
 
 vi.mock('comlink', async (importOriginal) => {
   const actual = await importOriginal<typeof import('comlink')>()
@@ -24,6 +61,23 @@ vi.mock('comlink', async (importOriginal) => {
         throw new Error('Comlink expose port not configured for integration test')
       }
       return actual.expose(target, port)
+    },
+  }
+})
+
+vi.mock('@/workers/peer-page-endpoint', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/workers/peer-page-endpoint')>()
+  return {
+    ...actual,
+    bindPeerPageEndpoint: (options: {
+      pageService: object
+      installSecretsPort: (port: MessagePort) => void
+    }) => {
+      actual.bindPeerPageEndpoint(options)
+      const secretsChannel = new MessageChannel()
+      testSecretsChannel.channel = secretsChannel
+      expose(testSecretsService, secretsChannel.port1)
+      options.installSecretsPort(secretsChannel.port2)
     },
   }
 })
@@ -48,6 +102,9 @@ describe('crypto worker WASM structured errors (integration)', () => {
   afterEach(() => {
     messageChannel.port1.close()
     messageChannel.port2.close()
+    testSecretsChannel.channel?.port1.close()
+    testSecretsChannel.channel?.port2.close()
+    testSecretsChannel.channel = null
     comlinkExposePort.port = null
     vi.resetModules()
   })

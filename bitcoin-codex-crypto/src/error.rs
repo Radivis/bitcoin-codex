@@ -21,7 +21,7 @@ pub const CODE_SYNC_SUPERSEDED: &str = "sync_superseded";
 /// The mnemonic does not derive the descriptors loaded in the active wallet.
 pub const CODE_SIGNING_KEY_MISMATCH: &str = "signing_key_mismatch";
 
-pub const MSG_NO_ACTIVE_WALLET: &str = "No active wallet. Call create_wallet or load_wallet first.";
+pub const MSG_NO_ACTIVE_WALLET: &str = "No active wallet. Load a committed wallet session first.";
 pub const MSG_WALLET_ALREADY_BORROWED: &str =
     "Wallet is already borrowed — likely a previous operation panicked";
 pub const MSG_WALLET_NOT_LOADED_FOR_LAB: &str = "No wallet loaded for lab. Load wallet first.";
@@ -79,7 +79,7 @@ pub enum CryptoError {
     /// The Esplora chain cannot be reconciled with the wallet's saved local chain.
     #[error("Esplora chain mismatch: {0}")]
     EsploraChainMismatch(String),
-    /// An Esplora update arrived after `load_wallet` / `create_wallet` replaced the active wallet.
+    /// An Esplora update arrived after the committed wallet session was replaced.
     #[error("{0}")]
     SyncSuperseded(String),
     /// The mnemonic does not derive the descriptors loaded in the wallet.

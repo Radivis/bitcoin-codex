@@ -532,6 +532,102 @@ fn session_get_new_address_changes_export() {
     );
 }
 
+#[tokio::test]
+async fn successful_sync_on_one_session_leaves_other_session_unchanged() {
+    let (mut synced_session, changeset_before_sync) = open_empty_chain_session();
+    let mut other_session = funded_mnemonic_session();
+    let other_changeset_before = other_session
+        .export_changeset()
+        .expect("export other session before sync");
+    let other_balance_before = other_session.get_balance().total_sats;
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_sync()
+        .returning(|wallet, _now, _parallel| {
+            Ok(confirmed_receive_update(wallet, FUNDED_SESSION_SATS))
+        });
+
+    synced_session
+        .sync_wallet(&mock_client, SESSION_SYNC_PARALLEL_REQUESTS)
+        .await
+        .expect("successful sync on the first session");
+
+    assert_eq!(
+        synced_session.get_balance().confirmed_sats,
+        FUNDED_SESSION_SATS
+    );
+    assert_ne!(
+        synced_session
+            .export_changeset()
+            .expect("export synced session"),
+        changeset_before_sync,
+        "successful sync must update the session that synced"
+    );
+    assert_eq!(
+        other_session
+            .export_changeset()
+            .expect("export other session after sync"),
+        other_changeset_before,
+        "successful sync on one session must not change the other changeset"
+    );
+    assert_eq!(
+        other_session.get_balance().total_sats,
+        other_balance_before,
+        "successful sync on one session must not change the other balance"
+    );
+}
+
+#[tokio::test]
+async fn successful_full_scan_on_one_session_leaves_other_session_unchanged() {
+    let (mut scanned_session, changeset_before_scan) = open_empty_chain_session();
+    let mut other_session = funded_mnemonic_session();
+    let other_changeset_before = other_session
+        .export_changeset()
+        .expect("export other session before full scan");
+    let other_balance_before = other_session.get_balance().total_sats;
+
+    let mut mock_client = MockSessionBlockchain::new();
+    mock_client
+        .expect_full_scan()
+        .returning(|wallet, _stop_gap, _now, _parallel| {
+            Ok(confirmed_receive_update(wallet, FUNDED_SESSION_SATS))
+        });
+
+    scanned_session
+        .full_scan_wallet(
+            &mock_client,
+            SESSION_FULL_SCAN_STOP_GAP,
+            SESSION_SYNC_PARALLEL_REQUESTS,
+        )
+        .await
+        .expect("successful full scan on the first session");
+
+    assert_eq!(
+        scanned_session.get_balance().confirmed_sats,
+        FUNDED_SESSION_SATS
+    );
+    assert_ne!(
+        scanned_session
+            .export_changeset()
+            .expect("export scanned session"),
+        changeset_before_scan,
+        "successful full scan must update the session that scanned"
+    );
+    assert_eq!(
+        other_session
+            .export_changeset()
+            .expect("export other session after full scan"),
+        other_changeset_before,
+        "successful full scan on one session must not change the other changeset"
+    );
+    assert_eq!(
+        other_session.get_balance().total_sats,
+        other_balance_before,
+        "successful full scan on one session must not change the other balance"
+    );
+}
+
 #[test]
 fn two_sessions_reveal_independently() {
     let (mut session_a, _) = create_mnemonic_session();
@@ -584,6 +680,95 @@ fn session_prepare_and_sign_funded_send() {
         )
         .expect("sign funded session send");
     assert!(!signed_hex.is_empty());
+}
+
+#[test]
+fn session_sign_funded_send_does_not_insert_until_apply() {
+    let mut session = funded_mnemonic_session();
+    let prepared = session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            SESSION_SEND_AMOUNT_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect("prepare funded session send");
+    let signed_hex = session
+        .sign_and_extract_transaction(
+            &prepared.psbt_base64,
+            TEST_MNEMONIC_12,
+            DEFAULT_ADDRESS_TYPE,
+            DEFAULT_ACCOUNT_ID,
+        )
+        .expect("sign funded session send");
+    let signed_txid = signed_transaction_txid(&signed_hex);
+
+    assert!(
+        !session_lists_txid(&session, &signed_txid),
+        "signing must not insert the send transaction"
+    );
+    assert_eq!(session.list_wallet_utxos().len(), 1);
+    assert_eq!(session.get_balance().confirmed_sats, FUNDED_SESSION_SATS);
+}
+
+#[test]
+fn session_apply_signed_send_records_spend() {
+    let mut session = funded_mnemonic_session();
+    let funded_outpoint = session.list_wallet_utxos()[0].clone();
+    let prepared = session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            SESSION_SEND_AMOUNT_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect("prepare funded session send");
+    let signed_hex = session
+        .sign_and_extract_transaction(
+            &prepared.psbt_base64,
+            TEST_MNEMONIC_12,
+            DEFAULT_ADDRESS_TYPE,
+            DEFAULT_ACCOUNT_ID,
+        )
+        .expect("sign funded session send");
+    let signed_txid = signed_transaction_txid(&signed_hex);
+
+    session
+        .apply_unconfirmed_funding_transaction(&signed_hex, FUNDING_CONFIRMATION_TIME)
+        .expect("apply signed send");
+
+    assert!(
+        session_lists_txid(&session, &signed_txid),
+        "applied send transaction must be visible to the session"
+    );
+    assert!(
+        session
+            .list_wallet_utxos()
+            .iter()
+            .all(|utxo| utxo.txid != funded_outpoint.txid || utxo.vout != funded_outpoint.vout),
+        "spent funding output must leave the session UTXO set"
+    );
+    assert!(
+        session.get_balance().total_sats < FUNDED_SESSION_SATS,
+        "applied send must reduce the session balance"
+    );
+    session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            FUNDED_SESSION_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect_err("second prepare must not reuse the spent funding output");
+}
+
+fn signed_transaction_txid(signed_hex: &str) -> String {
+    let transaction: Transaction =
+        deserialize_hex(signed_hex).expect("signed transaction hex must deserialize");
+    transaction.compute_txid().to_string()
 }
 
 #[test]
@@ -724,4 +909,39 @@ fn session_lab_draft_and_sign() {
         .expect("build and sign lab transaction");
     assert!(!signed.signed_tx_hex.is_empty());
     assert!(signed.fee_sats > 0, "lab fee must be positive");
+}
+
+#[test]
+fn session_lab_change_address_advances_after_change_output() {
+    let (mut session, first_address) = create_mnemonic_session_on(BitcoinNetwork::Regtest);
+    let utxos_json = lab_foreign_utxo_json(&first_address);
+    let first_change_address = session
+        .get_lab_change_address()
+        .expect("first lab change address");
+
+    let signed = session
+        .build_and_sign_lab_transaction(SessionLabSignParams {
+            utxos_json: &utxos_json,
+            to_address: LAB_PAYMENT_ADDRESS,
+            amount_sats: LAB_PAYMENT_SATS,
+            fee_rate_sat_per_vb: LAB_FEE_RATE,
+            change_address: &first_change_address,
+            apply_change_free_bump: false,
+            mnemonic: TEST_MNEMONIC_12,
+            address_type: DEFAULT_ADDRESS_TYPE,
+            account_id: DEFAULT_ACCOUNT_ID,
+        })
+        .expect("build and sign lab transaction with change");
+    assert!(
+        signed.has_change,
+        "lab payment below the foreign UTXO must produce change"
+    );
+
+    let next_change_address = session
+        .get_lab_change_address()
+        .expect("lab change address after change output");
+    assert_ne!(
+        next_change_address, first_change_address,
+        "a lab change output must reveal the next internal address"
+    );
 }

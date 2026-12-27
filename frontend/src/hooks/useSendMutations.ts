@@ -22,6 +22,9 @@ import { formatAmountInputFromSats } from '@/lib/wallet/bitcoin-dust'
 import { onchainDustPrepareWarningLines } from '@/lib/wallet/send/onchain-dust-prepare-messages'
 import { reviewUtxoToOutpoint } from '@/lib/wallet/manual-utxo-selection'
 
+const TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX =
+  'Transaction broadcast, but the wallet could not record the spend:'
+
 /**
  * Mutation to prepare a PSBT (mainnet/testnet/signet/regtest).
  * Caller handles change-free modal then `applyChangeFreeBump: true` when the user opts in.
@@ -57,9 +60,11 @@ export function useBuildTransactionMutation() {
 
 /**
  * Mutation to broadcast a transaction (mainnet/testnet/signet/regtest).
- * Signs and extracts from PSBT, broadcasts via Esplora, persists the changeset, then returns
- * so `onSuccess` can reset UI and navigate. Post-broadcast `syncWallet` runs in the
- * background so the user is not blocked on a full sync before leaving the send flow.
+ * Signs and extracts from PSBT, broadcasts via Esplora, records the signed
+ * transaction as unconfirmed on the committed session, persists the changeset,
+ * then returns so `onSuccess` can reset UI and navigate. Post-broadcast
+ * `syncWallet` runs in the background so the user is not blocked on a full
+ * sync before leaving the send flow.
  */
 export function useBroadcastTransactionMutation() {
   const navigate = useNavigate()
@@ -71,7 +76,8 @@ export function useBroadcastTransactionMutation() {
     mutationFn: async () => {
       if (!psbt) throw new Error('No PSBT to broadcast')
 
-      const { signAndExtractTransaction, broadcastTransaction } = useCryptoStore.getState()
+      const { signAndExtractTransaction, broadcastTransaction, applyUnconfirmedFundingTx } =
+        useCryptoStore.getState()
       const operationScope = committedOnchainOperationScope()
       requireOnchainWasmHoldsOperationScope(operationScope)
 
@@ -81,11 +87,10 @@ export function useBroadcastTransactionMutation() {
         broadcastTransaction(rawTxHex, esploraUrl),
       )
 
-      if (operationScope != null) {
-        await persistCapturedOnchainChangeset(operationScope)
-      }
-
-      if (operationScope != null && operationScope.networkMode !== 'lab') {
+      const startPostBroadcastSync = () => {
+        if (operationScope == null || operationScope.networkMode === 'lab') {
+          return
+        }
         void import('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator').then(
           ({ orchestrateOnchainSyncThenSave }) =>
             orchestrateOnchainSyncThenSave({
@@ -102,6 +107,22 @@ export function useBroadcastTransactionMutation() {
         )
       }
 
+      try {
+        if (operationScope != null) {
+          requireOnchainWasmHoldsOperationScope(operationScope)
+          await applyUnconfirmedFundingTx(rawTxHex, Math.floor(Date.now() / 1000))
+          await persistCapturedOnchainChangeset(operationScope)
+        }
+      } catch (recordError) {
+        startPostBroadcastSync()
+        throw new Error(
+          `${TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX} ${errorMessage(recordError)}`,
+          { cause: recordError },
+        )
+      }
+
+      startPostBroadcastSync()
+
       return { txid }
     },
     onSuccess: ({ txid }) => {
@@ -110,7 +131,12 @@ export function useBroadcastTransactionMutation() {
       navigate({ to: '/wallet' })
     },
     onError: (err) => {
-      toast.error(`Broadcast failed: ${errorMessage(err)}`)
+      const message = errorMessage(err)
+      if (message.startsWith(TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX)) {
+        toast.error(message)
+        return
+      }
+      toast.error(`Broadcast failed: ${message}`)
     },
   })
 }
@@ -141,6 +167,9 @@ export function useLabSendMutation() {
       applyChangeFreeBump?: boolean
     }) => {
       if (activeWalletId == null) throw new Error('No active wallet')
+
+      const operationScope = committedOnchainOperationScope()
+      requireOnchainWasmHoldsOperationScope(operationScope)
 
       const { signedTxHex, labMempoolTransactionMetadata } = await runLabOp(async () => {
         await initLabWorkerWithState()
@@ -238,7 +267,13 @@ export function useLabSendMutation() {
         return { signedTxHex, labMempoolTransactionMetadata }
       })
 
-      return labOpAddSignedTransaction(signedTxHex, labMempoolTransactionMetadata)
+      const labState = await labOpAddSignedTransaction(
+        signedTxHex,
+        labMempoolTransactionMetadata,
+      )
+      requireOnchainWasmHoldsOperationScope(operationScope)
+      await persistCapturedOnchainChangeset(operationScope)
+      return labState
     },
     onSuccess: (state) => {
       setLabChainStateCache(queryClient, state)

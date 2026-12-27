@@ -97,58 +97,46 @@ test.describe('Crypto Worker Integration', () => {
 
   test('address generation returns different addresses', async ({ page }) => {
     const result = await page.evaluate(async () => {
-      try {
-        const { useCryptoStore } = await import('/src/stores/cryptoStore')
-        const state = useCryptoStore.getState()
-        const mnemonic = await state.generateMnemonic(12)
-        await state.createWallet({
-          mnemonic,
-          network: 'signet',
-          addressType: 'taproot',
-          accountId: 0,
-        })
-        const addr1 = await state.getNewAddress()
-        const addr2 = await state.getNewAddress()
-        return { addr1, addr2, different: addr1 !== addr2 }
-      } catch {
-        return null
-      }
+      const { useCryptoStore } = await import('/src/stores/cryptoStore')
+      const state = useCryptoStore.getState()
+      const mnemonic = await state.generateMnemonic(12)
+      await state.createWallet({
+        mnemonic,
+        network: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      })
+      const addr1 = await state.getNewAddress()
+      const addr2 = await state.getNewAddress()
+      return { addr1, addr2, different: addr1 !== addr2 }
     })
 
-    if (result) {
-      expect(result.different).toBe(true)
-      expect(result.addr1).toBeTruthy()
-      expect(result.addr2).toBeTruthy()
-    }
+    expect(result.different).toBe(true)
+    expect(result.addr1).toBeTruthy()
+    expect(result.addr2).toBeTruthy()
   })
 
   test('changeset persistence round-trip', async ({ page }) => {
     const result = await page.evaluate(async () => {
-      try {
-        const { useCryptoStore } = await import('/src/stores/cryptoStore')
-        const state = useCryptoStore.getState()
-        const mnemonic = await state.generateMnemonic(12)
-        await state.createWallet({
-          mnemonic,
-          network: 'signet',
-          addressType: 'taproot',
-          accountId: 0,
-        })
-        const changeset = await state.exportChangeset()
-        const parsed = JSON.parse(changeset)
-        return {
-          isValidJson: typeof parsed === 'object',
-          hasChangeset: changeset.length > 2,
-        }
-      } catch {
-        return null
+      const { useCryptoStore } = await import('/src/stores/cryptoStore')
+      const state = useCryptoStore.getState()
+      const mnemonic = await state.generateMnemonic(12)
+      await state.createWallet({
+        mnemonic,
+        network: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      })
+      const changeset = await state.exportChangeset()
+      const parsed = JSON.parse(changeset)
+      return {
+        isValidJson: typeof parsed === 'object',
+        hasChangeset: changeset.length > 2,
       }
     })
 
-    if (result) {
-      expect(result.isValidJson).toBe(true)
-      expect(result.hasChangeset).toBe(true)
-    }
+    expect(result.isValidJson).toBe(true)
+    expect(result.hasChangeset).toBe(true)
   })
 
   test('error handling for invalid mnemonic', async ({ page }) => {

@@ -15,7 +15,7 @@ describe('parseWasmCryptoError', () => {
   it('parses structured object', () => {
     const payload = {
       code: 'no_active_wallet',
-      message: 'No active wallet. Call create_wallet or load_wallet first.',
+      message: 'No active wallet. Load a committed wallet session first.',
     }
     expect(parseWasmCryptoError(payload)).toEqual(payload)
   })
@@ -62,11 +62,17 @@ describe('parseWasmCryptoError', () => {
     expect(isBenignNoActiveWalletError(new Error('other failure'))).toBe(false)
   })
 
+  it('no_active_wallet message names the committed session', () => {
+    expect(NO_ACTIVE_WALLET_WASM_MESSAGE).toBe(
+      'No active wallet. Load a committed wallet session first.',
+    )
+  })
+
   it('wasmCryptoErrorCode returns no_active_wallet', () => {
     expect(
       wasmCryptoErrorCode({
         code: 'no_active_wallet',
-        message: 'No active wallet. Call create_wallet or load_wallet first.',
+        message: 'No active wallet. Load a committed wallet session first.',
       }),
     ).toBe('no_active_wallet')
     expect(

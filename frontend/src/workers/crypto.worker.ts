@@ -71,6 +71,7 @@ import {
 import {
   type DecryptedSigningMaterial,
   replaceActiveWalletEncryptedMnemonic,
+  clearActiveWalletSigningContext,
   setActiveWalletSigningContext,
   withDecryptedSigningMnemonic,
 } from './active-wallet-signing-context';
@@ -142,6 +143,30 @@ function requestDecrypt(encryptedBlob: EncryptedBlobMessage): Promise<string> {
 function requestEncrypt(plaintext: string): Promise<EncryptedBlobMessage> {
   if (!secretsProxy) return Promise.reject(new Error('Secrets port not set'));
   return secretsProxy.encrypt(plaintext);
+}
+
+async function secretsSessionIsActive(): Promise<boolean> {
+  if (secretsProxy == null) {
+    return false;
+  }
+  return secretsProxy.isSessionActive();
+}
+
+async function refreshSigningContextAfterCreateWallet(params: {
+  mnemonic: string;
+  addressType: AddressType;
+  accountId: number;
+}): Promise<void> {
+  if (!(await secretsSessionIsActive())) {
+    clearActiveWalletSigningContext();
+    return;
+  }
+  const encryptedMnemonic = await requestEncrypt(params.mnemonic);
+  setActiveWalletSigningContext({
+    encryptedMnemonic,
+    addressType: params.addressType,
+    accountId: params.accountId,
+  });
 }
 
 /** One WASM sign call with the active wallet's mnemonic decrypted for that call. */
@@ -559,6 +584,16 @@ const cryptoService = {
       changesetJson: createdWallet.changesetJson,
       useEmptyChain: false,
     });
+    try {
+      await refreshSigningContextAfterCreateWallet({
+        mnemonic,
+        addressType,
+        accountId,
+      });
+    } catch (error) {
+      clearActiveWalletSigningContext();
+      throw error;
+    }
     return createdWallet;
   },
 

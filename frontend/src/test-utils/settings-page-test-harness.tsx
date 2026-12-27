@@ -57,7 +57,7 @@ export const periodicSyncStoreState = {
 
 export const mockTerminateWorker = vi.fn()
 export const mockExportChangeset = vi.fn().mockRejectedValue(
-  new Error('No active wallet. Call create_wallet or load_wallet first.'),
+  new Error('No active wallet. Load a committed wallet session first.'),
 )
 export const mockLoadWallet = vi.fn().mockResolvedValue(true)
 export const mockSyncWallet = vi.fn().mockResolvedValue({ balance: {}, changesetJson: '{}' })
@@ -489,7 +489,7 @@ export function resetSettingsPageTestState(): void {
   vi.clearAllMocks()
   wireFeatureStoreMockImplementations()
   mockExportChangeset.mockRejectedValue(
-    new Error('No active wallet. Call create_wallet or load_wallet first.'),
+    new Error('No active wallet. Load a committed wallet session first.'),
   )
   mockResolveDescriptorWallet.mockResolvedValue({
     network: 'signet',

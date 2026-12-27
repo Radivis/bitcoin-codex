@@ -25,6 +25,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 const mockPrepareOnchainSendTransaction = vi.fn()
 const mockSignAndExtractTransaction = vi.fn()
 const mockBroadcastTransaction = vi.fn()
+const mockApplyUnconfirmedFundingTx = vi.fn()
 const mockSyncWallet = vi.fn()
 const mockGetBalance = vi.fn()
 const mockGetTransactionList = vi.fn()
@@ -37,6 +38,7 @@ const cryptoStoreState = {
   draftLabPsbtTransaction: mockDraftLabPsbtTransaction,
   signAndExtractTransaction: mockSignAndExtractTransaction,
   broadcastTransaction: mockBroadcastTransaction,
+  applyUnconfirmedFundingTx: mockApplyUnconfirmedFundingTx,
   syncWallet: mockSyncWallet,
   getBalance: mockGetBalance,
   getTransactionList: mockGetTransactionList,

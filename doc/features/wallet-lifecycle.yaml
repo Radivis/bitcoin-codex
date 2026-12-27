@@ -556,18 +556,20 @@ feature:
         description: Switching wallets while Arkade session open has not reached loaded drops that session immediately and cannot block the switch (LIFE-ARK-LOAD-05). A loaded session is still flushed and closed
     wallet_session:
       - id: LIFE-WSESS-01
-        description: A WalletSession can open from descriptors and a changeset, incremental-sync or full-scan, export that session's changeset, and free, without reading or writing ACTIVE_WALLET, ACTIVE_WALLET_NETWORK, ACTIVE_WALLET_GENERATION, or ACCUMULATED_CHANGESET
+        description: A WalletSession can open from descriptors and a changeset, incremental-sync or full-scan, export that session's changeset, and free. The session holds its own wallet, network, and changeset state
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
       - id: LIFE-WSESS-02
-        description: Session sync applies the same Esplora update rules as committed sync_wallet / full_scan_wallet. Incremental sync reveals external index 0 first, a chain-identity mismatch is rejected, and incremental sync runs anchor reconcile. The exported changeset belongs to the session that synced
+        description: Session sync_wallet and full_scan_wallet apply the on-chain Esplora update rules. Incremental sync reveals external index 0 first, a chain-identity mismatch is rejected, and both incremental sync and full scan run anchor reconcile. The exported changeset belongs to the session that synced
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - bitcoin-codex-crypto/tests/esplora_tx_anchor_reconcile_tests.rs
+          - bitcoin-codex-crypto/src/tests.rs
       - id: LIFE-WSESS-03
-        description: While a committed wallet is loaded, session open, sync, export, and free leave the committed wallet's balance and export_changeset unchanged. A session still works when the global slot is empty
+        description: While one WalletSession is live, opening, syncing, full-scanning, exporting, and freeing another WalletSession leave the first session's balance and changeset unchanged. A successful sync or full scan on one session leaves the other session unchanged. A sidecar session in the crypto worker leaves the worker-held committed session unchanged. A WalletSession still works when no other session is open
         implemented_by:
+          - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-04
@@ -578,21 +580,33 @@ feature:
         description: The public sidecar WalletSession handle stays watch-only. It can open, sync, full-scan, export, and free. It does not expose signing, transaction build, or mnemonic access. The committed session may sign when the worker passes a mnemonic for that call
         implemented_by:
           - frontend/src/__tests__/wallet-session-wasm-api.test.ts
+          - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-06
-        description: Worker loadWallet and createWallet register a committed WalletSession. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, P2A CPFP, and lab use that handle. Prepare and build decode the destination with the session network.
+        description: Worker loadWallet and createWallet register a committed WalletSession. createWallet does not require an active secrets session. When a secrets session is active, createWallet encrypts the mnemonic and refreshes the signing context for the new session. When no secrets session is active, createWallet clears the previous signing context so a later sign cannot use the previous wallet. createWalletAndEncryptSecrets and importWalletAndEncryptSecrets derive and encrypt the new wallet without replacing the committed session or signing context, so wrap-up can still persist the outgoing wallet. Persist then loads the new wallet. Load, sync, full scan, export, address, balance, transaction list, UTXOs, prepare, build, sign, funding, P2A CPFP, and lab use that handle. Prepare and build decode the destination with the session network.
         implemented_by:
           - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-07
-        description: A held WalletSession keeps its own balance and changeset after a later load or create that would have overwritten ACTIVE_WALLET
+        description: Two live WalletSessions keep independent balances and changesets. A held WalletSession keeps its own balance and changeset after another WalletSession is opened or created from a mnemonic, and after the crypto worker replaces its committed session
         implemented_by:
+          - bitcoin-codex-crypto/tests/wallet_session_tests.rs
           - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
           - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
       - id: LIFE-WSESS-08
-        description: Global slot exports remain as a compatibility shim. New committed-wallet code adds no thread-local wallet state
+        description: >
+          Committed-wallet WASM work uses WalletSession, including create, load,
+          sync, full scan, export, address, balance, UTXOs, transaction list,
+          prepare, build, sign, funding, P2A CPFP, and lab draft, change address,
+          and sign. bitcoin-codex-crypto has no committed-wallet thread-locals
+          (ACTIVE_WALLET, ACTIVE_WALLET_NETWORK, ACTIVE_WALLET_GENERATION,
+          ACCUMULATED_CHANGESET) and no lab descriptor thread-locals
+          (EXTERNAL_DESCRIPTOR_FOR_LAB, INTERNAL_DESCRIPTOR_FOR_LAB). The global
+          slot exports and the global lab exports that read that slot are gone.
+          create_wallet_without_activating remains as a stateless export. New
+          committed-wallet code adds no thread-local wallet state
         implemented_by:
-          - bitcoin-codex-crypto/tests/wasm_boundary_tests.rs
-          - frontend/src/workers/__tests__/crypto.worker-wallet-session.integration.test.ts
+          - frontend/src/__tests__/wallet-session-wasm-api.test.ts
+          - bitcoin-codex-crypto/src/tests.rs
     invariants:
       - id: LIFE-INV-01
         description: not-configured applies to all three lifecycles on a rail simultaneously

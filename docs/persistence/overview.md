@@ -77,7 +77,7 @@ Passwords, mnemonics, and NWC URIs are **never** stored in `localStorage` or `se
 
 | Worker | WASM crate | Runtime (ephemeral) | Flushed to |
 |--------|------------|---------------------|------------|
-| `crypto.worker` | `bitcoin-codex-crypto` | Watch-only `ACTIVE_WALLET`; signing keys for one sign call | `descriptorWallets[].changeSet` in encrypted payload |
+| `crypto.worker` | `bitcoin-codex-crypto` | Watch-only committed `WalletSession`; signing keys for one sign call | `descriptorWallets[].changeSet` in encrypted payload |
 | `arkade.worker` | `bitcoin-codex-arkade` | `JsonPersistenceDb` | `sdkPersistenceJson` on active Arkade account |
 | `bark.worker` | `bitcoin-codex-bark` | in-memory `StorageAdaptor` | `recordEnvelope` on `barkAccounts` for the open network |
 | `lab.worker` | `bitcoin-codex-crypto` (`lab_*`) | In-memory `LabState` | Lab SQLite via `lab-factory.ts` on main thread |

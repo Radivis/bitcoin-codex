@@ -353,7 +353,7 @@ export interface CryptoService {
   draftLabPsbtTransaction(
     params: DraftLabPsbtTransactionParams,
   ): Promise<DraftLabPsbtTransactionResult>;
-  /** First internal address for lab change outputs. */
+  /** Next unused internal address for lab change outputs. */
   getLabChangeAddress(): Promise<string>;
 
   /** Unsigned lab PSBT draft for a lab entity (dust / change-free metadata). */
@@ -395,7 +395,7 @@ export interface CryptoService {
   /** Signs a PSBT without broadcasting or inserting it into the wallet. */
   signFundingPsbt(psbtBase64: string): Promise<SignedFundingPsbt>;
 
-  /** Marks a Bark funding transaction unconfirmed after Bark has accepted the board. */
+  /** Marks a signed transaction unconfirmed after it has been broadcast or accepted. */
   applyUnconfirmedFundingTx(
     rawTxHex: string,
     lastSeenUnixSeconds: number,

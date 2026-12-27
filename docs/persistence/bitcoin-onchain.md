@@ -29,9 +29,10 @@ Custom Esplora base URLs are stored per network in the `settings` table as `cust
 | Concern | Location |
 |---------|----------|
 | Serialize / deserialize changeset | `bitcoin-codex-crypto/src/wallet.rs` |
-| Active wallet thread-local | `bitcoin-codex-crypto/src/lib.rs` — `ACTIVE_WALLET`, `ACCUMULATED_CHANGESET` |
-| Export for persistence | `export_changeset()` |
-| Ephemeral sessions (no global active wallet) | `bitcoin-codex-crypto/src/wallet_session.rs` |
+| In-memory wallet and accumulated changeset | `bitcoin-codex-crypto/src/wallet_session.rs` — one `WalletSession` per handle |
+| Committed wallet handle | `frontend/src/workers/crypto.worker.ts` — worker-held `WalletSession` |
+| Export for persistence | `WalletSession::export_changeset()` |
+| Ephemeral sidecar sessions | Separate `WalletSession` handles |
 
 The crypto worker loads the public descriptors and changeset on unlock. The in-memory BDK wallet is watch-only until a sign call. It is the working copy until save. Signing decrypts the mnemonic in the crypto worker for that call only.
 
@@ -53,7 +54,7 @@ sequenceDiagram
 ```
 
 1. **Load:** `resolveDescriptorWallet` decrypts payload via secrets channel → crypto worker loads BDK (`descriptor-wallet-manager.ts`).
-2. **Sync:** Esplora sync runs in WASM; results stay in the active changeset.
+2. **Sync:** Esplora sync runs in WASM; results stay in the committed session's changeset.
 3. **Save:** `onchain-save-lifecycle-orchestrator.ts` exports changeset, then `updateDescriptorWalletChangeset()` merges into `descriptorWallets[]` and CAS-writes encrypted payload.
 
 Key modules:

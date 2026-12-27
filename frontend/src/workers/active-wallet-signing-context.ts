@@ -25,6 +25,10 @@ export function setActiveWalletSigningContext(context: ActiveWalletSigningContex
   activeWalletSigningContext = context
 }
 
+export function clearActiveWalletSigningContext(): void {
+  activeWalletSigningContext = null
+}
+
 /** Keeps address type and account id. No-op when no wallet has been loaded in this worker. */
 export function replaceActiveWalletEncryptedMnemonic(
   encryptedMnemonic: EncryptedBlobMessage,
@@ -37,7 +41,7 @@ export function replaceActiveWalletEncryptedMnemonic(
 }
 
 export function clearActiveWalletSigningContextForTests(): void {
-  activeWalletSigningContext = null
+  clearActiveWalletSigningContext()
 }
 
 /** Decrypts the cached mnemonic for one sign call. */

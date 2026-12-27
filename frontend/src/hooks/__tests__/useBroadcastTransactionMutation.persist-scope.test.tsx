@@ -7,8 +7,12 @@ import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain
 
 const signAndExtractTransaction = vi.hoisted(() => vi.fn())
 const broadcastTransaction = vi.hoisted(() => vi.fn())
+const applyUnconfirmedFundingTx = vi.hoisted(() => vi.fn())
 const exportChangeset = vi.hoisted(() => vi.fn())
 const updateWalletChangeset = vi.hoisted(() => vi.fn())
+const orchestrateOnchainSyncThenSave = vi.hoisted(() => vi.fn())
+const toastError = vi.hoisted(() => vi.fn())
+const toastSuccess = vi.hoisted(() => vi.fn())
 const wasmDescriptorScope = vi.hoisted(() => ({
   current: {
     walletId: 1,
@@ -33,12 +37,14 @@ vi.mock('@/stores/cryptoStore', () => ({
       selector({
         signAndExtractTransaction,
         broadcastTransaction,
+        applyUnconfirmedFundingTx,
         exportChangeset,
       }),
     {
       getState: () => ({
         signAndExtractTransaction,
         broadcastTransaction,
+        applyUnconfirmedFundingTx,
         exportChangeset,
       }),
     },
@@ -54,7 +60,7 @@ vi.mock('@/lib/wallet/wallet-utils', async (importOriginal) => {
 })
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
-  orchestrateOnchainSyncThenSave: vi.fn(),
+  orchestrateOnchainSyncThenSave: (...args: unknown[]) => orchestrateOnchainSyncThenSave(...args),
 }))
 
 vi.mock('@/lib/esplora/esplora-fallback', () => ({
@@ -92,7 +98,7 @@ vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (imp
 })
 
 vi.mock('sonner', () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
+  toast: { error: toastError, success: toastSuccess },
 }))
 
 import { useWalletStore } from '@/stores/walletStore'
@@ -133,6 +139,7 @@ describe('useBroadcastTransactionMutation persist scope', () => {
     useSendStore.setState({ psbt: 'cHNidA==' })
     signAndExtractTransaction.mockResolvedValue('deadbeef')
     broadcastTransaction.mockResolvedValue('txid-1')
+    applyUnconfirmedFundingTx.mockResolvedValue(undefined)
     exportChangeset.mockResolvedValue('{"chain":{}}')
     updateWalletChangeset.mockResolvedValue(undefined)
   })
@@ -191,5 +198,79 @@ describe('useBroadcastTransactionMutation persist scope', () => {
 
     await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true))
     expect(updateWalletChangeset).not.toHaveBeenCalled()
+  })
+
+  it('Broadcast records the signed transaction as unconfirmed before persist', async () => {
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(updateWalletChangeset).toHaveBeenCalled())
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalledWith('deadbeef', expect.any(Number))
+    expect(broadcastTransaction.mock.invocationCallOrder[0]).toBeLessThan(
+      applyUnconfirmedFundingTx.mock.invocationCallOrder[0],
+    )
+    expect(applyUnconfirmedFundingTx.mock.invocationCallOrder[0]).toBeLessThan(
+      exportChangeset.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('Broadcast does not apply the signed transaction when Esplora broadcast fails', async () => {
+    broadcastTransaction.mockRejectedValue(new Error('esplora unavailable'))
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(applyUnconfirmedFundingTx).not.toHaveBeenCalled()
+    expect(updateWalletChangeset).not.toHaveBeenCalled()
+  })
+
+  it('Broadcast skips apply when WASM descriptor scope differs after sign', async () => {
+    signAndExtractTransaction.mockImplementation(async () => {
+      wasmDescriptorScope.current = {
+        walletId: 2,
+        networkMode: 'signet',
+        addressType: 'taproot',
+        accountId: 0,
+      }
+      return 'deadbeef'
+    })
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true))
+    expect(broadcastTransaction).toHaveBeenCalled()
+    expect(applyUnconfirmedFundingTx).not.toHaveBeenCalled()
+    expect(updateWalletChangeset).not.toHaveBeenCalled()
+  })
+
+  it('Broadcast apply failure after Esplora accept is not reported as broadcast failure', async () => {
+    applyUnconfirmedFundingTx.mockRejectedValue(new Error('session apply failed'))
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true))
+    expect(broadcastTransaction).toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalled()
+    expect(toastError.mock.calls[0]?.[0]).not.toMatch(/^Broadcast failed:/)
+    expect(String(toastError.mock.calls[0]?.[0])).toMatch(/broadcast/i)
+  })
+
+  it('Broadcast starts background sync after Esplora accept even if apply fails', async () => {
+    applyUnconfirmedFundingTx.mockRejectedValue(new Error('session apply failed'))
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true))
+    await waitFor(() => expect(orchestrateOnchainSyncThenSave).toHaveBeenCalled())
+    expect(orchestrateOnchainSyncThenSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletId: 1,
+        syncKind: 'postBroadcast',
+      }),
+    )
   })
 })

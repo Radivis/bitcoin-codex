@@ -1,4 +1,4 @@
-//! Ephemeral BDK wallets for lab entities (no thread-local ACTIVE_WALLET).
+//! Ephemeral BDK wallets for lab entities.
 //! Used for regtest simulation; secrets are not treated as sensitive.
 
 use bdk_wallet::chain::Merge;
@@ -56,7 +56,7 @@ fn merge_staged_changeset(
     Ok(())
 }
 
-/// Create a new lab-entity wallet from mnemonic; does not touch ACTIVE_WALLET.
+/// Create a new lab-entity wallet from mnemonic; does not touch any wallet session.
 pub fn create_lab_entity_wallet(
     mnemonic: &str,
     network: BitcoinNetwork,

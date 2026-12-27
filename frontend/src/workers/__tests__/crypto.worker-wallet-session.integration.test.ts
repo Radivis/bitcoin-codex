@@ -1,7 +1,4 @@
-import { readFileSync } from 'node:fs'
 import { createServer, type Server, type ServerResponse } from 'node:http'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { expose, wrap, type Remote } from 'comlink'
 import type { CryptoService, WalletSessionHandle } from '../crypto-api'
@@ -23,17 +20,32 @@ const testSecretsChannel = vi.hoisted(() => ({
 const testSecretsService = vi.hoisted(() => {
   const plaintextByBlobId = new Map<string, string>()
   let nextBlobId = 0
-  const service: SecretsChannelService & { reset: () => void } = {
+  let secretsSessionActive = true
+  const service: SecretsChannelService & {
+    reset: () => void
+    setSecretsSessionActive: (active: boolean) => void
+  } = {
     reset() {
       plaintextByBlobId.clear()
       nextBlobId = 0
+      secretsSessionActive = true
     },
-    async beginSession() {},
-    async endSession() {},
+    setSecretsSessionActive(active: boolean) {
+      secretsSessionActive = active
+    },
+    async beginSession() {
+      secretsSessionActive = true
+    },
+    async endSession() {
+      secretsSessionActive = false
+    },
     async isSessionActive() {
-      return true
+      return secretsSessionActive
     },
     async encrypt(plaintext: string) {
+      if (!secretsSessionActive) {
+        throw new Error('Wallet secrets session is not active — unlock the wallet first')
+      }
       nextBlobId += 1
       const blobId = `test-secrets-blob-${nextBlobId}`
       plaintextByBlobId.set(blobId, plaintext)
@@ -242,11 +254,6 @@ const DUMMY_ENCRYPTED_MNEMONIC = {
   kdfPhc: 'argon2id',
 }
 
-function cryptoWorkerSource(): string {
-  const workersDirectory = dirname(fileURLToPath(import.meta.url))
-  return readFileSync(join(workersDirectory, '../crypto.worker.ts'), 'utf8')
-}
-
 async function withHangingEsploraUrl(
   run: (esploraUrl: string) => Promise<void>,
 ): Promise<void> {
@@ -341,7 +348,7 @@ async function expectBlockchainFailure(operation: Promise<unknown>): Promise<voi
 
 /**
  * Comlink + WASM session handle. Proves LIFE-WSESS-03 / LIFE-WSESS-04:
- * the worker exposes session sync, and a sidecar call does not rewrite the committed slot.
+ * the worker exposes session sync, and a sidecar call does not rewrite the committed session.
  */
 describe('crypto worker WalletSession handle (integration)', () => {
   let cryptoWorkerProxy: Remote<CryptoService>
@@ -426,14 +433,14 @@ describe('crypto worker WalletSession handle (integration)', () => {
     expect(await cryptoWorkerProxy.getBalance()).toEqual(committedBalanceBefore)
   })
 
-  it('session sync works when the global slot is empty', async () => {
-    let globalBalanceError: unknown
+  it('sidecar session works without a committed session and does not register one', async () => {
+    let missingCommittedSessionError: unknown
     try {
       await cryptoWorkerProxy.getBalance()
     } catch (err) {
-      globalBalanceError = err
+      missingCommittedSessionError = err
     }
-    expect(wasmCryptoErrorCode(globalBalanceError)).toBe('no_active_wallet')
+    expect(wasmCryptoErrorCode(missingCommittedSessionError)).toBe('no_active_wallet')
 
     const session = await openSidecarSession(cryptoWorkerProxy)
     try {
@@ -447,13 +454,13 @@ describe('crypto worker WalletSession handle (integration)', () => {
       session.free()
     }
 
-    let globalBalanceAfter: unknown
+    let missingCommittedSessionErrorAfter: unknown
     try {
       await cryptoWorkerProxy.getBalance()
     } catch (err) {
-      globalBalanceAfter = err
+      missingCommittedSessionErrorAfter = err
     }
-    expect(wasmCryptoErrorCode(globalBalanceAfter)).toBe('no_active_wallet')
+    expect(wasmCryptoErrorCode(missingCommittedSessionErrorAfter)).toBe('no_active_wallet')
   })
 
   it('failed session sync leaves the session export unchanged', async () => {
@@ -480,18 +487,16 @@ describe('crypto worker WalletSession handle (integration)', () => {
     }
   })
 
-  it('committed createWallet registers a session instead of the global slot', async () => {
-    const workerSource = cryptoWorkerSource()
-    expect(workerSource).toContain('committedWalletSession')
-    expect(workerSource).not.toContain('wasmModule.load_wallet')
-    expect(workerSource).not.toMatch(/wasmModule\.create_wallet\(/)
-
-    await loadCommittedTaprootWallet(cryptoWorkerProxy)
-    const balance = await cryptoWorkerProxy.getBalance()
-    expect(balance.totalSats).toBe(0)
+  it('committed createWallet registers a session', async () => {
+    const created = await createCommittedTaprootWallet(cryptoWorkerProxy, 'testnet')
+    await expectCommittedWalletUnchanged(cryptoWorkerProxy, {
+      address: created.firstAddress,
+      changesetJson: created.changesetJson,
+      totalSats: 0,
+    })
   })
 
-  it('committed load export address work with empty global slot', async () => {
+  it('committed load, export, and address work on the committed session', async () => {
     const created = await cryptoWorkerProxy.createWallet({
       mnemonic: TEST_MNEMONIC,
       network: 'testnet',
@@ -516,7 +521,7 @@ describe('crypto worker WalletSession handle (integration)', () => {
     expect(nextAddress).not.toBe(created.firstAddress)
   })
 
-  it('second loadWallet does not change a held sidecar session', async () => {
+  it('replacing the committed session does not change a held sidecar session', async () => {
     await loadCommittedTaprootWallet(cryptoWorkerProxy)
     const sidecar = await openSidecarSession(cryptoWorkerProxy)
     try {
@@ -564,6 +569,42 @@ describe('crypto worker WalletSession handle (integration)', () => {
 
     const signedHex = await cryptoWorkerProxy.signAndExtractTransaction(prepared.psbtBase64)
     expect(signedHex.length).toBeGreaterThan(0)
+  })
+
+  it('committed funded send apply records spend', async () => {
+    await loadCommittedFundedTaprootWallet(cryptoWorkerProxy)
+    const fundedUtxo = (await cryptoWorkerProxy.listWalletUtxos())[0]
+    const prepared = await cryptoWorkerProxy.prepareOnchainSendTransaction({
+      toAddress: SESSION_SEND_RECIPIENT,
+      amountSats: SESSION_SEND_AMOUNT_SATS,
+      feeRateSatPerVb: SESSION_SEND_FEE_RATE,
+      network: 'testnet',
+    })
+    const signedHex = await cryptoWorkerProxy.signAndExtractTransaction(prepared.psbtBase64)
+
+    expect(await cryptoWorkerProxy.listWalletUtxos()).toHaveLength(1)
+    expect((await cryptoWorkerProxy.getBalance()).confirmedSats).toBe(FUNDED_WALLET_SATS)
+
+    await cryptoWorkerProxy.applyUnconfirmedFundingTx(
+      signedHex,
+      FUNDING_LAST_SEEN_UNIX_SECONDS,
+    )
+
+    const remainingUtxos = await cryptoWorkerProxy.listWalletUtxos()
+    expect(
+      remainingUtxos.some(
+        (utxo) => utxo.txid === fundedUtxo.txid && utxo.vout === fundedUtxo.vout,
+      ),
+    ).toBe(false)
+    expect((await cryptoWorkerProxy.getBalance()).totalSats).toBeLessThan(FUNDED_WALLET_SATS)
+    await expect(
+      cryptoWorkerProxy.prepareOnchainSendTransaction({
+        toAddress: SESSION_SEND_RECIPIENT,
+        amountSats: FUNDED_WALLET_SATS,
+        feeRateSatPerVb: SESSION_SEND_FEE_RATE,
+        network: 'testnet',
+      }),
+    ).rejects.toThrow()
   })
 
   it('committed funding sign does not insert until apply', async () => {
@@ -628,6 +669,81 @@ describe('crypto worker WalletSession handle (integration)', () => {
     })
     expect(signed.signedTxHex.length).toBeGreaterThan(0)
     expect(signed.feeSats).toBeGreaterThan(0)
+    expect(signed.hasChange).toBe(true)
+
+    const nextChangeAddress = await cryptoWorkerProxy.getLabChangeAddress()
+    expect(nextChangeAddress.startsWith('bcrt1')).toBe(true)
+    expect(nextChangeAddress).not.toBe(changeAddress)
+  })
+
+  it('createWallet registers a session when the secrets session is inactive', async () => {
+    testSecretsService.setSecretsSessionActive(false)
+
+    const created = await cryptoWorkerProxy.createWallet({
+      mnemonic: TEST_MNEMONIC,
+      network: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+
+    expect(created.firstAddress.length).toBeGreaterThan(0)
+    expect(await cryptoWorkerProxy.getCurrentAddress()).toBe(created.firstAddress)
+  })
+
+  it('createWallet without a secrets session clears the previous signing context', async () => {
+    const firstWallet = await createCommittedTaprootWallet(cryptoWorkerProxy, 'regtest')
+    await loadCommittedWalletWithSigningContext(cryptoWorkerProxy, {
+      network: 'regtest',
+      created: firstWallet,
+    })
+
+    testSecretsService.setSecretsSessionActive(false)
+    const secondWallet = await cryptoWorkerProxy.createWallet({
+      mnemonic: TEST_MNEMONIC_24,
+      network: 'regtest',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+    expect(secondWallet.firstAddress).not.toBe(firstWallet.firstAddress)
+
+    const utxosJson = labForeignUtxoJson(secondWallet.firstAddress)
+    const changeAddress = await cryptoWorkerProxy.getLabChangeAddress()
+    await expect(
+      cryptoWorkerProxy.buildAndSignLabTransaction({
+        utxosJson,
+        toAddress: LAB_PAYMENT_ADDRESS,
+        amountSats: LAB_PAYMENT_SATS,
+        feeRateSatPerVb: LAB_FEE_RATE,
+        changeAddress,
+      }),
+    ).rejects.toThrow()
+  })
+
+  it('createWallet refreshes signing context for the new session', async () => {
+    const firstWallet = await createCommittedTaprootWallet(cryptoWorkerProxy, 'regtest')
+    await loadCommittedWalletWithSigningContext(cryptoWorkerProxy, {
+      network: 'regtest',
+      created: firstWallet,
+    })
+
+    const secondWallet = await cryptoWorkerProxy.createWallet({
+      mnemonic: TEST_MNEMONIC_24,
+      network: 'regtest',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+    expect(secondWallet.firstAddress).not.toBe(firstWallet.firstAddress)
+
+    const utxosJson = labForeignUtxoJson(secondWallet.firstAddress)
+    const changeAddress = await cryptoWorkerProxy.getLabChangeAddress()
+    const signed = await cryptoWorkerProxy.buildAndSignLabTransaction({
+      utxosJson,
+      toAddress: LAB_PAYMENT_ADDRESS,
+      amountSats: LAB_PAYMENT_SATS,
+      feeRateSatPerVb: LAB_FEE_RATE,
+      changeAddress,
+    })
+    expect(signed.signedTxHex.length).toBeGreaterThan(0)
   })
 
   it('committed prepare uses the session network', async () => {
