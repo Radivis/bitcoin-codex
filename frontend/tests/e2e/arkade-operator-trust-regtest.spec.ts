@@ -254,9 +254,10 @@ test.describe('Arkade operator trust regtest @arkade-operator-trust-regtest', ()
     })
     await page.getByLabel('Bitcoin Codex app password').fill(TEST_PASSWORD)
     await page.getByRole('button', { name: 'Unlock' }).click()
-    await expect(page.getByRole('button', { name: 'Lock Wallet' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Management' })).toBeVisible({
       timeout: 90_000,
     })
+    await expect(page.getByRole('button', { name: 'Lock Wallet' })).toBeVisible()
     await goToWalletTab(page, 'Dashboard')
     await waitForArkadeLoadReady(page, 120_000)
     await goToArkadeManagementPanel(page)
