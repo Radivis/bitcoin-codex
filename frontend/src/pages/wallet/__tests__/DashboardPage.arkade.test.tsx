@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen } from '@testing-library/react'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { DashboardPage } from '@/pages/wallet/DashboardPage'
-import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  networkSwitchDashboardLoadingMessage,
+  useDashboardStore,
+  walletSwitchDashboardLoadingMessage,
+} from '@/stores/dashboardStore'
 import {
   resetLockLifecycleStateForTests,
   syncLockLifecycleFromWalletStore,
@@ -229,7 +233,7 @@ vi.mock('sonner', () => ({
 describe('DashboardPage Arkade contracts', () => {
   beforeEach(() => {
     useDashboardStore.getState().clearActiveDashboardScopes()
-    useDashboardStore.setState({ networkSwitchLoading: null })
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
     vi.clearAllMocks()
     resetLockLifecycleStateForTests()
     walletStoreState = {
@@ -346,10 +350,25 @@ describe('DashboardPage Arkade contracts', () => {
 
     renderWithProviders(<DashboardPage />)
 
-    expect(screen.getAllByText('Loading data for Signet network').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText(networkSwitchDashboardLoadingMessage('signet')).length).toBeGreaterThanOrEqual(2)
     expect(screen.getByTestId('arkade-session-loading')).toBeInTheDocument()
     expect(screen.getByTestId('bark-session-loading')).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { name: 'Loading data for Signet network' })).toHaveLength(2)
+    expect(screen.getAllByRole('heading', { name: networkSwitchDashboardLoadingMessage('signet') })).toHaveLength(2)
+    expect(screen.queryByTestId('dashboard-onchain-balance-amount')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-arkade-balance-amount')).not.toBeInTheDocument()
+    expect(screen.queryByText(/No activity yet/)).not.toBeInTheDocument()
+  })
+
+  it('shows wallet loading placeholders while a wallet switch owns the dashboard', () => {
+    featureStoreState.isBarkEnabled = true
+    useDashboardStore.getState().beginWalletSwitchLoading(new AbortController().signal, 'Beta', 'signet')
+
+    renderWithProviders(<DashboardPage />)
+
+    expect(screen.getAllByText(walletSwitchDashboardLoadingMessage('Beta')).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByTestId('arkade-session-loading')).toBeInTheDocument()
+    expect(screen.getByTestId('bark-session-loading')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: walletSwitchDashboardLoadingMessage('Beta') })).toHaveLength(2)
     expect(screen.queryByTestId('dashboard-onchain-balance-amount')).not.toBeInTheDocument()
     expect(screen.queryByTestId('dashboard-arkade-balance-amount')).not.toBeInTheDocument()
     expect(screen.queryByText(/No activity yet/)).not.toBeInTheDocument()
@@ -360,7 +379,7 @@ describe('DashboardPage Arkade contracts', () => {
 
     renderWithProviders(<DashboardPage />)
 
-    expect(screen.getAllByText('Loading data for Testnet network')).toHaveLength(2)
+    expect(screen.getAllByText(networkSwitchDashboardLoadingMessage('testnet'))).toHaveLength(2)
     expect(screen.queryByTestId('arkade-session-loading')).not.toBeInTheDocument()
     expect(screen.getByTestId('dashboard-arkade-balance-amount')).toBeInTheDocument()
     expect(screen.queryByTestId('bark-session-loading')).not.toBeInTheDocument()

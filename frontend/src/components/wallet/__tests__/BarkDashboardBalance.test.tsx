@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { BarkDashboardBalance } from '@/components/wallet/BarkDashboardBalance'
-import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  networkSwitchDashboardLoadingMessage,
+  useDashboardStore,
+  walletSwitchDashboardLoadingMessage,
+} from '@/stores/dashboardStore'
 import { BARK_EMERGENCY_EXIT_BLOCKS_ACTION } from '@/lib/bark/emergency-exit-blocks-action'
 import { useFiatDenominationStore } from '@/stores/fiatDenominationStore'
 import { useBitcoinDisplayUnitStore } from '@/stores/bitcoinDisplayUnitStore'
@@ -138,7 +142,7 @@ function pendingOffboard(): BarkPendingAction {
 describe('BarkDashboardBalance', () => {
   beforeEach(() => {
     useDashboardStore.getState().clearActiveDashboardScopes()
-    useDashboardStore.setState({ networkSwitchLoading: null })
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
     pendingActions.current = []
     useBitcoinDisplayUnitStore.setState({ defaultBitcoinUnit: 'BTC' })
     useFiatDenominationStore.setState({ fiatDenominationMode: false, defaultFiatCurrency: 'USD' })
@@ -464,7 +468,18 @@ describe('BarkDashboardBalance', () => {
     renderWithProviders(<BarkDashboardBalance />)
     expect(screen.getByTestId('bark-session-loading')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Loading data for Signet network' }),
+      screen.getByRole('heading', { name: networkSwitchDashboardLoadingMessage('signet') }),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-bark-balance-amount')).not.toBeInTheDocument()
+  })
+
+  it('shows the Bark session loader while a wallet switch is loading', () => {
+    loadSnapshot.current.loadPhase = 'not-configured'
+    useDashboardStore.getState().beginWalletSwitchLoading(new AbortController().signal, 'Beta', 'signet')
+    renderWithProviders(<BarkDashboardBalance />)
+    expect(screen.getByTestId('bark-session-loading')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: walletSwitchDashboardLoadingMessage('Beta') }),
     ).toBeInTheDocument()
     expect(screen.queryByTestId('dashboard-bark-balance-amount')).not.toBeInTheDocument()
   })

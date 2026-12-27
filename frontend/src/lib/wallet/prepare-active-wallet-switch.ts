@@ -1,28 +1,44 @@
 import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
 import {
   enqueueNetworkSwitch,
-  inFlightWalletSwitchTarget,
   networkSwitchWasAborted,
   startNetworkSwitch,
   trackWalletSwitch,
+  walletSwitchIsLoadingTarget,
 } from '@/lib/settings/network-switch-abort'
 import { publishOnchainLoadStarting } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import {
   loadOnchainWalletForCommittedDescriptor,
+  outgoingWalletChangesetSaveWillRun,
+  persistOutgoingOnchainChangesetForWalletChange,
   readOutgoingWalletDescriptor,
   restoreOutgoingWalletAfterFailedLoad,
-  wrapUpAndPersistOutgoingWalletForChange,
+  wrapUpOutgoingWalletForChange,
   type OutgoingWalletDescriptor,
 } from '@/lib/wallet/outgoing-wallet-change'
 import { dropLeftoverLayer2Sessions } from '@/lib/wallet/session/drop-leftover-layer2-sessions'
 import { awaitRailReconcilerIdle } from '@/lib/wallet/session/rail-reconciler'
 import { commitActiveDashboardScope } from '@/lib/wallet/session/sync-active-dashboard-scopes'
 import {
+  loadingTargetWalletMessage,
+  savingPreviousWalletMessage,
+  walletSwitchDisplayName,
+  type WalletSwitchPhaseReporter,
+} from '@/lib/wallet/wallet-switch-status-messages'
+import { useDashboardStore } from '@/stores/dashboardStore'
+import {
   getCommittedAccountId,
   getCommittedAddressType,
   getCommittedNetworkMode,
   useWalletStore,
 } from '@/stores/walletStore'
+
+export type PrepareActiveWalletSwitchOptions = {
+  signal?: AbortSignal
+  onPhase?: WalletSwitchPhaseReporter
+  destinationWalletName?: string
+  outgoingWalletName?: string
+}
 
 /**
  * Wrap up and persist the outgoing wallet, then set the active wallet id
@@ -35,20 +51,34 @@ import {
  * This does not end the app-password session or send the user to the library.
  * Those steps belong to a user-facing lock (`lockAndPurgeSensitiveRuntimeState`).
  */
-export async function prepareActiveWalletSwitch(walletId: number): Promise<void> {
-  if (walletId === inFlightWalletSwitchTarget()) {
+export async function prepareActiveWalletSwitch(
+  walletId: number,
+  options: PrepareActiveWalletSwitchOptions = {},
+): Promise<void> {
+  if (walletSwitchIsLoadingTarget(walletId)) {
     return
   }
 
-  const signal = startNetworkSwitch()
-  const switchPromise = enqueueNetworkSwitch(() => runQueuedWalletSwitch(walletId, signal))
+  const signal = options.signal ?? startNetworkSwitch()
+  const destinationWalletName = walletSwitchDisplayName(options.destinationWalletName)
+  useDashboardStore
+    .getState()
+    .beginWalletSwitchLoading(signal, destinationWalletName, getCommittedNetworkMode())
+  const switchPromise = enqueueNetworkSwitch(() =>
+    runQueuedWalletSwitch(walletId, signal, options),
+  )
   trackWalletSwitch(switchPromise, walletId)
-  return switchPromise
+  try {
+    await switchPromise
+  } finally {
+    useDashboardStore.getState().endDashboardSwitchLoading(signal)
+  }
 }
 
 async function runQueuedWalletSwitch(
   walletId: number,
   signal: AbortSignal,
+  options: PrepareActiveWalletSwitchOptions,
 ): Promise<void> {
   if (networkSwitchWasAborted(signal)) return
 
@@ -56,24 +86,49 @@ async function runQueuedWalletSwitch(
   if (networkSwitchWasAborted(signal)) return
 
   const outgoing = readOutgoingWalletDescriptor()
-  await wrapUpAndPersistOutgoingWalletForChange()
+  await wrapUpOutgoingWalletForChange()
   if (networkSwitchWasAborted(signal)) return
 
+  if (outgoingWalletChangesetSaveWillRun()) {
+    reportWalletSwitchPhase(
+      signal,
+      options.onPhase,
+      savingPreviousWalletMessage(options.outgoingWalletName ?? ''),
+    )
+  }
+  await persistOutgoingOnchainChangesetForWalletChange()
+  if (networkSwitchWasAborted(signal)) return
+
+  reportWalletSwitchPhase(
+    signal,
+    options.onPhase,
+    loadingTargetWalletMessage(options.destinationWalletName ?? ''),
+  )
   publishDestinationWalletLoading(walletId)
   useWalletStore.getState().setActiveWallet(walletId)
   try {
-    await loadOnchainWalletForCommittedDescriptor(walletId, signal)
+    await loadOnchainWalletForCommittedDescriptor(walletId, signal, {
+      onPhase: (message) => reportWalletSwitchPhase(signal, options.onPhase, message),
+      destinationWalletName: options.destinationWalletName,
+    })
   } catch (loadError) {
     await restoreOutgoingWalletIfPresent(outgoing)
     throw loadError
   }
-  if (networkSwitchWasAborted(signal)) {
-    await restoreOutgoingWalletIfPresent(outgoing)
-    return
-  }
+  if (await restoreOutgoingWalletIfAborted(signal, outgoing)) return
   commitActiveDashboardScope()
   await awaitRailReconcilerIdle()
+  if (await restoreOutgoingWalletIfAborted(signal, outgoing)) return
   dropLeftoverLayer2Sessions()
+}
+
+function reportWalletSwitchPhase(
+  signal: AbortSignal,
+  onPhase: WalletSwitchPhaseReporter | undefined,
+  message: string,
+): void {
+  if (networkSwitchWasAborted(signal)) return
+  onPhase?.(message)
 }
 
 function publishDestinationWalletLoading(walletId: number): void {
@@ -87,7 +142,17 @@ function publishDestinationWalletLoading(walletId: number): void {
 
 async function restoreOutgoingWalletIfPresent(
   outgoing: OutgoingWalletDescriptor | null,
+  startPostUnlockSync = true,
 ): Promise<void> {
   if (outgoing == null) return
-  await restoreOutgoingWalletAfterFailedLoad(outgoing)
+  await restoreOutgoingWalletAfterFailedLoad(outgoing, { startPostUnlockSync })
+}
+
+async function restoreOutgoingWalletIfAborted(
+  signal: AbortSignal,
+  outgoing: OutgoingWalletDescriptor | null,
+): Promise<boolean> {
+  if (!networkSwitchWasAborted(signal)) return false
+  await restoreOutgoingWalletIfPresent(outgoing, false)
+  return true
 }

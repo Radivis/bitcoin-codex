@@ -37,7 +37,7 @@ async function runAddressTypeSwitch(
   const { targetAddressType, onPhase, signal } = params
   if (networkSwitchWasAborted(signal)) return
   if (targetAddressType === getCommittedAddressType()) {
-    useDashboardStore.getState().clearAbortedNetworkSwitchLoading()
+    useDashboardStore.getState().clearAbortedDashboardSwitchLoading()
     return
   }
 
@@ -60,7 +60,7 @@ async function runAddressTypeSwitch(
         signal: loadingSignal,
       })
     } finally {
-      useDashboardStore.getState().endNetworkSwitchLoading(loadingSignal)
+      useDashboardStore.getState().endDashboardSwitchLoading(loadingSignal)
     }
     return
   }

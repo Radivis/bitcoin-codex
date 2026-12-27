@@ -56,8 +56,9 @@ async function lockWalletFromManagementAndUnlock(page: Page) {
   })
   await page.getByLabel('Bitcoin Codex app password').fill(TEST_PASSWORD)
   await page.getByRole('button', { name: 'Unlock' }).click()
-  // Password input stays in the DOM while "Unlocking wallet…" runs; wait for return to Management.
-  await expect(page.getByRole('button', { name: 'Lock Wallet' })).toBeVisible({ timeout: 90_000 })
+  // Session unlock is marked before wallet load finishes; wait until the prior Management page is restored.
+  await expect(page.getByRole('heading', { name: 'Management' })).toBeVisible({ timeout: 90_000 })
+  await expect(page.getByRole('button', { name: 'Lock Wallet' })).toBeVisible()
 }
 
 test.describe('Dashboard Arkade mock ASP @arkade', () => {

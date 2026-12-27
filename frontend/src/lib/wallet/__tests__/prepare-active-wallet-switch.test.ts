@@ -3,7 +3,13 @@ import { AddressType } from '@/stores/walletStore'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
 import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
+import {
+  loadingTargetWalletMessage,
+  savingPreviousWalletMessage,
+  syncingTargetWalletMessage,
+} from '@/lib/wallet/wallet-switch-status-messages'
 
 const mockAwaitInFlightWalletSecretsWrites = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
@@ -178,6 +184,7 @@ describe('prepareActiveWalletSwitch', () => {
     resetNetworkSwitchQueueForTests()
     vi.clearAllMocks()
     mockAwaitInFlightWalletSecretsWrites.mockResolvedValue(undefined)
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
     mockWrapUpOnchainBeforeDescriptorSwitch.mockResolvedValue(undefined)
     mockShouldSkipOutgoingDescriptorSaveOnSyncError.mockReturnValue(false)
     mockOutgoingChangesetPersistScope.mockImplementation((scope: unknown) => scope)
@@ -249,6 +256,22 @@ describe('prepareActiveWalletSwitch', () => {
     expect(mockSetActiveWallet).toHaveBeenCalledWith(42)
   })
 
+  it('wallet switch skips saving copy when persist is skipped on sync-error', async () => {
+    mockShouldSkipOutgoingDescriptorSaveOnSyncError.mockReturnValue(true)
+    const onPhase = vi.fn()
+
+    await prepareActiveWalletSwitch(42, {
+      destinationWalletName: 'Beta',
+      outgoingWalletName: 'Alpha',
+      onPhase,
+    })
+
+    expect(onPhase.mock.calls.map((call) => String(call[0]))).toEqual([
+      loadingTargetWalletMessage('Beta'),
+      syncingTargetWalletMessage('Beta'),
+    ])
+  })
+
   it('prepareActiveWalletSwitch save-error blocks switch', async () => {
     mockIsOnchainSaveBlockingLock.mockReturnValue(true)
 
@@ -308,6 +331,73 @@ describe('prepareActiveWalletSwitch', () => {
       accountId: 0,
       clearLastSyncTime: true,
     })
+  })
+
+  it('load-failure restore still starts Esplora for the outgoing wallet', async () => {
+    mockOrchestrateOnchainLoad
+      .mockRejectedValueOnce(new Error('target load failed'))
+      .mockResolvedValueOnce(undefined)
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toThrow('target load failed')
+
+    expect(mockOrchestrateOnchainPostUnlockSync).toHaveBeenCalledWith({
+      walletId: 1,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    })
+  })
+
+  it('abort restore does not start Esplora for the outgoing wallet', async () => {
+    let releaseLoad: (() => void) | undefined
+    mockOrchestrateOnchainLoad.mockImplementation(async (params: { walletId: number }) => {
+      if (params.walletId === 42 && releaseLoad == null) {
+        await new Promise<void>((resolve) => {
+          releaseLoad = resolve
+        })
+      }
+    })
+
+    const firstSwitch = prepareActiveWalletSwitch(42)
+    await vi.waitFor(() => {
+      expect(releaseLoad).toBeTypeOf('function')
+    })
+    const secondSwitch = prepareActiveWalletSwitch(43)
+    releaseLoad?.()
+    await Promise.allSettled([firstSwitch, secondSwitch])
+
+    expect(mockOrchestrateOnchainPostUnlockSync).not.toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 1 }),
+    )
+    expect(mockOrchestrateOnchainPostUnlockSync).toHaveBeenCalledWith({
+      walletId: 43,
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    })
+  })
+
+  it('abort during reconciler idle restores the outgoing wallet and skips leftover drop', async () => {
+    let releaseIdle: (() => void) | undefined
+    mockAwaitRailReconcilerIdle.mockImplementation(async () => {
+      if (releaseIdle == null && walletStoreState.activeWalletId === 42) {
+        await new Promise<void>((resolve) => {
+          releaseIdle = resolve
+        })
+      }
+    })
+
+    const firstSwitch = prepareActiveWalletSwitch(42)
+    await vi.waitFor(() => {
+      expect(releaseIdle).toBeTypeOf('function')
+    })
+    const secondSwitch = prepareActiveWalletSwitch(43)
+    releaseIdle?.()
+    await Promise.allSettled([firstSwitch, secondSwitch])
+
+    expect(mockSetActiveWallet.mock.calls.map((call) => call[0])).toEqual([42, 1, 43])
+    expect(mockDropLeftoverLayer2Sessions).toHaveBeenCalledTimes(1)
+    expect(walletStoreState.activeWalletId).toBe(43)
   })
 
   it('prepareActiveWalletSwitch stays unlocked and does not store-lock', async () => {
@@ -376,5 +466,83 @@ describe('prepareActiveWalletSwitch', () => {
     expect(callOrder).toEqual(['reconcilerIdle', 'dropLeftover'])
     expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
     expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
+  })
+
+  it('wallet switch begins the destination placeholder and ends it for its own signal', async () => {
+    let loadingDuringSwitch: ReturnType<typeof useDashboardStore.getState>['dashboardSwitchLoading'] =
+      null
+    mockOrchestrateOnchainLoad.mockImplementation(async () => {
+      loadingDuringSwitch = useDashboardStore.getState().dashboardSwitchLoading
+    })
+
+    await prepareActiveWalletSwitch(42, {
+      destinationWalletName: 'Beta',
+      outgoingWalletName: 'Alpha',
+    })
+
+    expect(loadingDuringSwitch).toEqual(
+      expect.objectContaining({
+        networkMode: 'signet',
+        includeLayer2Rails: true,
+        walletName: 'Beta',
+      }),
+    )
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toBeNull()
+  })
+
+  it('wallet switch reports save, load, and background sync phases', async () => {
+    const onPhase = vi.fn()
+
+    await prepareActiveWalletSwitch(42, {
+      destinationWalletName: 'Beta',
+      outgoingWalletName: 'Alpha',
+      onPhase,
+    })
+
+    expect(onPhase.mock.calls.map((call) => String(call[0]))).toEqual([
+      savingPreviousWalletMessage('Alpha'),
+      loadingTargetWalletMessage('Beta'),
+      syncingTargetWalletMessage('Beta'),
+    ])
+  })
+
+  it('an aborted wallet switch does not clear the successor placeholder', async () => {
+    let releaseFirstLoad: (() => void) | undefined
+    let releaseSecondLoad: (() => void) | undefined
+    mockOrchestrateOnchainLoad.mockImplementation(async () => {
+      if (walletStoreState.activeWalletId === 42 && releaseFirstLoad == null) {
+        await new Promise<void>((resolve) => {
+          releaseFirstLoad = resolve
+        })
+      }
+      if (walletStoreState.activeWalletId === 43 && releaseSecondLoad == null) {
+        await new Promise<void>((resolve) => {
+          releaseSecondLoad = resolve
+        })
+      }
+    })
+
+    const firstSwitch = prepareActiveWalletSwitch(42, { destinationWalletName: 'Beta' })
+    await vi.waitFor(() => {
+      expect(releaseFirstLoad).toBeTypeOf('function')
+    })
+    const secondSwitch = prepareActiveWalletSwitch(43, { destinationWalletName: 'Gamma' })
+    releaseFirstLoad?.()
+    await vi.waitFor(() => {
+      expect(releaseSecondLoad).toBeTypeOf('function')
+    })
+
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toEqual(
+      expect.objectContaining({
+        walletName: 'Gamma',
+        includeLayer2Rails: true,
+      }),
+    )
+
+    releaseSecondLoad?.()
+    await Promise.allSettled([firstSwitch, secondSwitch])
+
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toBeNull()
+    expect(walletStoreState.activeWalletId).toBe(43)
   })
 })

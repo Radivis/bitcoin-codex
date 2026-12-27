@@ -11,6 +11,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { WalletLayout } from '@/components/WalletLayout'
+import { WalletsPage } from '@/pages/wallet/WalletsPage'
 import { DESIGN_NETWORK_DRAWER_ID } from '@/components/design/DesignNetworkDrawer'
 import { DESIGN_SIDE_DRAWER_ID } from '@/components/design/DesignSideDrawer'
 import { DESIGN_WALLET_DRAWER_ID } from '@/components/design/DesignWalletDrawer'
@@ -19,10 +20,16 @@ import { createTestQueryClient } from '@/test-utils/test-utils'
 import { usePostLockPrivacyRedirectStore } from '@/stores/postLockPrivacyRedirectStore'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
+import { resetWalletSwitchUiStoreForTests } from '@/stores/walletSwitchUiStore'
 import {
   resetNetworkSwitchQueueForTests,
   trackWalletSwitch,
 } from '@/lib/settings/network-switch-abort'
+import {
+  DEFAULT_SWITCHING_WALLET_STATUS_LINE,
+  loadingTargetWalletMessage,
+  savingPreviousWalletMessage,
+} from '@/lib/wallet/wallet-switch-status-messages'
 
 vi.mock('@/db/storage-adapter', () => ({
   sqliteStorage: {
@@ -49,9 +56,18 @@ vi.mock('@/db/hooks', async (importOriginal) => ({
   },
 }))
 
-vi.mock('@/lib/wallet/prepare-active-wallet-switch', () => ({
-  prepareActiveWalletSwitch: prepareActiveWalletSwitchMock,
-}))
+vi.mock('@/lib/wallet/prepare-active-wallet-switch', async () => {
+  const { trackMockedWalletSwitch } = await import(
+    '@/test-utils/track-mocked-wallet-switch'
+  )
+  return {
+    prepareActiveWalletSwitch: (walletId: number, options?: unknown) =>
+      trackMockedWalletSwitch(
+        walletId,
+        prepareActiveWalletSwitchMock(walletId, options),
+      ),
+  }
+})
 
 vi.mock('sonner', () => ({
   toast: {
@@ -115,10 +131,41 @@ function renderSetupLayout() {
   return render(<RouterProvider router={router} />)
 }
 
+function renderWalletsLayout() {
+  const queryClient = createTestQueryClient()
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <InfomodeProvider>
+          <WalletLayout>
+            <Outlet />
+          </WalletLayout>
+        </InfomodeProvider>
+      </QueryClientProvider>
+    ),
+  })
+  const walletsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: 'wallet/wallets',
+    component: WalletsPage,
+  })
+  const walletRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: 'wallet',
+    component: () => <div>wallet home</div>,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([walletsRoute, walletRoute]),
+    history: createMemoryHistory({ initialEntries: ['/wallet/wallets'] }),
+  })
+  return render(<RouterProvider router={router} />)
+}
+
 describe('WalletLayout side drawer', () => {
   beforeEach(() => {
     walletListState.wallets = []
     resetNetworkSwitchQueueForTests()
+    resetWalletSwitchUiStoreForTests()
     prepareActiveWalletSwitchMock.mockReset()
     prepareActiveWalletSwitchMock.mockResolvedValue(undefined)
     toastErrorMock.mockReset()
@@ -131,6 +178,7 @@ describe('WalletLayout side drawer', () => {
 
   afterEach(() => {
     resetNetworkSwitchQueueForTests()
+    resetWalletSwitchUiStoreForTests()
     usePostLockPrivacyRedirectStore.getState().dismissPrivacyRedirectBanner()
     useWalletStore.setState({
       walletStatus: 'none',
@@ -337,7 +385,13 @@ describe('WalletLayout side drawer', () => {
     await user.click(screen.getByRole('button', { name: 'Beta' }))
 
     await waitFor(() => {
-      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(2)
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(
+        2,
+        expect.objectContaining({
+          destinationWalletName: 'Beta',
+          outgoingWalletName: 'Alpha',
+        }),
+      )
     })
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Select wallet' })).not.toBeInTheDocument()
@@ -372,6 +426,37 @@ describe('WalletLayout side drawer', () => {
 
     expect(screen.getByRole('button', { name: 'Alpha' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Beta' })).toBeEnabled()
+    expect(screen.getByText(DEFAULT_SWITCHING_WALLET_STATUS_LINE)).toBeInTheDocument()
+
+    releaseSwitch()
+  })
+
+  it('shows the wallet switch status line in the header drawer', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    let releaseSwitch = () => {}
+    prepareActiveWalletSwitchMock.mockImplementation(
+      (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
+        new Promise<void>((resolve) => {
+          options?.onPhase?.(loadingTargetWalletMessage('Beta'))
+          releaseSwitch = resolve
+        }),
+    )
+    renderSetupLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Wallets' }))
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+
+    expect(await screen.findByText(loadingTargetWalletMessage('Beta'))).toBeInTheDocument()
 
     releaseSwitch()
   })
@@ -399,9 +484,82 @@ describe('WalletLayout side drawer', () => {
     await user.click(await screen.findByRole('button', { name: 'Wallets' }))
     await user.click(screen.getByRole('button', { name: 'Alpha' }))
 
-    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(1)
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        destinationWalletName: 'Alpha',
+      }),
+    )
 
     releaseSwitch()
+  })
+
+  it('header drawer ignores a second click on the wallet it just started loading', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    let releaseSwitch = () => {}
+    prepareActiveWalletSwitchMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSwitch = resolve
+        }),
+    )
+    renderSetupLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Wallets' }))
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+    await waitFor(() => {
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
+    })
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('dialog', { name: 'Select wallet' })).toBeInTheDocument()
+    releaseSwitch()
+  })
+
+  it('header drawer stays open when a select is aborted', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+      { walletId: 3, name: 'Gamma', createdAt: '2026-01-03T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    let releaseBeta = () => {}
+    prepareActiveWalletSwitchMock.mockImplementation((walletId: number) => {
+      if (walletId === 2) {
+        return new Promise<void>((resolve) => {
+          releaseBeta = resolve
+        })
+      }
+      return new Promise<void>(() => {})
+    })
+    renderSetupLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Wallets' }))
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+    await user.click(screen.getByRole('button', { name: 'Gamma' }))
+    releaseBeta()
+
+    await waitFor(() => {
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(2)
+    })
+    expect(screen.getByRole('dialog', { name: 'Select wallet' })).toBeInTheDocument()
   })
 
   it('shows the switch error when selecting another wallet fails', async () => {
@@ -426,6 +584,38 @@ describe('WalletLayout side drawer', () => {
       expect(toastErrorMock).toHaveBeenCalledWith('target load failed')
     })
     expect(screen.getByRole('dialog', { name: 'Select wallet' })).toBeInTheDocument()
+  })
+
+  it('Wallets page switch shows phase copy in the header drawer', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    let releaseSwitch = () => {}
+    prepareActiveWalletSwitchMock.mockImplementation(
+      (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
+        new Promise<void>((resolve) => {
+          options?.onPhase?.(savingPreviousWalletMessage('Alpha'))
+          releaseSwitch = resolve
+        }),
+    )
+    renderWalletsLayout()
+
+    await user.click(await screen.findByText('Beta'))
+    expect(await screen.findByText(savingPreviousWalletMessage('Alpha'))).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Wallets' }))
+    expect(screen.getAllByText(savingPreviousWalletMessage('Alpha')).length).toBeGreaterThanOrEqual(
+      2,
+    )
+    releaseSwitch()
   })
 
   it('shows the unread count on the menu button and the inbox row', async () => {

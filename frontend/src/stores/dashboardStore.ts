@@ -5,10 +5,11 @@ import type { LightningRailScope } from '@/lib/wallet/lifecycle/lightning-rail-t
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { NETWORK_LABELS, type NetworkMode } from '@/stores/walletStore'
 
-export type NetworkSwitchDashboardLoading = {
+export type DashboardSwitchLoading = {
   networkMode: NetworkMode
   includeLayer2Rails: boolean
   signal: AbortSignal
+  walletName?: string
 }
 
 export type ActiveDashboardScopes = {
@@ -39,35 +40,50 @@ function copyActiveDashboardScopes(scopes: ActiveDashboardScopes): ActiveDashboa
 }
 
 type DashboardState = {
-  networkSwitchLoading: NetworkSwitchDashboardLoading | null
+  dashboardSwitchLoading: DashboardSwitchLoading | null
   activeDashboardScopes: ActiveDashboardScopes
   beginNetworkSwitchLoading: (
     signal: AbortSignal,
     networkMode: NetworkMode,
     includeLayer2Rails: boolean,
   ) => void
-  endNetworkSwitchLoading: (signal: AbortSignal) => void
-  clearAbortedNetworkSwitchLoading: () => void
+  beginWalletSwitchLoading: (
+    signal: AbortSignal,
+    walletName: string,
+    networkMode: NetworkMode,
+  ) => void
+  endDashboardSwitchLoading: (signal: AbortSignal) => void
+  clearAbortedDashboardSwitchLoading: () => void
   setActiveDashboardScopes: (scopes: ActiveDashboardScopes) => void
   clearActiveDashboardScopes: () => void
 }
 
 export const useDashboardStore = create<DashboardState>((set, get) => ({
-  networkSwitchLoading: null,
+  dashboardSwitchLoading: null,
   activeDashboardScopes: { ...NO_ACTIVE_DASHBOARD_SCOPES },
   beginNetworkSwitchLoading: (signal, networkMode, includeLayer2Rails) => {
     set({
-      networkSwitchLoading: { signal, networkMode, includeLayer2Rails },
+      dashboardSwitchLoading: { signal, networkMode, includeLayer2Rails },
     })
   },
-  endNetworkSwitchLoading: (signal) => {
-    const current = get().networkSwitchLoading
-    if (current?.signal !== signal || signal.aborted) return
-    set({ networkSwitchLoading: null })
+  beginWalletSwitchLoading: (signal, walletName, networkMode) => {
+    set({
+      dashboardSwitchLoading: {
+        signal,
+        networkMode,
+        includeLayer2Rails: true,
+        walletName,
+      },
+    })
   },
-  clearAbortedNetworkSwitchLoading: () => {
-    if (get().networkSwitchLoading?.signal.aborted !== true) return
-    set({ networkSwitchLoading: null })
+  endDashboardSwitchLoading: (signal) => {
+    const current = get().dashboardSwitchLoading
+    if (current?.signal !== signal || signal.aborted) return
+    set({ dashboardSwitchLoading: null })
+  },
+  clearAbortedDashboardSwitchLoading: () => {
+    if (get().dashboardSwitchLoading?.signal.aborted !== true) return
+    set({ dashboardSwitchLoading: null })
   },
   setActiveDashboardScopes: (scopes) => {
     set({ activeDashboardScopes: copyActiveDashboardScopes(scopes) })
@@ -79,4 +95,17 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
 
 export function networkSwitchDashboardLoadingMessage(networkMode: NetworkMode): string {
   return `Loading data for ${NETWORK_LABELS[networkMode]} network`
+}
+
+export function walletSwitchDashboardLoadingMessage(walletName: string): string {
+  return `Loading data for ${walletName}`
+}
+
+export function dashboardSwitchLoadingMessage(
+  loading: DashboardSwitchLoading,
+): string {
+  if (loading.walletName != null) {
+    return walletSwitchDashboardLoadingMessage(loading.walletName)
+  }
+  return networkSwitchDashboardLoadingMessage(loading.networkMode)
 }

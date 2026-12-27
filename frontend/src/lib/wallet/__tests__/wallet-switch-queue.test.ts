@@ -134,6 +134,7 @@ import { executeNetworkSwitch } from '@/lib/settings/network-mode-switch'
 import { startRailReconciler } from '@/lib/wallet/session/rail-reconciler'
 import { productionRailDrivers } from '@/lib/wallet/session/rail-reconciler-drivers'
 import { useFeatureStore } from '@/stores/featureStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 
 const TAPROOT_SCOPE = {
   networkMode: 'signet' as const,
@@ -155,6 +156,7 @@ describe('wallet switch queue and abort', () => {
     resetOnchainLoadLifecycleStateForTests()
     resetLockLifecycleStateForTests()
     resetNetworkSwitchQueueForTests()
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
     vi.clearAllMocks()
     waitForCryptoWorkerHealthy.mockResolvedValue(undefined)
     resolveDescriptorWallet.mockResolvedValue({
@@ -199,6 +201,7 @@ describe('wallet switch queue and abort', () => {
     stopReconciler = undefined
     useWalletStore.getState().resetWallet()
     resetNetworkSwitchQueueForTests()
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
   })
 
   async function unlockLoadedWallet(walletId: number): Promise<void> {
@@ -363,6 +366,66 @@ describe('wallet switch queue and abort', () => {
     await walletSwitch
     await networkSwitch
     expect(networkSwitchStarted).toBe(true)
+  })
+
+  it('re-selecting the committed network while a wallet switch runs aborts that switch', async () => {
+    await unlockLoadedWallet(2)
+    let releaseWalletLoad: (() => void) | undefined
+    loadWallet.mockImplementation(async () => {
+      if (releaseWalletLoad == null && useWalletStore.getState().activeWalletId === 4) {
+        await new Promise<void>((resolve) => {
+          releaseWalletLoad = resolve
+        })
+      }
+      return true
+    })
+
+    const walletSwitch = prepareActiveWalletSwitch(4)
+    await vi.waitFor(() => {
+      expect(releaseWalletLoad).toBeTypeOf('function')
+    })
+
+    const networkSwitch = executeNetworkSwitch({ targetNetwork: 'signet' })
+    releaseWalletLoad?.()
+    await Promise.allSettled([walletSwitch, networkSwitch])
+
+    expect(useWalletStore.getState().activeWalletId).toBe(2)
+    expect(useWalletStore.getState().networkMode).toBe('signet')
+    expect(getOnchainWasmDescriptorScope()?.walletId).toBe(2)
+  })
+
+  it('aborted wallet switch does not start Esplora for the superseded wallet', async () => {
+    await unlockLoadedWallet(2)
+    let releaseFirstLoad: (() => void) | undefined
+    loadWallet.mockImplementation(async () => {
+      if (releaseFirstLoad == null && useWalletStore.getState().activeWalletId === 4) {
+        await new Promise<void>((resolve) => {
+          releaseFirstLoad = resolve
+        })
+      }
+      return true
+    })
+
+    const firstSwitch = prepareActiveWalletSwitch(4)
+    await vi.waitFor(() => {
+      expect(useWalletStore.getState().activeWalletId).toBe(4)
+    })
+    const secondSwitch = prepareActiveWalletSwitch(5)
+    releaseFirstLoad?.()
+    await Promise.allSettled([firstSwitch, secondSwitch])
+
+    expect(orchestrateOnchainSyncThenSave).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletId: 4,
+        syncKind: 'postUnlock',
+      }),
+    )
+    expect(orchestrateOnchainSyncThenSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletId: 5,
+        syncKind: 'postUnlock',
+      }),
+    )
   })
 
   it('newer wallet switch aborts the previous switch and does not leave the superseded wallet active', async () => {

@@ -78,9 +78,24 @@ export function isWalletSwitchInFlight(): boolean {
   return activeWalletSwitch != null
 }
 
+/** True while a network switch or a wallet switch has not settled. */
+export function isNetworkOrWalletSwitchInFlight(): boolean {
+  return isNetworkSwitchInFlight() || isWalletSwitchInFlight()
+}
+
 /** Wallet the tracked switch is loading, or null when no wallet switch is running. */
 export function inFlightWalletSwitchTarget(): number | null {
   return activeWalletSwitch?.targetWalletId ?? null
+}
+
+/** True when this wallet is the one the in-flight switch is already loading. */
+export function walletSwitchIsLoadingTarget(walletId: number): boolean {
+  return inFlightWalletSwitchTarget() === walletId
+}
+
+/** Resolves once the tracked wallet switch settles, whether it succeeded or not. */
+export function awaitInFlightWalletSwitch(): Promise<void> {
+  return activeWalletSwitch?.settled ?? Promise.resolve()
 }
 
 /**

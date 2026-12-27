@@ -29,7 +29,7 @@ import {
 import { isBarkDashboardBalanceVisible } from '@/lib/bark/bark-dashboard-visibility'
 import { isBarkActiveForNetworkMode } from '@/lib/bark/bark-utils'
 import {
-  networkSwitchDashboardLoadingMessage,
+  dashboardSwitchLoadingMessage,
   useDashboardStore,
 } from '@/stores/dashboardStore'
 import {
@@ -67,7 +67,7 @@ export function BarkDashboardBalance() {
     rateLoading: fiatAmount.rateLoading,
   }
 
-  const switchLoading = useDashboardStore((state) => state.networkSwitchLoading)
+  const switchLoading = useDashboardStore((state) => state.dashboardSwitchLoading)
   const barkAppliesDuringSwitch =
     switchLoading?.includeLayer2Rails === true &&
     (isBarkActiveForNetworkMode(networkMode) ||
@@ -119,7 +119,7 @@ export function BarkDashboardBalance() {
         {barkAppliesDuringSwitch && switchLoading != null ? (
           <BarkSessionLoading
             embedded
-            heading={networkSwitchDashboardLoadingMessage(switchLoading.networkMode)}
+            heading={dashboardSwitchLoadingMessage(switchLoading)}
           />
         ) : (
           <>

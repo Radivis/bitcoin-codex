@@ -36,7 +36,7 @@ import { useArkadeManualSyncMutation } from '@/hooks/useRailManualSyncMutations'
 import { useArkadeBalanceQuery } from '@/hooks/useArkadeQueries'
 import { isArkadeActiveForNetworkMode } from '@/lib/arkade/arkade-utils'
 import {
-  networkSwitchDashboardLoadingMessage,
+  dashboardSwitchLoadingMessage,
   useDashboardStore,
 } from '@/stores/dashboardStore'
 import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
@@ -48,7 +48,7 @@ export function ArkadeDashboardBalance() {
   const arkadeDashboard = useActiveArkadeDashboardValues()
   const storeBalance = arkadeDashboard.balance
   const lastOperatorSyncTime = arkadeDashboard.lastOperatorSyncTime
-  const switchLoading = useDashboardStore((state) => state.networkSwitchLoading)
+  const switchLoading = useDashboardStore((state) => state.dashboardSwitchLoading)
   const show = isArkadeActiveForNetworkMode(networkMode)
   const showSwitchPlaceholder =
     switchLoading?.includeLayer2Rails === true &&
@@ -119,7 +119,7 @@ export function ArkadeDashboardBalance() {
         {showSwitchPlaceholder && switchLoading != null ? (
           <ArkadeSessionLoading
             embedded
-            heading={networkSwitchDashboardLoadingMessage(switchLoading.networkMode)}
+            heading={dashboardSwitchLoadingMessage(switchLoading)}
           />
         ) : (
           <>

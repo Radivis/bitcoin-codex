@@ -118,7 +118,7 @@ describe('switchToLabNetwork', () => {
   beforeEach(() => {
     resetNetworkSwitchQueueForTests()
     useDashboardStore.getState().clearActiveDashboardScopes()
-    useDashboardStore.setState({ networkSwitchLoading: null })
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
     vi.clearAllMocks()
     exportChangeset.mockResolvedValue('{"local":"changeset"}')
     loadDescriptorWalletWithoutSync.mockResolvedValue(undefined)
@@ -213,7 +213,7 @@ describe('switchToLabNetwork', () => {
 
     expect(newerSwitch.aborted).toBe(false)
     expect(loadDescriptorWalletWithoutSync).not.toHaveBeenCalled()
-    expect(useDashboardStore.getState().networkSwitchLoading?.signal.aborted).toBe(true)
+    expect(useDashboardStore.getState().dashboardSwitchLoading?.signal.aborted).toBe(true)
     expect(toast.error).not.toHaveBeenCalled()
   })
 

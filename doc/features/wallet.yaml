@@ -33,10 +33,13 @@ feature:
     - A failed persist of the outgoing changeset does not change the active wallet. If the target load fails after a successful persist, the active wallet stays the outgoing wallet, that wallet is loaded again if WASM was already replaced, and the switch error is shown.
     - On-chain, Arkade, or Lightning save-error blocks wallet switch until that save is retried, matching lock (LIFE-LOCK-02).
     - After an unlocked switch, the previous wallet's descriptor, Arkade, Bark, and Lightning runtime state cannot be observed by the newly selected wallet.
-    - Wallet switch, network switch, and address-type switch share one queue and the wallet writer lock. Only one of those switches loads WASM at a time. A newer wallet or network choice aborts an in-flight wallet or network switch.
+    - Wallet switch, network switch, and address-type switch share one queue and the wallet writer lock. Only one of those switches loads WASM at a time. A newer wallet or network choice aborts an in-flight wallet or network switch. Re-selecting the committed network while a wallet switch runs aborts that switch and loads the committed network again.
     - Wallet switch is not offered while locked. The user unlocks first, then switches.
     - A near-zero switch restores or reuses the secrets session and finishes bootstrap for the new wallet. The Unlocking wallet spinner must not remain after WASM load succeeds. Wallet switch is a secrets operation, so that restore may run even when the current route is Library, Lab, or Settings.
     - One wallet switch runs at a time. Wallet choices in the header drawer and on the Wallets page stay available while a switch is running, matching the network drawer. A second switch replaces the first. The superseded switch does not commit. Re-selecting the committed wallet while a switch runs aborts that switch and loads the committed wallet again. Choosing the wallet that is already loading is ignored.
+    - During an unlocked wallet switch, the dashboard shows loading placeholders for the destination wallet on the on-chain balance, activity list, and the Arkade and Bark cards when those rails apply. Those placeholders belong to the abort signal that started the switch, so a superseded switch cannot clear the placeholder of the switch that replaced it. The placeholder names the destination wallet.
+    - The header drawer and the Wallets page show phase copy while a wallet switch runs: saving the outgoing wallet, loading the destination wallet, and background sync. Until the first phase arrives, the copy is "Switching wallet…".
+    - WalletLayout and WalletsPage call one wallet-switch mutation. Delete-intent still switches, then opens Management with openDelete.
     - Late work from the previous wallet does not paint the new dashboard and does not persist into the new wallet, including Bark.
     - Delete from the Wallets page still switches to that wallet, then opens Management with openDelete. A failed switch does not open Management on the wrong wallet.
   pages:
@@ -309,6 +312,7 @@ feature:
         - drawer titled Select wallet
         - one button per wallet name; the active wallet is selected
         - overflowing wallet names are truncated
+        - while a switch is running: a spinner and the current phase line (saving, loading, or background sync)
         - while locked: unlock icon only; no Wallets button, wallet name, or drawer
       - click_event:
         - Wallets: open the drawer
@@ -320,6 +324,7 @@ feature:
         - The drawer is hidden when only one wallet exists
         - The drawer, its trigger, and the wallet name are hidden while the wallet is locked
         - Wallet buttons stay enabled while a switch is running, so a newer choice can abort the switch in flight
+        - The drawer and the Wallets page call the same wallet-switch mutation
     - Wallets:
       - description: "Choose which Bitcoin Codex wallet to use"
       - path: /wallet/wallets
@@ -329,6 +334,7 @@ feature:
         - description Choose a wallet to use
         - loading spinner Loading wallets... while the wallet list loads
         - one card per wallet: name, created date, and a delete button labeled Delete wallet {name}
+        - while a switch is running: a spinner and the current phase line (saving, loading, or background sync)
       - click_event:
         - wallet card while idle: switch to that wallet unless it is already active, then navigate to Dashboard
         - committed wallet card while a switch is running: abort that switch, load the committed wallet again, then navigate to Dashboard
@@ -339,6 +345,7 @@ feature:
         - Wallet must be unlocked to view
         - If the wallet is locked, show the unlock prompt (Bitcoin Codex app password)
         - Wallet cards stay available while a switch is running, so a newer choice can abort the switch in flight
+        - The Wallets page and the header drawer call the same wallet-switch mutation
         - Delete requires this wallet to be active; the switch happens before Management opens
         - A failed switch does not open Management
     - Management:

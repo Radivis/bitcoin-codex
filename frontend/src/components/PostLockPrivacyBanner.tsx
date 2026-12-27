@@ -27,8 +27,12 @@ export function PostLockPrivacyBanner() {
     useWallet(activeWalletId)
   const walletDisplayName =
     walletRowLoaded && activeWalletRow?.name ? activeWalletRow.name : undefined
+  const walletIsUnlocked = walletStatus === 'unlocked'
 
-  if (privacyRedirect === null || walletStatus === 'unlocked') return null
+  // Unlock marks the session unlocked before wallet load finishes. Keep the
+  // dialog mounted until unlock succeeds and the previous wallet page is restored.
+  if (privacyRedirect === null) return null
+  if (walletIsUnlocked && !returnUnlockOpen) return null
 
   const handleUnlockAndReturn = () => {
     if (returnWithoutPassword()) return
@@ -42,24 +46,26 @@ export function PostLockPrivacyBanner() {
 
   return (
     <>
-      <DesignBanner
-        role="region"
-        aria-label="Wallet lock privacy notice"
-        status="info"
-        className="mb-6 w-full"
-        title="Wallet locked — moved to start for privacy"
-        description="You left the wallet area so balances and activity are not visible on screen. You can dismiss this note or unlock and return to where you were."
-        primaryAction={{
-          label: 'Unlock wallet and go to previous page',
-          icon: <ArrowLeft aria-hidden />,
-          onClick: handleUnlockAndReturn,
-        }}
-        secondaryAction={{
-          label: 'Dismiss',
-          icon: <X aria-hidden />,
-          onClick: () => dismiss(),
-        }}
-      />
+      {walletIsUnlocked ? null : (
+        <DesignBanner
+          role="region"
+          aria-label="Wallet lock privacy notice"
+          status="info"
+          className="mb-6 w-full"
+          title="Wallet locked — moved to start for privacy"
+          description="You left the wallet area so balances and activity are not visible on screen. You can dismiss this note or unlock and return to where you were."
+          primaryAction={{
+            label: 'Unlock wallet and go to previous page',
+            icon: <ArrowLeft aria-hidden />,
+            onClick: handleUnlockAndReturn,
+          }}
+          secondaryAction={{
+            label: 'Dismiss',
+            icon: <X aria-hidden />,
+            onClick: () => dismiss(),
+          }}
+        />
+      )}
       {returnUnlockOpen ? (
         <WalletUnlock
           walletName={walletDisplayName}

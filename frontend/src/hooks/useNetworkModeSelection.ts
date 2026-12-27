@@ -5,7 +5,7 @@ import { useRequireUnlockedWallet } from '@/hooks/useRequireUnlockedWallet'
 import { useFeatureStore } from '@/stores/featureStore'
 import {
   inFlightNetworkSwitchTarget,
-  isNetworkSwitchInFlight,
+  isNetworkOrWalletSwitchInFlight,
 } from '@/lib/settings/network-switch-abort'
 import {
   selectCommittedNetworkMode,
@@ -43,7 +43,9 @@ export function useNetworkModeSelection(): {
         toast.info(MAINNET_ACCESS_REQUIRED_MESSAGE)
         return
       }
-      if (network === displayNetworkMode && !isNetworkSwitchInFlight()) return
+      if (network === displayNetworkMode && !isNetworkOrWalletSwitchInFlight()) {
+        return
+      }
       // A repeated click on the loading network must not restart its switch.
       if (network === inFlightNetworkSwitchTarget()) return
       if (activeWalletId !== null) {
