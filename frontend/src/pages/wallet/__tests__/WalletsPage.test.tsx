@@ -18,6 +18,7 @@ import {
 } from '@/lib/settings/network-switch-abort'
 import { useWalletStore } from '@/stores/walletStore'
 import { resetWalletSwitchUiStoreForTests } from '@/stores/walletSwitchUiStore'
+import { savingPreviousWalletMessage } from '@/lib/wallet/wallet-switch-status-messages'
 
 const walletListState = vi.hoisted(() => ({
   wallets: [] as { walletId: number; name: string; createdAt: string }[],
@@ -162,7 +163,7 @@ describe('WalletsPage', () => {
     prepareActiveWalletSwitchMock.mockImplementation(
       (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
         new Promise<void>((resolve) => {
-          options?.onPhase?.('Switching wallet: Saving Alpha data')
+          options?.onPhase?.(savingPreviousWalletMessage('Alpha'))
           releaseSwitch = resolve
         }),
     )
@@ -170,7 +171,7 @@ describe('WalletsPage', () => {
 
     await user.click(await screen.findByText('Beta'))
 
-    expect(await screen.findByText('Switching wallet: Saving Alpha data')).toBeInTheDocument()
+    expect(await screen.findByText(savingPreviousWalletMessage('Alpha'))).toBeInTheDocument()
     releaseSwitch()
   })
 
@@ -286,6 +287,9 @@ describe('WalletsPage', () => {
 
   it('successful delete-intent switches then opens Management with openDelete', async () => {
     const user = userEvent.setup()
+    prepareActiveWalletSwitchMock.mockImplementation(async (walletId: number) => {
+      useWalletStore.setState({ activeWalletId: walletId })
+    })
     const router = renderWalletsPage()
 
     await user.click(await screen.findByRole('button', { name: 'Delete wallet Beta' }))
@@ -299,6 +303,7 @@ describe('WalletsPage', () => {
         }),
       )
     })
+    expect(useWalletStore.getState().activeWalletId).toBe(2)
     expect(router.state.location.pathname).toBe('/wallet/management')
     expect(router.state.location.search).toEqual({ openDelete: true })
   })

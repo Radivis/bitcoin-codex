@@ -2,7 +2,11 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { screen } from '@testing-library/react'
 import { renderWithProviders } from '@/test-utils/test-providers'
 import { ArkadeDashboardBalance } from '@/components/wallet/ArkadeDashboardBalance'
-import { useDashboardStore } from '@/stores/dashboardStore'
+import {
+  networkSwitchDashboardLoadingMessage,
+  useDashboardStore,
+  walletSwitchDashboardLoadingMessage,
+} from '@/stores/dashboardStore'
 import {
   arkadeDashboardMapForScope,
   writeArkadeDashboardFixture,
@@ -202,7 +206,7 @@ function writeArkadeDashboardFixturePatch(
 describe('ArkadeDashboardBalance', () => {
   beforeEach(() => {
     useDashboardStore.getState().clearActiveDashboardScopes()
-    useDashboardStore.setState({ networkSwitchLoading: null })
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
     vi.clearAllMocks()
     useBitcoinDisplayUnitStore.setState({ defaultBitcoinUnit: 'BTC' })
     walletStoreState.networkMode = 'mutinynet'
@@ -269,7 +273,7 @@ describe('ArkadeDashboardBalance', () => {
     renderWithProviders(<ArkadeDashboardBalance />)
     expect(screen.getByTestId('arkade-session-loading')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Loading data for Signet network' }),
+      screen.getByRole('heading', { name: networkSwitchDashboardLoadingMessage('signet') }),
     ).toBeInTheDocument()
     expect(screen.queryByTestId('dashboard-arkade-balance-amount')).not.toBeInTheDocument()
   })
@@ -279,7 +283,7 @@ describe('ArkadeDashboardBalance', () => {
     renderWithProviders(<ArkadeDashboardBalance />)
     expect(screen.getByTestId('arkade-session-loading')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Loading data for Beta' }),
+      screen.getByRole('heading', { name: walletSwitchDashboardLoadingMessage('Beta') }),
     ).toBeInTheDocument()
     expect(screen.queryByTestId('dashboard-arkade-balance-amount')).not.toBeInTheDocument()
   })

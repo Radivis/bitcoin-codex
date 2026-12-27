@@ -71,7 +71,7 @@ export async function prepareActiveWalletSwitch(
   try {
     await switchPromise
   } finally {
-    useDashboardStore.getState().endNetworkSwitchLoading(signal)
+    useDashboardStore.getState().endDashboardSwitchLoading(signal)
   }
 }
 

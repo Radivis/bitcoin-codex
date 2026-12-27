@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { useNetworkModeSelection } from '@/hooks/useNetworkModeSelection'
+import {
+  resetNetworkSwitchQueueForTests,
+  trackWalletSwitch,
+} from '@/lib/settings/network-switch-abort'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
 
@@ -32,13 +36,23 @@ vi.mock('sonner', () => ({
 function NetworkSelectionHarness() {
   const { selectNetwork } = useNetworkModeSelection()
   return (
-    <button type="button" onClick={() => selectNetwork('mainnet')}>
-      Pick mainnet
-    </button>
+    <>
+      <button type="button" onClick={() => selectNetwork('mainnet')}>
+        Pick mainnet
+      </button>
+      <button type="button" onClick={() => selectNetwork('testnet')}>
+        Pick testnet
+      </button>
+    </>
   )
 }
 
 describe('useNetworkModeSelection', () => {
+  beforeEach(() => {
+    resetNetworkSwitchQueueForTests()
+    mutate.mockReset()
+  })
+
   it('shows the mainnet toast and does not switch when mainnet access is off', async () => {
     useFeatureStore.setState({ isMainnetAccessEnabled: false })
     useWalletStore.setState({
@@ -54,6 +68,37 @@ describe('useNetworkModeSelection', () => {
     expect(toast.info).toHaveBeenCalledWith(
       'Activate Mainnet access in Settings → Features before selecting Mainnet.',
     )
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('selecting the committed network while a wallet switch runs starts a network switch', async () => {
+    useWalletStore.setState({
+      networkMode: 'testnet',
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      loadedDescriptorWallet: null,
+    })
+    trackWalletSwitch(new Promise(() => {}), 2)
+    const user = userEvent.setup()
+    render(<NetworkSelectionHarness />)
+
+    await user.click(screen.getByRole('button', { name: 'Pick testnet' }))
+
+    expect(mutate).toHaveBeenCalledWith('testnet')
+  })
+
+  it('selecting the committed network while idle does not start a network switch', async () => {
+    useWalletStore.setState({
+      networkMode: 'testnet',
+      activeWalletId: 1,
+      walletStatus: 'unlocked',
+      loadedDescriptorWallet: null,
+    })
+    const user = userEvent.setup()
+    render(<NetworkSelectionHarness />)
+
+    await user.click(screen.getByRole('button', { name: 'Pick testnet' }))
+
     expect(mutate).not.toHaveBeenCalled()
   })
 })

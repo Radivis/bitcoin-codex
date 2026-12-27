@@ -48,7 +48,7 @@ export function ArkadeDashboardBalance() {
   const arkadeDashboard = useActiveArkadeDashboardValues()
   const storeBalance = arkadeDashboard.balance
   const lastOperatorSyncTime = arkadeDashboard.lastOperatorSyncTime
-  const switchLoading = useDashboardStore((state) => state.networkSwitchLoading)
+  const switchLoading = useDashboardStore((state) => state.dashboardSwitchLoading)
   const show = isArkadeActiveForNetworkMode(networkMode)
   const showSwitchPlaceholder =
     switchLoading?.includeLayer2Rails === true &&

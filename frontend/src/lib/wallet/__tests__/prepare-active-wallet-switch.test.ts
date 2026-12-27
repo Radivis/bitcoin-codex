@@ -184,7 +184,7 @@ describe('prepareActiveWalletSwitch', () => {
     resetNetworkSwitchQueueForTests()
     vi.clearAllMocks()
     mockAwaitInFlightWalletSecretsWrites.mockResolvedValue(undefined)
-    useDashboardStore.setState({ networkSwitchLoading: null })
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
     mockWrapUpOnchainBeforeDescriptorSwitch.mockResolvedValue(undefined)
     mockShouldSkipOutgoingDescriptorSaveOnSyncError.mockReturnValue(false)
     mockOutgoingChangesetPersistScope.mockImplementation((scope: unknown) => scope)
@@ -469,10 +469,10 @@ describe('prepareActiveWalletSwitch', () => {
   })
 
   it('wallet switch begins the destination placeholder and ends it for its own signal', async () => {
-    let loadingDuringSwitch: ReturnType<typeof useDashboardStore.getState>['networkSwitchLoading'] =
+    let loadingDuringSwitch: ReturnType<typeof useDashboardStore.getState>['dashboardSwitchLoading'] =
       null
     mockOrchestrateOnchainLoad.mockImplementation(async () => {
-      loadingDuringSwitch = useDashboardStore.getState().networkSwitchLoading
+      loadingDuringSwitch = useDashboardStore.getState().dashboardSwitchLoading
     })
 
     await prepareActiveWalletSwitch(42, {
@@ -487,7 +487,7 @@ describe('prepareActiveWalletSwitch', () => {
         walletName: 'Beta',
       }),
     )
-    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toBeNull()
   })
 
   it('wallet switch reports save, load, and background sync phases', async () => {
@@ -532,7 +532,7 @@ describe('prepareActiveWalletSwitch', () => {
       expect(releaseSecondLoad).toBeTypeOf('function')
     })
 
-    expect(useDashboardStore.getState().networkSwitchLoading).toEqual(
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toEqual(
       expect.objectContaining({
         walletName: 'Gamma',
         includeLayer2Rails: true,
@@ -542,7 +542,7 @@ describe('prepareActiveWalletSwitch', () => {
     releaseSecondLoad?.()
     await Promise.allSettled([firstSwitch, secondSwitch])
 
-    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toBeNull()
     expect(walletStoreState.activeWalletId).toBe(43)
   })
 })

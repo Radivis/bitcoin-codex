@@ -9,6 +9,7 @@ import {
   DRAWER_EXIT_TO_TOP_CLASS,
 } from '@/components/design/use-drawer-presence'
 import { useWalletStore } from '@/stores/walletStore'
+import { loadingTargetWalletMessage } from '@/lib/wallet/wallet-switch-status-messages'
 
 const dbState = vi.hoisted(() => ({
   wallets: [
@@ -66,7 +67,7 @@ describe('DesignWalletDrawer', () => {
       <DesignWalletDrawer
         open
         isSwitching
-        statusLine="Switching wallet: Loading Beta data"
+        statusLine={loadingTargetWalletMessage('Beta')}
         onOpen={vi.fn()}
         onClose={vi.fn()}
         onSelectWallet={onSelectWallet}
@@ -75,7 +76,7 @@ describe('DesignWalletDrawer', () => {
 
     expect(screen.getByRole('button', { name: 'Alpha' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Beta' })).toBeEnabled()
-    expect(screen.getByText('Switching wallet: Loading Beta data')).toBeInTheDocument()
+    expect(screen.getByText(loadingTargetWalletMessage('Beta'))).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Beta' }))
     expect(onSelectWallet).toHaveBeenCalledWith(2)

@@ -5,7 +5,7 @@ import type { LightningRailScope } from '@/lib/wallet/lifecycle/lightning-rail-t
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { NETWORK_LABELS, type NetworkMode } from '@/stores/walletStore'
 
-export type NetworkSwitchDashboardLoading = {
+export type DashboardSwitchLoading = {
   networkMode: NetworkMode
   includeLayer2Rails: boolean
   signal: AbortSignal
@@ -40,7 +40,7 @@ function copyActiveDashboardScopes(scopes: ActiveDashboardScopes): ActiveDashboa
 }
 
 type DashboardState = {
-  networkSwitchLoading: NetworkSwitchDashboardLoading | null
+  dashboardSwitchLoading: DashboardSwitchLoading | null
   activeDashboardScopes: ActiveDashboardScopes
   beginNetworkSwitchLoading: (
     signal: AbortSignal,
@@ -52,23 +52,23 @@ type DashboardState = {
     walletName: string,
     networkMode: NetworkMode,
   ) => void
-  endNetworkSwitchLoading: (signal: AbortSignal) => void
-  clearAbortedNetworkSwitchLoading: () => void
+  endDashboardSwitchLoading: (signal: AbortSignal) => void
+  clearAbortedDashboardSwitchLoading: () => void
   setActiveDashboardScopes: (scopes: ActiveDashboardScopes) => void
   clearActiveDashboardScopes: () => void
 }
 
 export const useDashboardStore = create<DashboardState>((set, get) => ({
-  networkSwitchLoading: null,
+  dashboardSwitchLoading: null,
   activeDashboardScopes: { ...NO_ACTIVE_DASHBOARD_SCOPES },
   beginNetworkSwitchLoading: (signal, networkMode, includeLayer2Rails) => {
     set({
-      networkSwitchLoading: { signal, networkMode, includeLayer2Rails },
+      dashboardSwitchLoading: { signal, networkMode, includeLayer2Rails },
     })
   },
   beginWalletSwitchLoading: (signal, walletName, networkMode) => {
     set({
-      networkSwitchLoading: {
+      dashboardSwitchLoading: {
         signal,
         networkMode,
         includeLayer2Rails: true,
@@ -76,14 +76,14 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
       },
     })
   },
-  endNetworkSwitchLoading: (signal) => {
-    const current = get().networkSwitchLoading
+  endDashboardSwitchLoading: (signal) => {
+    const current = get().dashboardSwitchLoading
     if (current?.signal !== signal || signal.aborted) return
-    set({ networkSwitchLoading: null })
+    set({ dashboardSwitchLoading: null })
   },
-  clearAbortedNetworkSwitchLoading: () => {
-    if (get().networkSwitchLoading?.signal.aborted !== true) return
-    set({ networkSwitchLoading: null })
+  clearAbortedDashboardSwitchLoading: () => {
+    if (get().dashboardSwitchLoading?.signal.aborted !== true) return
+    set({ dashboardSwitchLoading: null })
   },
   setActiveDashboardScopes: (scopes) => {
     set({ activeDashboardScopes: copyActiveDashboardScopes(scopes) })
@@ -102,7 +102,7 @@ export function walletSwitchDashboardLoadingMessage(walletName: string): string 
 }
 
 export function dashboardSwitchLoadingMessage(
-  loading: NetworkSwitchDashboardLoading,
+  loading: DashboardSwitchLoading,
 ): string {
   if (loading.walletName != null) {
     return walletSwitchDashboardLoadingMessage(loading.walletName)

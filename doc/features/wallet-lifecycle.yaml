@@ -574,8 +574,10 @@ feature:
       - id: LIFE-WSW-12
         description: On-chain, Arkade, or Lightning save-error blocks wallet switch until that save is retried, matching LIFE-LOCK-02
       - id: LIFE-WSW-13
-        description: Wallet switch, network switch, and address-type switch share one queue and the wallet writer lock. Only one of those switches loads WASM at a time. A newer wallet or network choice aborts an in-flight wallet or network switch
-        implemented_by: frontend/src/lib/wallet/__tests__/wallet-switch-queue.test.ts
+        description: Wallet switch, network switch, and address-type switch share one queue and the wallet writer lock. Only one of those switches loads WASM at a time. A newer wallet or network choice aborts an in-flight wallet or network switch. Re-selecting the committed network while a wallet switch runs aborts that switch and loads the committed network again
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/wallet-switch-queue.test.ts
+          - frontend/src/hooks/__tests__/useNetworkModeSelection.test.tsx
       - id: LIFE-WSW-14
         description: Switching wallets while Arkade session open has not reached loaded drops that session immediately and cannot block the switch (LIFE-ARK-LOAD-05). A loaded session is still flushed and closed
       - id: LIFE-WSW-15

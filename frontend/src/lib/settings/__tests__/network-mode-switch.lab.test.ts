@@ -39,7 +39,7 @@ vi.mock('@/stores/dashboardStore', () => ({
   useDashboardStore: {
     getState: () => ({
       beginNetworkSwitchLoading: vi.fn(),
-      endNetworkSwitchLoading: vi.fn(),
+      endDashboardSwitchLoading: vi.fn(),
     }),
   },
 }))

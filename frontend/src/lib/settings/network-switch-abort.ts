@@ -78,6 +78,11 @@ export function isWalletSwitchInFlight(): boolean {
   return activeWalletSwitch != null
 }
 
+/** True while a network switch or a wallet switch has not settled. */
+export function isNetworkOrWalletSwitchInFlight(): boolean {
+  return isNetworkSwitchInFlight() || isWalletSwitchInFlight()
+}
+
 /** Wallet the tracked switch is loading, or null when no wallet switch is running. */
 export function inFlightWalletSwitchTarget(): number | null {
   return activeWalletSwitch?.targetWalletId ?? null

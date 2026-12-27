@@ -25,6 +25,11 @@ import {
   resetNetworkSwitchQueueForTests,
   trackWalletSwitch,
 } from '@/lib/settings/network-switch-abort'
+import {
+  DEFAULT_SWITCHING_WALLET_STATUS_LINE,
+  loadingTargetWalletMessage,
+  savingPreviousWalletMessage,
+} from '@/lib/wallet/wallet-switch-status-messages'
 
 vi.mock('@/db/storage-adapter', () => ({
   sqliteStorage: {
@@ -421,7 +426,7 @@ describe('WalletLayout side drawer', () => {
 
     expect(screen.getByRole('button', { name: 'Alpha' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Beta' })).toBeEnabled()
-    expect(screen.getByText('Switching wallet…')).toBeInTheDocument()
+    expect(screen.getByText(DEFAULT_SWITCHING_WALLET_STATUS_LINE)).toBeInTheDocument()
 
     releaseSwitch()
   })
@@ -442,7 +447,7 @@ describe('WalletLayout side drawer', () => {
     prepareActiveWalletSwitchMock.mockImplementation(
       (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
         new Promise<void>((resolve) => {
-          options?.onPhase?.('Switching wallet: Loading Beta data')
+          options?.onPhase?.(loadingTargetWalletMessage('Beta'))
           releaseSwitch = resolve
         }),
     )
@@ -451,7 +456,7 @@ describe('WalletLayout side drawer', () => {
     await user.click(await screen.findByRole('button', { name: 'Wallets' }))
     await user.click(screen.getByRole('button', { name: 'Beta' }))
 
-    expect(await screen.findByText('Switching wallet: Loading Beta data')).toBeInTheDocument()
+    expect(await screen.findByText(loadingTargetWalletMessage('Beta'))).toBeInTheDocument()
 
     releaseSwitch()
   })
@@ -597,17 +602,17 @@ describe('WalletLayout side drawer', () => {
     prepareActiveWalletSwitchMock.mockImplementation(
       (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
         new Promise<void>((resolve) => {
-          options?.onPhase?.('Switching wallet: Saving Alpha data')
+          options?.onPhase?.(savingPreviousWalletMessage('Alpha'))
           releaseSwitch = resolve
         }),
     )
     renderWalletsLayout()
 
     await user.click(await screen.findByText('Beta'))
-    expect(await screen.findByText('Switching wallet: Saving Alpha data')).toBeInTheDocument()
+    expect(await screen.findByText(savingPreviousWalletMessage('Alpha'))).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Wallets' }))
-    expect(screen.getAllByText('Switching wallet: Saving Alpha data').length).toBeGreaterThanOrEqual(
+    expect(screen.getAllByText(savingPreviousWalletMessage('Alpha')).length).toBeGreaterThanOrEqual(
       2,
     )
     releaseSwitch()

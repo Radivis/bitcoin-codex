@@ -129,7 +129,7 @@ export function switchToLabNetwork(params: SwitchToLabNetworkParams): Promise<bo
     try {
       return await switchToLabNetworkNow({ ...params, signal })
     } finally {
-      useDashboardStore.getState().endNetworkSwitchLoading(signal)
+      useDashboardStore.getState().endDashboardSwitchLoading(signal)
     }
   })
   trackNetworkSwitch(labSwitch, 'lab')

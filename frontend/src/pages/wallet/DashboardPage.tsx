@@ -135,7 +135,7 @@ function BalanceDesignCard({
   const onchainSyncSnapshot = useOnchainSyncLifecycleSnapshot()
   const onchainIncrementalSync = useOnchainIncrementalSyncMutation()
   const onchainFullRescanSync = useOnchainFullRescanSyncMutation()
-  const switchLoading = useDashboardStore((state) => state.networkSwitchLoading)
+  const switchLoading = useDashboardStore((state) => state.dashboardSwitchLoading)
   const { data: labState, isPending: labChainPending } = useLabChainStateQuery()
   const utxos = labState?.utxos ?? []
   const addressToOwner = labState?.addressToOwner ?? {}
@@ -471,7 +471,7 @@ function RecentTransactions() {
   const activityTotalCount =
     networkMode === 'lab' ? displayTransactions.length : mergedActivity.length
 
-  const switchLoading = useDashboardStore((state) => state.networkSwitchLoading)
+  const switchLoading = useDashboardStore((state) => state.dashboardSwitchLoading)
   const activityPageSize = useDashboardActivityPageSize()
   const [pageIndex, setPageIndex] = useState(0)
 

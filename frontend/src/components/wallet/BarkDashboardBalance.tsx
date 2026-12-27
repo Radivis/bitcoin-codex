@@ -67,7 +67,7 @@ export function BarkDashboardBalance() {
     rateLoading: fiatAmount.rateLoading,
   }
 
-  const switchLoading = useDashboardStore((state) => state.networkSwitchLoading)
+  const switchLoading = useDashboardStore((state) => state.dashboardSwitchLoading)
   const barkAppliesDuringSwitch =
     switchLoading?.includeLayer2Rails === true &&
     (isBarkActiveForNetworkMode(networkMode) ||

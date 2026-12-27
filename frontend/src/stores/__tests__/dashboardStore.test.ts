@@ -24,7 +24,7 @@ const allScopes = {
 describe('dashboardStore active scopes', () => {
   beforeEach(() => {
     useDashboardStore.getState().clearActiveDashboardScopes()
-    useDashboardStore.setState({ networkSwitchLoading: null })
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
   })
 
   it('dashboardStore active scopes start as none', () => {
@@ -47,7 +47,7 @@ describe('dashboardStore active scopes', () => {
     useDashboardStore.getState().beginNetworkSwitchLoading(signal, 'signet', true)
     useDashboardStore.getState().setActiveDashboardScopes(allScopes)
 
-    expect(useDashboardStore.getState().networkSwitchLoading?.signal).toBe(signal)
+    expect(useDashboardStore.getState().dashboardSwitchLoading?.signal).toBe(signal)
     expect(useDashboardStore.getState().activeDashboardScopes).toEqual(allScopes)
   })
 
@@ -55,9 +55,9 @@ describe('dashboardStore active scopes', () => {
     const signal = new AbortController().signal
     useDashboardStore.getState().setActiveDashboardScopes(allScopes)
     useDashboardStore.getState().beginNetworkSwitchLoading(signal, 'signet', true)
-    useDashboardStore.getState().endNetworkSwitchLoading(signal)
+    useDashboardStore.getState().endDashboardSwitchLoading(signal)
 
-    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toBeNull()
     expect(useDashboardStore.getState().activeDashboardScopes).toEqual(allScopes)
   })
 
@@ -98,7 +98,7 @@ describe('dashboardStore active scopes', () => {
 describe('dashboardStore network switch loading', () => {
   beforeEach(() => {
     useDashboardStore.getState().clearActiveDashboardScopes()
-    useDashboardStore.setState({ networkSwitchLoading: null })
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
   })
 
   it('names the network in the placeholder sentence', () => {
@@ -110,55 +110,55 @@ describe('dashboardStore network switch loading', () => {
   it('keeps the successor placeholder when the previous signal is aborted', () => {
     const firstSwitch = new AbortController()
     const successorSwitch = new AbortController()
-    const { beginNetworkSwitchLoading, endNetworkSwitchLoading } = useDashboardStore.getState()
+    const { beginNetworkSwitchLoading, endDashboardSwitchLoading } = useDashboardStore.getState()
     beginNetworkSwitchLoading(firstSwitch.signal, 'testnet', true)
     firstSwitch.abort()
     beginNetworkSwitchLoading(successorSwitch.signal, 'signet', true)
 
-    endNetworkSwitchLoading(firstSwitch.signal)
+    endDashboardSwitchLoading(firstSwitch.signal)
 
-    expect(useDashboardStore.getState().networkSwitchLoading).toEqual({
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toEqual({
       signal: successorSwitch.signal,
       networkMode: 'signet',
       includeLayer2Rails: true,
     })
 
-    endNetworkSwitchLoading(successorSwitch.signal)
-    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+    endDashboardSwitchLoading(successorSwitch.signal)
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toBeNull()
   })
 
   it('lets a successor that does not load clear an aborted placeholder', () => {
     const abortedSwitch = new AbortController()
-    const { beginNetworkSwitchLoading, endNetworkSwitchLoading, clearAbortedNetworkSwitchLoading } =
+    const { beginNetworkSwitchLoading, endDashboardSwitchLoading, clearAbortedDashboardSwitchLoading } =
       useDashboardStore.getState()
     beginNetworkSwitchLoading(abortedSwitch.signal, 'testnet', false)
     abortedSwitch.abort()
 
-    endNetworkSwitchLoading(abortedSwitch.signal)
-    expect(useDashboardStore.getState().networkSwitchLoading?.networkMode).toBe('testnet')
+    endDashboardSwitchLoading(abortedSwitch.signal)
+    expect(useDashboardStore.getState().dashboardSwitchLoading?.networkMode).toBe('testnet')
 
-    clearAbortedNetworkSwitchLoading()
-    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+    clearAbortedDashboardSwitchLoading()
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toBeNull()
   })
 
   it('does not clear a live placeholder from another signal', () => {
     const networkSwitch = new AbortController()
     const addressTypeSwitch = new AbortController()
-    const { beginNetworkSwitchLoading, endNetworkSwitchLoading, clearAbortedNetworkSwitchLoading } =
+    const { beginNetworkSwitchLoading, endDashboardSwitchLoading, clearAbortedDashboardSwitchLoading } =
       useDashboardStore.getState()
     beginNetworkSwitchLoading(networkSwitch.signal, 'signet', true)
 
-    endNetworkSwitchLoading(addressTypeSwitch.signal)
-    clearAbortedNetworkSwitchLoading()
+    endDashboardSwitchLoading(addressTypeSwitch.signal)
+    clearAbortedDashboardSwitchLoading()
 
-    expect(useDashboardStore.getState().networkSwitchLoading?.signal).toBe(networkSwitch.signal)
+    expect(useDashboardStore.getState().dashboardSwitchLoading?.signal).toBe(networkSwitch.signal)
   })
 })
 
 describe('dashboardStore wallet switch loading', () => {
   beforeEach(() => {
     useDashboardStore.getState().clearActiveDashboardScopes()
-    useDashboardStore.setState({ networkSwitchLoading: null })
+    useDashboardStore.setState({ dashboardSwitchLoading: null })
   })
 
   it('names the destination wallet in the placeholder sentence', () => {
@@ -168,48 +168,48 @@ describe('dashboardStore wallet switch loading', () => {
   it('keeps the successor wallet placeholder when the previous signal is aborted', () => {
     const firstSwitch = new AbortController()
     const successorSwitch = new AbortController()
-    const { beginWalletSwitchLoading, endNetworkSwitchLoading } = useDashboardStore.getState()
+    const { beginWalletSwitchLoading, endDashboardSwitchLoading } = useDashboardStore.getState()
     beginWalletSwitchLoading(firstSwitch.signal, 'Alpha', 'signet')
     firstSwitch.abort()
     beginWalletSwitchLoading(successorSwitch.signal, 'Beta', 'signet')
 
-    endNetworkSwitchLoading(firstSwitch.signal)
+    endDashboardSwitchLoading(firstSwitch.signal)
 
-    expect(useDashboardStore.getState().networkSwitchLoading).toEqual({
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toEqual({
       signal: successorSwitch.signal,
       networkMode: 'signet',
       includeLayer2Rails: true,
       walletName: 'Beta',
     })
     expect(
-      dashboardSwitchLoadingMessage(useDashboardStore.getState().networkSwitchLoading!),
-    ).toBe('Loading data for Beta')
+      dashboardSwitchLoadingMessage(useDashboardStore.getState().dashboardSwitchLoading!),
+    ).toBe(walletSwitchDashboardLoadingMessage('Beta'))
 
-    endNetworkSwitchLoading(successorSwitch.signal)
-    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+    endDashboardSwitchLoading(successorSwitch.signal)
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toBeNull()
   })
 
   it('a network switch successor keeps its placeholder after a wallet switch is aborted', () => {
     const walletSwitch = new AbortController()
     const networkSwitch = new AbortController()
-    const { beginWalletSwitchLoading, beginNetworkSwitchLoading, endNetworkSwitchLoading } =
+    const { beginWalletSwitchLoading, beginNetworkSwitchLoading, endDashboardSwitchLoading } =
       useDashboardStore.getState()
     beginWalletSwitchLoading(walletSwitch.signal, 'Beta', 'signet')
     expect(
-      dashboardSwitchLoadingMessage(useDashboardStore.getState().networkSwitchLoading!),
-    ).toBe('Loading data for Beta')
+      dashboardSwitchLoadingMessage(useDashboardStore.getState().dashboardSwitchLoading!),
+    ).toBe(walletSwitchDashboardLoadingMessage('Beta'))
     walletSwitch.abort()
     beginNetworkSwitchLoading(networkSwitch.signal, 'testnet', true)
 
-    endNetworkSwitchLoading(walletSwitch.signal)
+    endDashboardSwitchLoading(walletSwitch.signal)
 
-    expect(useDashboardStore.getState().networkSwitchLoading).toEqual({
+    expect(useDashboardStore.getState().dashboardSwitchLoading).toEqual({
       signal: networkSwitch.signal,
       networkMode: 'testnet',
       includeLayer2Rails: true,
     })
     expect(
-      dashboardSwitchLoadingMessage(useDashboardStore.getState().networkSwitchLoading!),
-    ).toBe('Loading data for Testnet network')
+      dashboardSwitchLoadingMessage(useDashboardStore.getState().dashboardSwitchLoading!),
+    ).toBe(networkSwitchDashboardLoadingMessage('testnet'))
   })
 })
