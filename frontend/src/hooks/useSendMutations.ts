@@ -57,9 +57,11 @@ export function useBuildTransactionMutation() {
 
 /**
  * Mutation to broadcast a transaction (mainnet/testnet/signet/regtest).
- * Signs and extracts from PSBT, broadcasts via Esplora, persists the changeset, then returns
- * so `onSuccess` can reset UI and navigate. Post-broadcast `syncWallet` runs in the
- * background so the user is not blocked on a full sync before leaving the send flow.
+ * Signs and extracts from PSBT, broadcasts via Esplora, records the signed
+ * transaction as unconfirmed on the committed session, persists the changeset,
+ * then returns so `onSuccess` can reset UI and navigate. Post-broadcast
+ * `syncWallet` runs in the background so the user is not blocked on a full
+ * sync before leaving the send flow.
  */
 export function useBroadcastTransactionMutation() {
   const navigate = useNavigate()
@@ -71,7 +73,8 @@ export function useBroadcastTransactionMutation() {
     mutationFn: async () => {
       if (!psbt) throw new Error('No PSBT to broadcast')
 
-      const { signAndExtractTransaction, broadcastTransaction } = useCryptoStore.getState()
+      const { signAndExtractTransaction, broadcastTransaction, applyUnconfirmedFundingTx } =
+        useCryptoStore.getState()
       const operationScope = committedOnchainOperationScope()
       requireOnchainWasmHoldsOperationScope(operationScope)
 
@@ -82,6 +85,8 @@ export function useBroadcastTransactionMutation() {
       )
 
       if (operationScope != null) {
+        requireOnchainWasmHoldsOperationScope(operationScope)
+        await applyUnconfirmedFundingTx(rawTxHex, Math.floor(Date.now() / 1000))
         await persistCapturedOnchainChangeset(operationScope)
       }
 
