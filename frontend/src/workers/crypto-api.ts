@@ -65,7 +65,7 @@ export interface OpenWalletSessionParams {
 }
 
 /**
- * Ephemeral watch-only WASM wallet session. Does not use the global active wallet slot
+ * Ephemeral watch-only WASM wallet session. Does not use the committed wallet handle
  * and does not sign. Call `free()` only after in-flight `syncWallet` / `fullScanWallet`
  * promises settle.
  */
@@ -417,7 +417,7 @@ export interface CryptoService {
   ): Promise<ResolveDescriptorWalletResult>;
 
   /**
-   * Create a missing descriptor-wallet row without replacing ACTIVE_WALLET.
+   * Create a missing descriptor-wallet row without replacing the committed wallet session.
    * Same result shape as resolveDescriptorWallet.
    */
   createDescriptorWalletRowIfMissing(
@@ -442,7 +442,7 @@ export interface CryptoService {
   ): Promise<EncryptedBlobForDb>;
 
   /**
-   * Finds or creates the SegWit v0 bumper row without replacing ACTIVE_WALLET.
+   * Finds or creates the SegWit v0 bumper row without replacing the committed wallet session.
    * Returns the public descriptor plus the changeset and full-scan flag.
    * `encryptedPayloadToStore` is null when the row already exists.
    */
@@ -495,7 +495,8 @@ export interface CryptoService {
   setActiveWalletEncryptedMnemonic(encryptedMnemonic: EncryptedBlobForDb): Promise<void>;
 
   /**
-   * Create wallet (generate mnemonic, create in WASM, encrypt secrets).
+   * Create wallet (generate mnemonic, derive descriptors, encrypt secrets).
+   * Does not replace the committed session; persist loads the new wallet.
    * Returns encrypted blob, wallet result, and mnemonic for one-time backup display.
    */
   createWalletAndEncryptSecrets(
@@ -508,7 +509,8 @@ export interface CryptoService {
   }>;
 
   /**
-   * Import wallet (create in WASM from mnemonic, encrypt secrets).
+   * Import wallet (derive descriptors from mnemonic, encrypt secrets).
+   * Does not replace the committed session; persist loads the new wallet.
    * Mnemonic is passed in and not retained; returns split ciphertexts and wallet result.
    */
   importWalletAndEncryptSecrets(

@@ -105,7 +105,7 @@ function assertNoMnemonicUpdate(
 
 /**
  * Adds the (network, addressType, accountId) row in a CAS transform on the current payload,
- * without replacing ACTIVE_WALLET. Returns the stored row, which may come from another writer.
+ * without replacing the committed wallet session. Returns the stored row, which may come from another writer.
  */
 export async function persistDescriptorWalletRowIfMissing(params: {
   walletDb: Kysely<Database>

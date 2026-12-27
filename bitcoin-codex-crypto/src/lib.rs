@@ -462,25 +462,35 @@ async fn apply_esplora_anchor_reconcile_passes(
 
 async fn apply_esplora_anchor_reconcile_passes_on_wallet(
     esplora_client: &esplora::EsploraClient,
-    wallet: &mut BdkWallet,
+    wallet_session: &WalletSession,
 ) -> Result<(), JsValue> {
     for _ in 0..ANCHOR_RECONCILE_MAX_PASSES {
-        let snapshot = wallet_anchor_reconcile_snapshot(wallet);
+        let snapshot = wallet_session
+            .with_session(|session| wallet_anchor_reconcile_snapshot(session.wallet()))?;
         match reconcile_step_from_snapshot(esplora_client, snapshot).await? {
             AnchorReconcileStep::Done => break,
             AnchorReconcileStep::Retry => {
-                if stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, wallet)
-                    .await?
-                    .is_empty()
+                if stuck_esplora_confirmed_untrusted_receives_for_wallet(
+                    esplora_client,
+                    wallet_session,
+                )
+                .await?
+                .is_empty()
                 {
                     return Ok(());
                 }
             }
             AnchorReconcileStep::Apply(reconcile_update) => {
-                sync::apply_update(wallet, reconcile_update).map_err(JsValue::from)?;
-                if stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, wallet)
-                    .await?
-                    .is_empty()
+                wallet_session.with_session_mut(|session| {
+                    sync::apply_update(session.wallet_mut(), reconcile_update)
+                        .map_err(JsValue::from)
+                })??;
+                if stuck_esplora_confirmed_untrusted_receives_for_wallet(
+                    esplora_client,
+                    wallet_session,
+                )
+                .await?
+                .is_empty()
                 {
                     return Ok(());
                 }
@@ -489,9 +499,11 @@ async fn apply_esplora_anchor_reconcile_passes_on_wallet(
     }
 
     let stuck_txids =
-        stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, wallet).await?;
+        stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, wallet_session)
+            .await?;
     if !stuck_txids.is_empty() {
-        let pending_sats = wallet.balance().untrusted_pending.to_sat();
+        let pending_sats = wallet_session
+            .with_session(|session| session.wallet().balance().untrusted_pending.to_sat())?;
         return Err(stuck_untrusted_receives_error(pending_sats, &stuck_txids));
     }
 
@@ -551,9 +563,11 @@ async fn stuck_esplora_confirmed_untrusted_receives_on_active_wallet(
 
 async fn stuck_esplora_confirmed_untrusted_receives_for_wallet(
     esplora_client: &esplora::EsploraClient,
-    wallet: &BdkWallet,
+    wallet_session: &WalletSession,
 ) -> Result<Vec<Txid>, JsValue> {
-    let unconfirmed_unspent_txids = esplora_tx_anchor_reconcile::unconfirmed_unspent_txids(wallet);
+    let unconfirmed_unspent_txids = wallet_session.with_session(|session| {
+        esplora_tx_anchor_reconcile::unconfirmed_unspent_txids(session.wallet())
+    })?;
     filter_esplora_confirmed_unspent_txids(esplora_client, unconfirmed_unspent_txids).await
 }
 
@@ -1111,7 +1125,29 @@ pub fn lab_entity_build_and_sign_transaction(
 
 #[wasm_bindgen]
 pub struct WalletSession {
-    session: wallet_session::WalletSession,
+    session: RefCell<wallet_session::WalletSession>,
+}
+
+impl WalletSession {
+    fn with_session<R>(
+        &self,
+        operation: impl FnOnce(&wallet_session::WalletSession) -> R,
+    ) -> Result<R, JsValue> {
+        let session = self.session.try_borrow().map_err(|_| {
+            wasm_crypto_error(CODE_WALLET_ALREADY_BORROWED, MSG_WALLET_ALREADY_BORROWED)
+        })?;
+        Ok(operation(&session))
+    }
+
+    fn with_session_mut<R>(
+        &self,
+        operation: impl FnOnce(&mut wallet_session::WalletSession) -> R,
+    ) -> Result<R, JsValue> {
+        let mut session = self.session.try_borrow_mut().map_err(|_| {
+            wasm_crypto_error(CODE_WALLET_ALREADY_BORROWED, MSG_WALLET_ALREADY_BORROWED)
+        })?;
+        Ok(operation(&mut session))
+    }
 }
 
 #[wasm_bindgen]
@@ -1135,25 +1171,230 @@ impl WalletSession {
             use_empty_chain,
         )
         .map_err(JsValue::from)?;
-        Ok(WalletSession { session })
+        Ok(WalletSession {
+            session: RefCell::new(session),
+        })
+    }
+
+    pub fn create_from_mnemonic(
+        mnemonic: &str,
+        network: &str,
+        address_type: &str,
+        account_id: u32,
+    ) -> Result<WalletSession, JsValue> {
+        let bitcoin_network = network
+            .parse::<types::BitcoinNetwork>()
+            .map_err(JsValue::from)?;
+        let address_type_enum = address_type
+            .parse::<types::AddressType>()
+            .map_err(JsValue::from)?;
+        let (session, _create_wallet_result) = wallet_session::WalletSession::create_from_mnemonic(
+            mnemonic,
+            bitcoin_network,
+            address_type_enum,
+            account_id,
+        )
+        .map_err(JsValue::from)?;
+        Ok(WalletSession {
+            session: RefCell::new(session),
+        })
+    }
+
+    pub fn get_new_address(&self) -> Result<String, JsValue> {
+        self.with_session_mut(|session| session.get_new_address())
+    }
+
+    pub fn get_current_address(&self) -> Result<String, JsValue> {
+        self.with_session(|session| session.get_current_address())
+    }
+
+    pub fn get_external_receive_gap(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.with_session(|session| session.get_external_receive_gap())?)
+    }
+
+    pub fn get_local_chain_tip_height(&self) -> Result<u32, JsValue> {
+        self.with_session(|session| session.get_local_chain_tip_height())
+    }
+
+    pub fn list_wallet_utxos(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.with_session(|session| session.list_wallet_utxos())?)
+    }
+
+    pub fn get_transaction_list(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.with_session(|session| session.get_transaction_list())?)
+    }
+
+    pub fn prepare_onchain_send_transaction(
+        &self,
+        to_address: &str,
+        amount_sats: u64,
+        fee_rate_sat_per_vb: f64,
+        apply_change_free_bump: bool,
+        selected_outpoints_json: Option<String>,
+    ) -> Result<JsValue, JsValue> {
+        let parsed_outpoints =
+            transaction::parse_selected_outpoints_json(selected_outpoints_json.as_deref())
+                .map_err(JsValue::from)?;
+        let outcome = self.with_session_mut(|session| {
+            session.prepare_onchain_send(
+                to_address,
+                amount_sats,
+                fee_rate_sat_per_vb,
+                apply_change_free_bump,
+                parsed_outpoints.as_deref(),
+            )
+        })??;
+        to_js(&outcome)
+    }
+
+    pub fn build_transaction(
+        &self,
+        to_address: &str,
+        amount_sats: u64,
+        fee_rate_sat_per_vb: f64,
+    ) -> Result<String, JsValue> {
+        self.with_session_mut(|session| {
+            session.build_transaction(to_address, amount_sats, fee_rate_sat_per_vb)
+        })?
+        .map_err(JsValue::from)
+    }
+
+    pub fn sign_and_extract_transaction(
+        &self,
+        psbt_base64: &str,
+        mnemonic: &str,
+        address_type: &str,
+        account_id: u32,
+    ) -> Result<String, JsValue> {
+        let address_type_enum = parse_session_address_type(address_type)?;
+        self.with_session_mut(|session| {
+            session.sign_and_extract_transaction(
+                psbt_base64,
+                mnemonic,
+                address_type_enum,
+                account_id,
+            )
+        })?
+        .map_err(JsValue::from)
+    }
+
+    pub fn sign_funding_psbt(
+        &self,
+        psbt_base64: &str,
+        mnemonic: &str,
+        address_type: &str,
+        account_id: u32,
+    ) -> Result<JsValue, JsValue> {
+        let address_type_enum = parse_session_address_type(address_type)?;
+        let signed = self.with_session_mut(|session| {
+            session.sign_funding_psbt(psbt_base64, mnemonic, address_type_enum, account_id)
+        })??;
+        to_js(&signed)
+    }
+
+    pub fn apply_unconfirmed_funding_transaction(
+        &self,
+        raw_tx_hex: &str,
+        last_seen_unix_seconds: u64,
+    ) -> Result<(), JsValue> {
+        self.with_session_mut(|session| {
+            session.apply_unconfirmed_funding_transaction(raw_tx_hex, last_seen_unix_seconds)
+        })?
+        .map_err(JsValue::from)
+    }
+
+    pub fn sign_p2a_cpfp_child(
+        &self,
+        parent_tx_hex: &str,
+        effective_fee_rate_sat_per_vb: f64,
+        mnemonic: &str,
+        address_type: &str,
+        account_id: u32,
+    ) -> Result<String, JsValue> {
+        let address_type_enum = parse_session_address_type(address_type)?;
+        self.with_session_mut(|session| {
+            session.sign_p2a_cpfp_child(
+                parent_tx_hex,
+                effective_fee_rate_sat_per_vb,
+                mnemonic,
+                address_type_enum,
+                account_id,
+            )
+        })?
+        .map_err(JsValue::from)
+    }
+
+    pub fn get_lab_change_address(&self) -> Result<String, JsValue> {
+        self.with_session(|session| session.get_lab_change_address())?
+            .map_err(|_| {
+                wasm_crypto_error(
+                    CODE_WALLET_NOT_LOADED_FOR_LAB,
+                    MSG_WALLET_NOT_LOADED_FOR_LAB,
+                )
+            })
+    }
+
+    pub fn draft_lab_psbt_transaction(
+        &self,
+        utxos_json: &str,
+        to_address: &str,
+        amount_sats: u64,
+        fee_rate_sat_per_vb: f64,
+        change_address: &str,
+        apply_change_free_bump: bool,
+    ) -> Result<JsValue, JsValue> {
+        let outcome = self.with_session_mut(|session| {
+            session.draft_lab_psbt_transaction(
+                utxos_json,
+                to_address,
+                amount_sats,
+                fee_rate_sat_per_vb,
+                change_address,
+                apply_change_free_bump,
+            )
+        })??;
+        to_js(&outcome)
+    }
+
+    pub fn build_and_sign_lab_transaction(&self, params: JsValue) -> Result<JsValue, JsValue> {
+        let params: BuildAndSignLabTransactionParams =
+            serde_wasm_bindgen::from_value(params).map_display_err_to_js()?;
+        let address_type_enum = parse_session_address_type(&params.address_type)?;
+        let outcome = self.with_session_mut(|session| {
+            session.build_and_sign_lab_transaction(wallet_session::SessionLabSignParams {
+                utxos_json: &params.utxos_json,
+                to_address: &params.to_address,
+                amount_sats: params.amount_sats,
+                fee_rate_sat_per_vb: params.fee_rate_sat_per_vb,
+                change_address: &params.change_address,
+                apply_change_free_bump: params.apply_change_free_bump,
+                mnemonic: &params.mnemonic,
+                address_type: address_type_enum,
+                account_id: params.account_id,
+            })
+        })??;
+        to_js(&outcome)
     }
 
     pub fn get_balance(&self) -> Result<JsValue, JsValue> {
-        let balance = self.session.get_balance();
+        let balance = self.with_session(|session| session.get_balance())?;
         serde_wasm_bindgen::to_value(&balance).map_display_err_to_js()
     }
 
-    pub fn export_changeset(&mut self) -> Result<String, JsValue> {
-        self.session.export_changeset().map_err(JsValue::from)
+    pub fn export_changeset(&self) -> Result<String, JsValue> {
+        self.with_session_mut(|session| session.export_changeset())?
+            .map_err(JsValue::from)
     }
 
     /// Incremental Esplora sync for this session. Does not read or write `ACTIVE_WALLET`.
     /// Applies the session network identity check before the update is kept.
-    pub async fn sync_wallet(&mut self, esplora_url: &str) -> Result<JsValue, JsValue> {
+    /// Drops the session borrow while Esplora requests are in flight so export can run.
+    pub async fn sync_wallet(&self, esplora_url: &str) -> Result<JsValue, JsValue> {
         let esplora_client =
             esplora::EsploraClient::for_sync(esplora_url).map_err(JsValue::from)?;
-        let sync_request =
-            wallet::start_incremental_sync_request(self.session.wallet_mut(), current_unix_time());
+        let sync_request = self.with_session_mut(|session| {
+            wallet::start_incremental_sync_request(session.wallet_mut(), current_unix_time())
+        })?;
 
         use bdk_esplora::EsploraAsyncExt;
         let update: bdk_wallet::Update = esplora_client
@@ -1163,27 +1404,23 @@ impl WalletSession {
             .map_display_err_to_js()?
             .into();
 
-        self.session
-            .apply_esplora_update(update)
-            .map_err(JsValue::from)?;
-        apply_esplora_anchor_reconcile_passes_on_wallet(&esplora_client, self.session.wallet_mut())
-            .await?;
-        session_sync_result(&mut self.session)
+        self.with_session_mut(|session| session.apply_esplora_update(update))??;
+        apply_esplora_anchor_reconcile_passes_on_wallet(&esplora_client, self).await?;
+        self.with_session_mut(session_sync_result)?
     }
 
     /// Full scan for this session. Does not read or write `ACTIVE_WALLET`.
     /// Applies the session network identity check before the update is kept.
+    /// Drops the session borrow while Esplora requests are in flight so export can run.
     pub async fn full_scan_wallet(
-        &mut self,
+        &self,
         esplora_url: &str,
         stop_gap: usize,
     ) -> Result<JsValue, JsValue> {
         let esplora_client =
             esplora::EsploraClient::for_full_scan(esplora_url).map_err(JsValue::from)?;
-        let scan_request = self
-            .session
-            .wallet()
-            .start_full_scan_at(current_unix_time());
+        let scan_request =
+            self.with_session(|session| session.wallet().start_full_scan_at(current_unix_time()))?;
 
         use bdk_esplora::EsploraAsyncExt;
         let update: bdk_wallet::Update = esplora_client
@@ -1193,11 +1430,15 @@ impl WalletSession {
             .map_display_err_to_js()?
             .into();
 
-        self.session
-            .apply_esplora_update(update)
-            .map_err(JsValue::from)?;
-        session_sync_result(&mut self.session)
+        self.with_session_mut(|session| session.apply_esplora_update(update))??;
+        self.with_session_mut(session_sync_result)?
     }
+}
+
+fn parse_session_address_type(address_type: &str) -> Result<types::AddressType, JsValue> {
+    address_type
+        .parse::<types::AddressType>()
+        .map_err(JsValue::from)
 }
 
 fn session_sync_result(session: &mut wallet_session::WalletSession) -> Result<JsValue, JsValue> {

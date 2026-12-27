@@ -5,7 +5,7 @@ wasm_bindgen_test_configure!(run_in_browser);
 
 use bitcoin_codex_crypto::{
     WalletSession, create_wallet, derive_descriptors, export_changeset, generate_mnemonic,
-    get_balance, get_new_address, validate_mnemonic,
+    get_balance, get_new_address, load_wallet, validate_mnemonic,
 };
 
 fn wasm_error_code(error: &JsValue) -> String {
@@ -154,7 +154,7 @@ async fn wallet_session_sync_without_active_wallet_is_callable() {
     let global_balance_before = get_balance();
     let global_export_before = export_changeset();
 
-    let mut session = WalletSession::new(&external, &internal, "testnet", "{}", true)
+    let session = WalletSession::new(&external, &internal, "testnet", "{}", true)
         .expect("open wallet session");
     let result = session.sync_wallet("http://localhost:99999").await;
     assert!(
@@ -178,7 +178,7 @@ async fn wallet_session_sync_and_export_leave_committed_wallet_unchanged() {
         derive_descriptors(&sidecar_mnemonic, "testnet", "segwit", 0).expect("derive sidecar");
     let (external, internal) = descriptor_strings(&sidecar_descriptors);
 
-    let mut session = WalletSession::new(&external, &internal, "testnet", "{}", true)
+    let session = WalletSession::new(&external, &internal, "testnet", "{}", true)
         .expect("open sidecar session");
     let session_export = session.export_changeset().expect("session export");
     assert_ne!(
@@ -212,7 +212,7 @@ async fn wallet_session_full_scan_without_active_wallet_is_callable() {
     let global_balance_before = get_balance();
     let global_export_before = export_changeset();
 
-    let mut session = WalletSession::new(&external, &internal, "testnet", "{}", true)
+    let session = WalletSession::new(&external, &internal, "testnet", "{}", true)
         .expect("open wallet session");
     let result = session.full_scan_wallet("http://localhost:99999", 20).await;
     assert!(
@@ -236,7 +236,7 @@ async fn wallet_session_full_scan_and_export_leave_committed_wallet_unchanged() 
         derive_descriptors(&sidecar_mnemonic, "testnet", "segwit", 0).expect("derive sidecar");
     let (external, internal) = descriptor_strings(&sidecar_descriptors);
 
-    let mut session = WalletSession::new(&external, &internal, "testnet", "{}", true)
+    let session = WalletSession::new(&external, &internal, "testnet", "{}", true)
         .expect("open sidecar session");
     let full_scan_result = session.full_scan_wallet("http://localhost:99999", 20).await;
     assert!(
@@ -392,4 +392,81 @@ async fn sync_wallet_async_export_is_callable() {
         result.is_err(),
         "sync_wallet with bad URL should return an error, not panic"
     );
+}
+
+fn session_from_mnemonic(mnemonic: &str, address_type: &str) -> WalletSession {
+    WalletSession::create_from_mnemonic(mnemonic, "testnet", address_type, 0)
+        .expect("create session from mnemonic")
+}
+
+#[wasm_bindgen_test]
+fn wallet_session_create_from_mnemonic_leaves_active_slot_empty() {
+    let global_balance_before = get_balance();
+    let global_export_before = export_changeset();
+
+    let mnemonic = generate_mnemonic(12).expect("generate failed");
+    let session = session_from_mnemonic(&mnemonic, "taproot");
+
+    let session_balance = session.get_balance().expect("session balance");
+    assert_eq!(balance_total_sats(&session_balance), 0.0);
+    let first_address = session
+        .get_current_address()
+        .expect("session current address");
+    assert!(first_address.starts_with("tb1"));
+    let next_address = session.get_new_address().expect("session next address");
+    assert_ne!(next_address, first_address);
+
+    assert_global_slot_unchanged_after_session_work(global_balance_before, global_export_before);
+}
+
+#[wasm_bindgen_test]
+fn held_session_survives_global_load_wallet_overwrite() {
+    let mnemonic_a = generate_mnemonic(12).expect("generate a");
+    let session_a = session_from_mnemonic(&mnemonic_a, "taproot");
+    let export_a = session_a.export_changeset().expect("export session a");
+    let address_a = session_a
+        .get_current_address()
+        .expect("session a current address");
+
+    let mnemonic_b = generate_mnemonic(12).expect("generate b");
+    let descriptors_b = derive_descriptors(&mnemonic_b, "testnet", "segwit", 0).expect("derive b");
+    let (external_b, internal_b) = descriptor_strings(&descriptors_b);
+    load_wallet(&external_b, &internal_b, "testnet", "{}", true).expect("load wallet b into slot");
+
+    assert_eq!(
+        session_a
+            .export_changeset()
+            .expect("export session a after slot load"),
+        export_a,
+        "held session must keep its changeset after global load_wallet"
+    );
+    assert_eq!(
+        session_a
+            .get_current_address()
+            .expect("session a address after slot load"),
+        address_a
+    );
+    assert_eq!(
+        balance_total_sats(&session_a.get_balance().expect("session a balance")),
+        0.0
+    );
+}
+
+#[wasm_bindgen_test]
+fn held_session_survives_global_create_wallet_overwrite() {
+    let mnemonic_a = generate_mnemonic(12).expect("generate a");
+    let session_a = session_from_mnemonic(&mnemonic_a, "taproot");
+    let export_a = session_a.export_changeset().expect("export session a");
+
+    let mnemonic_b = generate_mnemonic(12).expect("generate b");
+    create_wallet(&mnemonic_b, "testnet", "segwit", 0).expect("create wallet b into slot");
+
+    assert_eq!(
+        session_a
+            .export_changeset()
+            .expect("export session a after slot create"),
+        export_a,
+        "held session must keep its changeset after global create_wallet"
+    );
+    get_balance().expect("slot wallet b is loaded");
 }
