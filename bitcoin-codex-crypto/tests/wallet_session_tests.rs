@@ -587,6 +587,95 @@ fn session_prepare_and_sign_funded_send() {
 }
 
 #[test]
+fn session_sign_funded_send_does_not_insert_until_apply() {
+    let mut session = funded_mnemonic_session();
+    let prepared = session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            SESSION_SEND_AMOUNT_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect("prepare funded session send");
+    let signed_hex = session
+        .sign_and_extract_transaction(
+            &prepared.psbt_base64,
+            TEST_MNEMONIC_12,
+            DEFAULT_ADDRESS_TYPE,
+            DEFAULT_ACCOUNT_ID,
+        )
+        .expect("sign funded session send");
+    let signed_txid = signed_transaction_txid(&signed_hex);
+
+    assert!(
+        !session_lists_txid(&session, &signed_txid),
+        "signing must not insert the send transaction"
+    );
+    assert_eq!(session.list_wallet_utxos().len(), 1);
+    assert_eq!(session.get_balance().confirmed_sats, FUNDED_SESSION_SATS);
+}
+
+#[test]
+fn session_apply_signed_send_records_spend() {
+    let mut session = funded_mnemonic_session();
+    let funded_outpoint = session.list_wallet_utxos()[0].clone();
+    let prepared = session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            SESSION_SEND_AMOUNT_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect("prepare funded session send");
+    let signed_hex = session
+        .sign_and_extract_transaction(
+            &prepared.psbt_base64,
+            TEST_MNEMONIC_12,
+            DEFAULT_ADDRESS_TYPE,
+            DEFAULT_ACCOUNT_ID,
+        )
+        .expect("sign funded session send");
+    let signed_txid = signed_transaction_txid(&signed_hex);
+
+    session
+        .apply_unconfirmed_funding_transaction(&signed_hex, FUNDING_CONFIRMATION_TIME)
+        .expect("apply signed send");
+
+    assert!(
+        session_lists_txid(&session, &signed_txid),
+        "applied send transaction must be visible to the session"
+    );
+    assert!(
+        session
+            .list_wallet_utxos()
+            .iter()
+            .all(|utxo| utxo.txid != funded_outpoint.txid || utxo.vout != funded_outpoint.vout),
+        "spent funding output must leave the session UTXO set"
+    );
+    assert!(
+        session.get_balance().total_sats < FUNDED_SESSION_SATS,
+        "applied send must reduce the session balance"
+    );
+    session
+        .prepare_onchain_send(
+            SESSION_SEND_RECIPIENT,
+            FUNDED_SESSION_SATS,
+            SESSION_SEND_FEE_RATE,
+            false,
+            None,
+        )
+        .expect_err("second prepare must not reuse the spent funding output");
+}
+
+fn signed_transaction_txid(signed_hex: &str) -> String {
+    let transaction: Transaction =
+        deserialize_hex(signed_hex).expect("signed transaction hex must deserialize");
+    transaction.compute_txid().to_string()
+}
+
+#[test]
 fn session_sign_rejects_mismatched_mnemonic() {
     let mut session = funded_mnemonic_session();
     let prepared = session

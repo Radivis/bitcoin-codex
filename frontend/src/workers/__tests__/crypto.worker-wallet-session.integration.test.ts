@@ -556,6 +556,42 @@ describe('crypto worker WalletSession handle (integration)', () => {
     expect(signedHex.length).toBeGreaterThan(0)
   })
 
+  it('committed funded send apply records spend', async () => {
+    await loadCommittedFundedTaprootWallet(cryptoWorkerProxy)
+    const fundedUtxo = (await cryptoWorkerProxy.listWalletUtxos())[0]
+    const prepared = await cryptoWorkerProxy.prepareOnchainSendTransaction({
+      toAddress: SESSION_SEND_RECIPIENT,
+      amountSats: SESSION_SEND_AMOUNT_SATS,
+      feeRateSatPerVb: SESSION_SEND_FEE_RATE,
+      network: 'testnet',
+    })
+    const signedHex = await cryptoWorkerProxy.signAndExtractTransaction(prepared.psbtBase64)
+
+    expect(await cryptoWorkerProxy.listWalletUtxos()).toHaveLength(1)
+    expect((await cryptoWorkerProxy.getBalance()).confirmedSats).toBe(FUNDED_WALLET_SATS)
+
+    await cryptoWorkerProxy.applyUnconfirmedFundingTx(
+      signedHex,
+      FUNDING_LAST_SEEN_UNIX_SECONDS,
+    )
+
+    const remainingUtxos = await cryptoWorkerProxy.listWalletUtxos()
+    expect(
+      remainingUtxos.some(
+        (utxo) => utxo.txid === fundedUtxo.txid && utxo.vout === fundedUtxo.vout,
+      ),
+    ).toBe(false)
+    expect((await cryptoWorkerProxy.getBalance()).totalSats).toBeLessThan(FUNDED_WALLET_SATS)
+    await expect(
+      cryptoWorkerProxy.prepareOnchainSendTransaction({
+        toAddress: SESSION_SEND_RECIPIENT,
+        amountSats: FUNDED_WALLET_SATS,
+        feeRateSatPerVb: SESSION_SEND_FEE_RATE,
+        network: 'testnet',
+      }),
+    ).rejects.toThrow()
+  })
+
   it('committed funding sign does not insert until apply', async () => {
     await loadCommittedFundedTaprootWallet(cryptoWorkerProxy)
     const prepared = await cryptoWorkerProxy.prepareOnchainSendTransaction({
