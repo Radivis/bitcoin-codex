@@ -120,6 +120,7 @@ feature:
         implemented_by:
           - frontend/src/lib/wallet/lifecycle/__tests__/onchain-descriptor-mutation-guard.test.ts
           - frontend/src/lib/wallet/__tests__/settings-switch-wallet.test.ts
+          - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
       - id: LIFE-ONC-GUARD-03
         description: BadLocalChainStateError lands in sync-error with repair-oriented errorMessage
         implemented_by: frontend/src/lib/wallet/lifecycle/__tests__/onchain-sync-lifecycle-orchestrator.test.ts
@@ -521,10 +522,19 @@ feature:
           close those rails by hand. After reconciler idle, leftover sessions
           that still belong to the previous wallet are dropped. It does not
           store-lock and then bootstrap.
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/outgoing-wallet-persist-scope.test.ts
+          - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
+          - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.lock-phase.test.ts
+          - frontend/src/lib/wallet/__tests__/wallet-switch-identity-snapshot.test.ts
+          - frontend/src/lib/wallet/__tests__/wallet-switch-queue.test.ts
+          - frontend/src/lib/wallet/session/__tests__/drop-leftover-layer2-sessions.test.ts
       - id: LIFE-WSW-02
         description: While on-chain syncPhase is sync-error, wallet switch skips the outgoing changeset save and keeps the last good persisted outgoing state (LIFE-ONC-GUARD-02)
+        implemented_by: frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
       - id: LIFE-WSW-03
         description: A failed persist of the outgoing changeset does not change activeWalletId. If the target load fails after a successful persist, activeWalletId stays on the outgoing wallet, that wallet is loaded again if WASM was already replaced, and the switch error is shown
+        implemented_by: frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
       - id: LIFE-WSW-04
         description: Wallet switch is not offered while locked. The header shows the unlock icon only; the wallet drawer, its trigger, and the wallet name stay hidden. The user unlocks first, then switches
       - id: LIFE-WSW-05
