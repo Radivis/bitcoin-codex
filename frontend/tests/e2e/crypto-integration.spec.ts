@@ -1,17 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
-
-const CRYPTO_INTEGRATION_SESSION_PASSWORD = 'crypto-integration-fixture-password'
-
-/**
- * createWallet encrypts the mnemonic for its signing context, so it needs an active secrets session.
- * The `.ts` import path reaches the same encryption worker that hosts the crypto worker.
- */
-async function beginCryptoIntegrationSecretsSession(page: Page): Promise<void> {
-  await page.evaluate(async (sessionPassword) => {
-    const { getEncryptionWorker } = await import('/src/workers/encryption-factory.ts')
-    await getEncryptionWorker().beginSecretsSession(sessionPassword)
-  }, CRYPTO_INTEGRATION_SESSION_PASSWORD)
-}
+import { test, expect } from '@playwright/test'
 
 test.describe('Crypto Worker Integration', () => {
   test.setTimeout(60_000)
@@ -22,7 +9,6 @@ test.describe('Crypto Worker Integration', () => {
   })
 
   test('wallet creation flow via worker', async ({ page }) => {
-    await beginCryptoIntegrationSecretsSession(page)
     const result = await page.evaluate(async () => {
       const store = (window as Window & { __zustand_cryptoStore?: unknown }).__zustand_cryptoStore
       if (!store) {
@@ -110,7 +96,6 @@ test.describe('Crypto Worker Integration', () => {
   })
 
   test('address generation returns different addresses', async ({ page }) => {
-    await beginCryptoIntegrationSecretsSession(page)
     const result = await page.evaluate(async () => {
       const { useCryptoStore } = await import('/src/stores/cryptoStore')
       const state = useCryptoStore.getState()
@@ -132,7 +117,6 @@ test.describe('Crypto Worker Integration', () => {
   })
 
   test('changeset persistence round-trip', async ({ page }) => {
-    await beginCryptoIntegrationSecretsSession(page)
     const result = await page.evaluate(async () => {
       const { useCryptoStore } = await import('/src/stores/cryptoStore')
       const state = useCryptoStore.getState()
@@ -156,7 +140,6 @@ test.describe('Crypto Worker Integration', () => {
   })
 
   test('error handling for invalid mnemonic', async ({ page }) => {
-    await beginCryptoIntegrationSecretsSession(page)
     const result = await page.evaluate(async () => {
       try {
         const { useCryptoStore } = await import('/src/stores/cryptoStore')
