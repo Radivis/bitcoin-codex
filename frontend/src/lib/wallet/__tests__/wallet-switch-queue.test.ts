@@ -141,6 +141,13 @@ const TAPROOT_SCOPE = {
   accountId: 0,
 }
 
+const DESTINATION_WALLET_ID = 4
+
+const DESTINATION_ONCHAIN_SCOPE = {
+  walletId: DESTINATION_WALLET_ID,
+  ...TAPROOT_SCOPE,
+}
+
 describe('wallet switch queue and abort', () => {
   let stopReconciler: (() => void) | undefined
 
@@ -223,6 +230,43 @@ describe('wallet switch queue and abort', () => {
     expect(detach).toHaveBeenCalledTimes(1)
     expect(detach.mock.invocationCallOrder[0]).toBeLessThan(
       loadWallet.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('wallet switch resolves the destination descriptor for the committed triple', async () => {
+    await unlockLoadedWallet(2)
+    resolveDescriptorWallet.mockClear()
+
+    await prepareActiveWalletSwitch(DESTINATION_WALLET_ID)
+
+    expect(resolveDescriptorWallet).toHaveBeenCalledWith({
+      walletId: DESTINATION_WALLET_ID,
+      targetNetwork: 'signet',
+      targetAddressType: AddressType.Taproot,
+      targetAccountId: 0,
+    })
+  })
+
+  it('wallet switch hydrates the destination dashboard from BDK', async () => {
+    await unlockLoadedWallet(2)
+    refreshWalletStoreFromLoadedBdk.mockClear()
+
+    await prepareActiveWalletSwitch(DESTINATION_WALLET_ID)
+
+    expect(refreshWalletStoreFromLoadedBdk).toHaveBeenCalledWith(DESTINATION_ONCHAIN_SCOPE)
+  })
+
+  it('wallet switch starts background Esplora for the destination wallet', async () => {
+    await unlockLoadedWallet(2)
+    orchestrateOnchainSyncThenSave.mockClear()
+
+    await prepareActiveWalletSwitch(DESTINATION_WALLET_ID)
+
+    expect(orchestrateOnchainSyncThenSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ...DESTINATION_ONCHAIN_SCOPE,
+        syncKind: 'postUnlock',
+      }),
     )
   })
 

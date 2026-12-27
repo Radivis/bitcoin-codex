@@ -552,12 +552,19 @@ feature:
           - frontend/src/lib/bark/__tests__/bark-live-deps.capture-scope.test.ts
       - id: LIFE-WSW-08
         description: Rails for the newly selected wallet start because the session is unlocked, not because wallet switch store-locked and bootstrap ran
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.test.ts
+          - frontend/src/lib/wallet/__tests__/prepare-active-wallet-switch.lock-phase.test.ts
+          - frontend/src/lib/wallet/session/__tests__/rail-reconciler.test.ts
       - id: LIFE-WSW-09
         description: Selecting the already-active wallet while idle is a no-op. While a switch is running, selecting the committed wallet is the abort-and-reload case in LIFE-WSW-06
       - id: LIFE-WSW-10
         description: Delete from the Wallets page switches to that wallet, then opens Management with openDelete; a failed switch does not open Management on the wrong wallet
       - id: LIFE-WSW-11
         description: Unlocked wallet switch loads the target wallet for the device-wide committed network, address type, and account. If that wallet has no descriptor row for the triple yet, the row is created before load
+        implemented_by:
+          - frontend/src/lib/wallet/__tests__/wallet-switch-queue.test.ts
+          - frontend/src/lib/wallet/__tests__/descriptor-wallet-manager.test.ts
       - id: LIFE-WSW-12
         description: On-chain, Arkade, or Lightning save-error blocks wallet switch until that save is retried, matching LIFE-LOCK-02
       - id: LIFE-WSW-13
