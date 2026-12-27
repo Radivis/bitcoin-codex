@@ -36,6 +36,10 @@ import {
 } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
 import { syncAllRailLifecyclesWithLockPhase } from '@/lib/wallet/lifecycle/rail-lifecycle-lock-handoff'
 import { awaitInFlightWalletSecretsWrites } from '@/db/wallet-secrets-write-tracker'
+import {
+  abortInFlightNetworkOrWalletSwitch,
+  awaitInFlightNetworkOrWalletSwitch,
+} from '@/lib/settings/network-switch-abort'
 import { runPendingWalletDataMigrationsForUnlock } from '@/db/data-migrations/run-pending-wallet-data-migrations'
 import {
   ensureWalletSecretsSession,
@@ -297,6 +301,9 @@ export async function orchestrateLock(): Promise<void> {
     if (isLightningSaveBlockingLock()) {
       throw new LightningSaveBlockingLockError()
     }
+
+    abortInFlightNetworkOrWalletSwitch()
+    await awaitInFlightNetworkOrWalletSwitch()
 
     await awaitOnchainLoadQuiescence()
     await awaitArkadeLoadQuiescence()

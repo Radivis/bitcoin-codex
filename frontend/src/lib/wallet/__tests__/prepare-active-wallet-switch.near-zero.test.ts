@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AddressType, useWalletStore } from '@/stores/walletStore'
+import { useNearZeroSecurityStore } from '@/stores/nearZeroSecurityStore'
 import { WalletUnlockRequiredError } from '@/lib/wallet/require-unlocked-wallet'
 
 vi.mock('@/db/storage-adapter', () => ({
@@ -94,7 +95,10 @@ vi.mock('@/lib/wallet/restore-near-zero-secrets-session', () => ({
     mockRestoreNearZeroSecretsSessionForOperation(),
 }))
 
-import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
+import {
+  NearZeroWalletSwitchRestoreError,
+  prepareActiveWalletSwitch,
+} from '@/lib/wallet/prepare-active-wallet-switch'
 import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 import {
   resetLockLifecycleStateForTests,
@@ -110,6 +114,7 @@ describe('prepareActiveWalletSwitch near-zero session', () => {
     mockOrchestrateOnchainLoad.mockResolvedValue(undefined)
     mockIsWalletSecretsSessionActive.mockResolvedValue(true)
     mockRestoreNearZeroSecretsSessionForOperation.mockResolvedValue(true)
+    useNearZeroSecurityStore.setState({ active: true })
     useWalletStore.getState().resetWallet()
     useWalletStore.setState({
       activeWalletId: 1,
@@ -138,7 +143,7 @@ describe('prepareActiveWalletSwitch near-zero session', () => {
     expect(useWalletStore.getState().walletStatus).toBe('unlocked')
   })
 
-  it('unlocked switch with a cold near-zero session restores then loads the destination', async () => {
+  it('cold near-zero session restores on a non-wallet route and keeps the wallet unlocked', async () => {
     mockIsWalletSecretsSessionActive
       .mockResolvedValueOnce(false)
       .mockResolvedValue(true)
@@ -162,9 +167,24 @@ describe('prepareActiveWalletSwitch near-zero session', () => {
     mockRestoreNearZeroSecretsSessionForOperation.mockResolvedValue(false)
 
     await expect(prepareActiveWalletSwitch(42)).rejects.toBeInstanceOf(
+      NearZeroWalletSwitchRestoreError,
+    )
+
+    expect(useWalletStore.getState().activeWalletId).toBe(1)
+    expect(mockOrchestrateOnchainLoad).not.toHaveBeenCalled()
+  })
+
+  it('locked near-zero switch with an inactive session does not restore', async () => {
+    mockIsWalletSecretsSessionActive.mockResolvedValue(false)
+    useWalletStore.setState({ walletStatus: 'locked' })
+    syncLockLifecycleFromWalletStore()
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toBeInstanceOf(
       WalletUnlockRequiredError,
     )
 
+    expect(mockRestoreNearZeroSecretsSessionForOperation).not.toHaveBeenCalled()
+    expect(mockIsWalletSecretsSessionActive).not.toHaveBeenCalled()
     expect(useWalletStore.getState().activeWalletId).toBe(1)
     expect(mockOrchestrateOnchainLoad).not.toHaveBeenCalled()
   })

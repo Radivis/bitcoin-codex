@@ -67,11 +67,14 @@ vi.mock('@/stores/sessionStore', () => ({
   startAutoLockTimer: vi.fn(),
 }))
 
+const lockAndPurgeSensitiveRuntimeState = vi.hoisted(() => vi.fn())
+
 vi.mock('@/stores/cryptoStore', () => ({
   useCryptoStore: {
     getState: () => ({
       loadWallet,
       getCurrentAddress,
+      lockAndPurgeSensitiveRuntimeState,
     }),
   },
 }))
@@ -126,12 +129,14 @@ import {
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import * as onchainSyncOrchestrator from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import {
+  orchestrateLock,
   resetLockLifecycleStateForTests,
   syncLockLifecycleFromWalletStore,
   syncLockLifecycleWithActiveWallet,
 } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import {
   enqueueNetworkSwitch,
+  inFlightWalletSwitchTarget,
   resetNetworkSwitchQueueForTests,
 } from '@/lib/settings/network-switch-abort'
 import { executeNetworkSwitch } from '@/lib/settings/network-mode-switch'
@@ -139,6 +144,12 @@ import { startRailReconciler } from '@/lib/wallet/session/rail-reconciler'
 import { productionRailDrivers } from '@/lib/wallet/session/rail-reconciler-drivers'
 import { useFeatureStore } from '@/stores/featureStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
+
+async function waitUntilWalletSwitchTargets(walletId: number): Promise<void> {
+  await vi.waitFor(() => {
+    expect(inFlightWalletSwitchTarget()).toBe(walletId)
+  })
+}
 
 const TAPROOT_SCOPE = {
   networkMode: 'signet' as const,
@@ -179,6 +190,9 @@ describe('wallet switch queue and abort', () => {
     invalidateOnchainDashboardQueries.mockReturnValue(undefined)
     orchestrateOnchainSyncThenSave.mockResolvedValue(undefined)
     wrapUpOnchainBeforeDescriptorSwitch.mockResolvedValue(undefined)
+    lockAndPurgeSensitiveRuntimeState.mockImplementation(async () => {
+      useWalletStore.getState().lockWallet()
+    })
     exportChangesetForNetworkSwitch.mockImplementation(async () => {
       const wasmWalletId = getOnchainWasmDescriptorScope()?.walletId ?? null
       return JSON.stringify({ wasmWalletId })
@@ -294,9 +308,7 @@ describe('wallet switch queue and abort', () => {
       expect(useWalletStore.getState().activeWalletId).toBe(4)
     })
     const secondSwitch = prepareActiveWalletSwitch(5)
-    await vi.waitFor(() => {
-      expect(releaseFirstLoad).toBeTypeOf('function')
-    })
+    await waitUntilWalletSwitchTargets(5)
     releaseFirstLoad?.()
     await Promise.allSettled([firstSwitch, secondSwitch])
 
@@ -415,6 +427,7 @@ describe('wallet switch queue and abort', () => {
       expect(useWalletStore.getState().activeWalletId).toBe(4)
     })
     const secondSwitch = prepareActiveWalletSwitch(5)
+    await waitUntilWalletSwitchTargets(5)
     releaseFirstLoad?.()
     await Promise.allSettled([firstSwitch, secondSwitch])
 
@@ -449,6 +462,7 @@ describe('wallet switch queue and abort', () => {
       expect(useWalletStore.getState().activeWalletId).toBe(4)
     })
     const secondSwitch = prepareActiveWalletSwitch(5)
+    await waitUntilWalletSwitchTargets(5)
     releaseFirstLoad?.()
     await Promise.allSettled([firstSwitch, secondSwitch])
 
@@ -504,6 +518,7 @@ describe('wallet switch queue and abort', () => {
       expect(useWalletStore.getState().activeWalletId).toBe(4)
     })
     const revertSwitch = prepareActiveWalletSwitch(2)
+    await waitUntilWalletSwitchTargets(2)
     releaseLoad?.()
     await Promise.allSettled([firstSwitch, revertSwitch])
 
@@ -516,5 +531,30 @@ describe('wallet switch queue and abort', () => {
     )
     expect(useWalletStore.getState().activeWalletId).toBe(2)
     expect(getOnchainWasmDescriptorScope()?.walletId).toBe(2)
+  })
+
+  it('lock during wallet switch restores the outgoing wallet and then locks', async () => {
+    await unlockLoadedWallet(2)
+    let releaseLoad: (() => void) | undefined
+    loadWallet.mockImplementation(async () => {
+      if (releaseLoad == null && useWalletStore.getState().activeWalletId === 4) {
+        await new Promise<void>((resolve) => {
+          releaseLoad = resolve
+        })
+      }
+      return true
+    })
+
+    const walletSwitch = prepareActiveWalletSwitch(4)
+    await vi.waitFor(() => {
+      expect(useWalletStore.getState().activeWalletId).toBe(4)
+    })
+    const lockPromise = orchestrateLock()
+    releaseLoad?.()
+    await Promise.allSettled([walletSwitch, lockPromise])
+
+    expect(useWalletStore.getState().activeWalletId).toBe(2)
+    expect(useWalletStore.getState().walletStatus).toBe('locked')
+    expect(getOnchainWasmDescriptorScope()?.walletId).not.toBe(4)
   })
 })

@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AddressType } from '@/stores/walletStore'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
-import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
+import {
+  inFlightWalletSwitchTarget,
+  resetNetworkSwitchQueueForTests,
+} from '@/lib/settings/network-switch-abort'
 import { useWalletStore } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
@@ -184,6 +187,12 @@ const walletStoreState = {
   },
   lockWallet: mockLockWallet,
   setActiveWallet: mockSetActiveWallet,
+}
+
+async function waitUntilWalletSwitchTargets(walletId: number): Promise<void> {
+  await vi.waitFor(() => {
+    expect(inFlightWalletSwitchTarget()).toBe(walletId)
+  })
 }
 
 describe('prepareActiveWalletSwitch', () => {
@@ -408,6 +417,7 @@ describe('prepareActiveWalletSwitch', () => {
       expect(releaseLoad).toBeTypeOf('function')
     })
     const secondSwitch = prepareActiveWalletSwitch(43)
+    await waitUntilWalletSwitchTargets(43)
     releaseLoad?.()
     await Promise.allSettled([firstSwitch, secondSwitch])
 
@@ -437,6 +447,7 @@ describe('prepareActiveWalletSwitch', () => {
       expect(releaseIdle).toBeTypeOf('function')
     })
     const secondSwitch = prepareActiveWalletSwitch(43)
+    await waitUntilWalletSwitchTargets(43)
     releaseIdle?.()
     await Promise.allSettled([firstSwitch, secondSwitch])
 
@@ -572,6 +583,7 @@ describe('prepareActiveWalletSwitch', () => {
       expect(releaseFirstLoad).toBeTypeOf('function')
     })
     const secondSwitch = prepareActiveWalletSwitch(43, { destinationWalletName: 'Gamma' })
+    await waitUntilWalletSwitchTargets(43)
     releaseFirstLoad?.()
     await vi.waitFor(() => {
       expect(releaseSecondLoad).toBeTypeOf('function')

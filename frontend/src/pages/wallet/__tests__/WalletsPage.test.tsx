@@ -35,6 +35,7 @@ vi.mock('@/lib/wallet/prepare-active-wallet-switch', async () => {
     '@/test-utils/track-mocked-wallet-switch'
   )
   return {
+    ensureWalletSwitchCanStart: async () => undefined,
     prepareActiveWalletSwitch: (walletId: number, options?: unknown) =>
       trackMockedWalletSwitch(
         walletId,

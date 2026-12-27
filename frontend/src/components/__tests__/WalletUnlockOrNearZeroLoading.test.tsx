@@ -93,6 +93,24 @@ describe('WalletRouteSecretsGate unlock flow', () => {
     expect(screen.getByTestId('unlocked-content')).toBeInTheDocument()
   })
 
+  it('later unlock loads the wallet that stayed active', async () => {
+    useWalletStore.setState({ activeWalletId: 2, walletStatus: 'locked' })
+    const user = userEvent.setup()
+    renderWithProviders(<WalletDashboardGateHarness />)
+
+    await user.type(screen.getByLabelText('Bitcoin Codex app password'), TEST_PASSWORD)
+    await user.click(screen.getByRole('button', { name: 'Unlock' }))
+
+    await waitFor(() => {
+      expect(orchestrateManualUnlock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          walletId: 2,
+          password: TEST_PASSWORD,
+        }),
+      )
+    })
+  })
+
   it('keeps unlock dialog open when manual unlock resolves without unlocking wallet', async () => {
     orchestrateManualUnlock.mockResolvedValue(undefined)
     const user = userEvent.setup()

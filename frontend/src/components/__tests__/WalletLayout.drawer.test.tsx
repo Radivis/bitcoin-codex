@@ -61,6 +61,7 @@ vi.mock('@/lib/wallet/prepare-active-wallet-switch', async () => {
     '@/test-utils/track-mocked-wallet-switch'
   )
   return {
+    ensureWalletSwitchCanStart: async () => undefined,
     prepareActiveWalletSwitch: (walletId: number, options?: unknown) =>
       trackMockedWalletSwitch(
         walletId,
@@ -128,6 +129,34 @@ function renderSetupLayout() {
     history: createMemoryHistory({ initialEntries: ['/wallet/setup'] }),
   })
 
+  return render(<RouterProvider router={router} />)
+}
+
+function renderLayoutAt(initialPath: string) {
+  const queryClient = createTestQueryClient()
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <InfomodeProvider>
+          <WalletLayout>
+            <Outlet />
+          </WalletLayout>
+        </InfomodeProvider>
+      </QueryClientProvider>
+    ),
+  })
+  const destinationPaths = ['wallet', 'library', 'lab/blocks', 'settings']
+  const destinationRoutes = destinationPaths.map((path) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path,
+      component: () => <div>{path}</div>,
+    }),
+  )
+  const router = createRouter({
+    routeTree: rootRoute.addChildren(destinationRoutes),
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
+  })
   return render(<RouterProvider router={router} />)
 }
 
@@ -398,6 +427,36 @@ describe('WalletLayout side drawer', () => {
     })
     expect(screen.getByText('setup')).toBeInTheDocument()
     expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('wallet switch from Settings starts prepareActiveWalletSwitch', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    renderLayoutAt('/settings')
+
+    expect(await screen.findByText('settings')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Wallets' }))
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+
+    await waitFor(() => {
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(
+        2,
+        expect.objectContaining({
+          destinationWalletName: 'Beta',
+          outgoingWalletName: 'Alpha',
+        }),
+      )
+    })
+    expect(screen.getByText('settings')).toBeInTheDocument()
   })
 
   it('keeps wallet choices available while a switch is running', async () => {

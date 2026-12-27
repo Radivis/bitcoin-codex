@@ -1,6 +1,6 @@
 # Wallet switch: sequenced tickets
 
-Planning note. WSW-01 through WSW-12 have landed. Unlocked wallet switch wraps up, persists the outgoing descriptor, stays unlocked, loads the target wallet, hydrates from BDK, starts background Esplora, and shares the network-switch queue. Remaining product work is WSW-13.
+Planning note. WSW-01 through WSW-13 have landed. Unlocked wallet switch wraps up, persists the outgoing descriptor, stays unlocked, loads the target wallet, hydrates from BDK, starts background Esplora, and shares the network-switch queue. Locked, near-zero, overlap, and delete-intent paths are in place.
 
 Related:
 
@@ -213,15 +213,7 @@ Reuse the descriptor-switch queue where the abort and persist rules match. Do no
 
 ## WSW-13 Locked, near-zero, overlap, and delete-intent switch paths
 
-Finish the WSW-01 contracts that WSW-10 to WSW-12 leave open:
-
-- Wallet switch is not offered while locked. A later unlock loads whichever wallet is already active.
-- Near-zero switch restores or reuses the secrets session and finishes load for the new wallet, without leaving the Unlocking spinner up.
-- Re-selecting the committed wallet while a switch runs.
-- Delete-intent after a failed switch does not open Management on the wrong wallet.
-- Existing unlock, network-switch, create, import, and Arkade wallet-switch tests stay green.
-
-No new Playwright path unless an existing E2E helper cannot reach the drawer switch. Prefer lifecycle and component tests.
+Landed. Wallet switch is not offered while locked, a later unlock loads whichever wallet is already active, near-zero switch restores or reuses the secrets session without leaving the Unlocking spinner up, re-selecting the committed wallet while a switch runs aborts and reloads, and delete-intent after a failed switch does not open Management on the wrong wallet.
 
 ---
 

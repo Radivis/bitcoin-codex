@@ -4,7 +4,10 @@ import { renderWithProviders } from '@/test-utils/test-providers'
 import { WalletRouteSecretsGate } from '@/components/WalletRouteSecretsGate'
 import { useWalletStore, AddressType } from '@/stores/walletStore'
 import { useNearZeroSecurityStore } from '@/stores/nearZeroSecurityStore'
-import { resetLockLifecycleStateForTests, syncLockLifecycleWithActiveWallet } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import {
+  resetLockLifecycleStateForTests,
+  syncLockLifecycleWithActiveWallet,
+} from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
 import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 import type { QueryClient } from '@tanstack/react-query'
@@ -13,10 +16,14 @@ const {
   hydrateNearZeroSessionForWalletRoute,
   orchestrateBootstrapUnlock,
   walletSecretsSessionState,
+  restoreNearZeroSecretsSessionForOperation,
+  orchestrateOnchainLoad,
 } = vi.hoisted(() => ({
   hydrateNearZeroSessionForWalletRoute: vi.fn(),
   orchestrateBootstrapUnlock: vi.fn(),
   walletSecretsSessionState: { active: false },
+  restoreNearZeroSecretsSessionForOperation: vi.fn(),
+  orchestrateOnchainLoad: vi.fn(),
 }))
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -37,30 +44,9 @@ vi.mock('@/lib/wallet/wallet-secrets-session', () => ({
   isWalletSecretsSessionActive: async () => walletSecretsSessionState.active,
 }))
 
-vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator')
-  >()
-  return {
-    ...actual,
-    orchestrateBootstrapUnlock: (...args: unknown[]) => orchestrateBootstrapUnlock(...args),
-  }
-})
-
-vi.mock('@/db/storage-adapter', () => ({
-  sqliteStorage: {
-    getItem: async () => null,
-    setItem: async () => undefined,
-    removeItem: async () => undefined,
-  },
-}))
-
-vi.mock('@/db/database', () => ({
-  getDatabase: () => ({}),
-}))
-
-vi.mock('@/db/hooks', () => ({
-  useWallets: () => ({ data: [{ walletId: 1, name: 'Test Wallet', createdAt: '' }] }),
+vi.mock('@/lib/wallet/restore-near-zero-secrets-session', () => ({
+  restoreNearZeroSecretsSessionForOperation: (...args: unknown[]) =>
+    restoreNearZeroSecretsSessionForOperation(...args),
 }))
 
 vi.mock('@/db/wallet-secrets-write-tracker', () => ({
@@ -88,12 +74,17 @@ vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
   exportChangesetForNetworkSwitch: vi.fn().mockResolvedValue('{}'),
 }))
 
-vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', () => ({
-  outgoingChangesetPersistScope: (scope: unknown) => scope,
-  orchestrateOnchainLoad: vi.fn().mockResolvedValue(undefined),
-  onchainWasmStillHoldsOperationScope: () => true,
-  publishOnchainLoadStarting: vi.fn(),
-}))
+vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    orchestrateOnchainLoad: (...args: unknown[]) => orchestrateOnchainLoad(...args),
+    onchainWasmStillHoldsOperationScope: () => true,
+    publishOnchainLoadStarting: vi.fn(),
+  }
+})
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
   orchestrateOnchainPostUnlockSync: vi.fn().mockResolvedValue(undefined),
@@ -133,11 +124,30 @@ vi.mock('@/lib/shared/opfs-writer-lock', () => ({
   withWalletWriterLock: async (work: () => Promise<unknown>) => work(),
 }))
 
-vi.mock('@/lib/wallet/restore-near-zero-secrets-session', () => ({
-  restoreNearZeroSecretsSessionForOperation: async () => {
-    walletSecretsSessionState.active = true
-    return true
+vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator')
+  >()
+  return {
+    ...actual,
+    orchestrateBootstrapUnlock: (...args: unknown[]) => orchestrateBootstrapUnlock(...args),
+  }
+})
+
+vi.mock('@/db/storage-adapter', () => ({
+  sqliteStorage: {
+    getItem: async () => null,
+    setItem: async () => undefined,
+    removeItem: async () => undefined,
   },
+}))
+
+vi.mock('@/db/database', () => ({
+  getDatabase: () => ({}),
+}))
+
+vi.mock('@/db/hooks', () => ({
+  useWallets: () => ({ data: [{ walletId: 1, name: 'Test Wallet', createdAt: '' }] }),
 }))
 
 describe('WalletUnlockOrNearZeroLoading near-zero hydration', () => {
@@ -165,6 +175,11 @@ describe('WalletUnlockOrNearZeroLoading near-zero hydration', () => {
     orchestrateBootstrapUnlock.mockImplementation(async () => {
       useWalletStore.setState({ walletStatus: 'unlocked' })
     })
+    restoreNearZeroSecretsSessionForOperation.mockImplementation(async () => {
+      walletSecretsSessionState.active = true
+      return true
+    })
+    orchestrateOnchainLoad.mockResolvedValue(undefined)
   })
 
   it('leaves Unlocking wallet after near-zero hydrate and bootstrap', async () => {
@@ -182,15 +197,20 @@ describe('WalletUnlockOrNearZeroLoading near-zero hydration', () => {
     expect(screen.queryByText('Unlocking wallet…')).not.toBeInTheDocument()
   })
 
-  it('after wallet-route near-zero hydrate, switch does not leave Unlocking wallet spinner', async () => {
+  it('after wallet-route near-zero hydrate, cold-session switch does not leave Unlocking wallet spinner', async () => {
     renderWithProviders(<WalletRouteSecretsGate />)
 
     await waitFor(() => {
       expect(screen.getByTestId('unlocked-content')).toBeInTheDocument()
     })
 
+    walletSecretsSessionState.active = false
     await prepareActiveWalletSwitch(2)
 
+    expect(restoreNearZeroSecretsSessionForOperation).toHaveBeenCalledTimes(1)
+    expect(orchestrateOnchainLoad).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 2 }),
+    )
     expect(useWalletStore.getState().activeWalletId).toBe(2)
     expect(useWalletStore.getState().walletStatus).toBe('unlocked')
     expect(screen.getByTestId('unlocked-content')).toBeInTheDocument()
