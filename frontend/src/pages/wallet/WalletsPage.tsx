@@ -2,7 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Trash2, Wallet } from 'lucide-react'
 import { useWallets } from '@/db/hooks'
 import { isWalletSwitchInFlight } from '@/lib/settings/network-switch-abort'
-import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
+import { useActiveWalletSwitchMutation } from '@/hooks/useActiveWalletSwitchMutation'
 import { reportWalletSwitchError } from '@/lib/wallet/wallet-save-error-toast'
 import { useWalletStore } from '@/stores/walletStore'
 import { DesignDestructiveButton } from '@/components/design/DesignDestructiveButton'
@@ -18,6 +18,11 @@ import { LoadingSpinner } from '@/components/LoadingSpinner'
 export function WalletsPage() {
   const navigate = useNavigate()
   const { data: wallets, isLoading } = useWallets()
+  const {
+    mutateAsync: switchActiveWallet,
+    isSwitching,
+    statusLine,
+  } = useActiveWalletSwitchMutation()
 
   const handleSelectWallet = async (walletId: number) => {
     try {
@@ -48,7 +53,7 @@ export function WalletsPage() {
     if (alreadyActive && !isWalletSwitchInFlight()) {
       return
     }
-    await prepareActiveWalletSwitch(walletId)
+    await switchActiveWallet(walletId)
   }
 
   if (isLoading) {
@@ -71,6 +76,8 @@ export function WalletsPage() {
           Choose a wallet to use
         </DesignCardDescription>
       </div>
+
+      {isSwitching && statusLine ? <LoadingSpinner text={statusLine} /> : null}
 
       <div className="space-y-3">
         {wallets.map((wallet) => (

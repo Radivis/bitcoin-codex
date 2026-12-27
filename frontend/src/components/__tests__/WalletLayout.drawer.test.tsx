@@ -337,7 +337,13 @@ describe('WalletLayout side drawer', () => {
     await user.click(screen.getByRole('button', { name: 'Beta' }))
 
     await waitFor(() => {
-      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(2)
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(
+        2,
+        expect.objectContaining({
+          destinationWalletName: 'Beta',
+          outgoingWalletName: 'Alpha',
+        }),
+      )
     })
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Select wallet' })).not.toBeInTheDocument()
@@ -372,6 +378,37 @@ describe('WalletLayout side drawer', () => {
 
     expect(screen.getByRole('button', { name: 'Alpha' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Beta' })).toBeEnabled()
+    expect(screen.getByText('Switching wallet…')).toBeInTheDocument()
+
+    releaseSwitch()
+  })
+
+  it('shows the wallet switch status line in the header drawer', async () => {
+    const user = userEvent.setup()
+    walletListState.wallets = [
+      { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },
+      { walletId: 2, name: 'Beta', createdAt: '2026-01-02T00:00:00.000Z' },
+    ]
+    useWalletStore.setState({
+      walletStatus: 'unlocked',
+      activeWalletId: 1,
+      networkMode: 'testnet',
+      loadedDescriptorWallet: null,
+    })
+    let releaseSwitch = () => {}
+    prepareActiveWalletSwitchMock.mockImplementation(
+      (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
+        new Promise<void>((resolve) => {
+          options?.onPhase?.('Switching wallet: Loading Beta data')
+          releaseSwitch = resolve
+        }),
+    )
+    renderSetupLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Wallets' }))
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+
+    expect(await screen.findByText('Switching wallet: Loading Beta data')).toBeInTheDocument()
 
     releaseSwitch()
   })
@@ -399,7 +436,12 @@ describe('WalletLayout side drawer', () => {
     await user.click(await screen.findByRole('button', { name: 'Wallets' }))
     await user.click(screen.getByRole('button', { name: 'Alpha' }))
 
-    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(1)
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        destinationWalletName: 'Alpha',
+      }),
+    )
 
     releaseSwitch()
   })

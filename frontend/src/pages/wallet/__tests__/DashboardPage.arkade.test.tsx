@@ -355,6 +355,21 @@ describe('DashboardPage Arkade contracts', () => {
     expect(screen.queryByText(/No activity yet/)).not.toBeInTheDocument()
   })
 
+  it('shows wallet loading placeholders while a wallet switch owns the dashboard', () => {
+    featureStoreState.isBarkEnabled = true
+    useDashboardStore.getState().beginWalletSwitchLoading(new AbortController().signal, 'Beta', 'signet')
+
+    renderWithProviders(<DashboardPage />)
+
+    expect(screen.getAllByText('Loading data for Beta').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByTestId('arkade-session-loading')).toBeInTheDocument()
+    expect(screen.getByTestId('bark-session-loading')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: 'Loading data for Beta' })).toHaveLength(2)
+    expect(screen.queryByTestId('dashboard-onchain-balance-amount')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-arkade-balance-amount')).not.toBeInTheDocument()
+    expect(screen.queryByText(/No activity yet/)).not.toBeInTheDocument()
+  })
+
   it('leaves Arkade and Bark in place during an address-type switch', () => {
     useDashboardStore.getState().beginNetworkSwitchLoading(new AbortController().signal, 'testnet', false)
 

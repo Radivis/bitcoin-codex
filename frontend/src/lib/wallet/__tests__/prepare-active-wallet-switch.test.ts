@@ -3,7 +3,13 @@ import { AddressType } from '@/stores/walletStore'
 import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
 import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
 import { useWalletStore } from '@/stores/walletStore'
+import { useDashboardStore } from '@/stores/dashboardStore'
 import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
+import {
+  loadingTargetWalletMessage,
+  savingPreviousWalletMessage,
+  syncingTargetWalletMessage,
+} from '@/lib/wallet/wallet-switch-status-messages'
 
 const mockAwaitInFlightWalletSecretsWrites = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
@@ -178,6 +184,7 @@ describe('prepareActiveWalletSwitch', () => {
     resetNetworkSwitchQueueForTests()
     vi.clearAllMocks()
     mockAwaitInFlightWalletSecretsWrites.mockResolvedValue(undefined)
+    useDashboardStore.setState({ networkSwitchLoading: null })
     mockWrapUpOnchainBeforeDescriptorSwitch.mockResolvedValue(undefined)
     mockShouldSkipOutgoingDescriptorSaveOnSyncError.mockReturnValue(false)
     mockOutgoingChangesetPersistScope.mockImplementation((scope: unknown) => scope)
@@ -376,5 +383,83 @@ describe('prepareActiveWalletSwitch', () => {
     expect(callOrder).toEqual(['reconcilerIdle', 'dropLeftover'])
     expect(mockCloseArkadeSessionForWalletSwitch).not.toHaveBeenCalled()
     expect(mockCloseBarkSessionForWalletChange).not.toHaveBeenCalled()
+  })
+
+  it('wallet switch begins the destination placeholder and ends it for its own signal', async () => {
+    let loadingDuringSwitch: ReturnType<typeof useDashboardStore.getState>['networkSwitchLoading'] =
+      null
+    mockOrchestrateOnchainLoad.mockImplementation(async () => {
+      loadingDuringSwitch = useDashboardStore.getState().networkSwitchLoading
+    })
+
+    await prepareActiveWalletSwitch(42, {
+      destinationWalletName: 'Beta',
+      outgoingWalletName: 'Alpha',
+    })
+
+    expect(loadingDuringSwitch).toEqual(
+      expect.objectContaining({
+        networkMode: 'signet',
+        includeLayer2Rails: true,
+        walletName: 'Beta',
+      }),
+    )
+    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+  })
+
+  it('wallet switch reports save, load, and background sync phases', async () => {
+    const onPhase = vi.fn()
+
+    await prepareActiveWalletSwitch(42, {
+      destinationWalletName: 'Beta',
+      outgoingWalletName: 'Alpha',
+      onPhase,
+    })
+
+    expect(onPhase.mock.calls.map((call) => String(call[0]))).toEqual([
+      savingPreviousWalletMessage('Alpha'),
+      loadingTargetWalletMessage('Beta'),
+      syncingTargetWalletMessage('Beta'),
+    ])
+  })
+
+  it('an aborted wallet switch does not clear the successor placeholder', async () => {
+    let releaseFirstLoad: (() => void) | undefined
+    let releaseSecondLoad: (() => void) | undefined
+    mockOrchestrateOnchainLoad.mockImplementation(async () => {
+      if (walletStoreState.activeWalletId === 42 && releaseFirstLoad == null) {
+        await new Promise<void>((resolve) => {
+          releaseFirstLoad = resolve
+        })
+      }
+      if (walletStoreState.activeWalletId === 43 && releaseSecondLoad == null) {
+        await new Promise<void>((resolve) => {
+          releaseSecondLoad = resolve
+        })
+      }
+    })
+
+    const firstSwitch = prepareActiveWalletSwitch(42, { destinationWalletName: 'Beta' })
+    await vi.waitFor(() => {
+      expect(releaseFirstLoad).toBeTypeOf('function')
+    })
+    const secondSwitch = prepareActiveWalletSwitch(43, { destinationWalletName: 'Gamma' })
+    releaseFirstLoad?.()
+    await vi.waitFor(() => {
+      expect(releaseSecondLoad).toBeTypeOf('function')
+    })
+
+    expect(useDashboardStore.getState().networkSwitchLoading).toEqual(
+      expect.objectContaining({
+        walletName: 'Gamma',
+        includeLayer2Rails: true,
+      }),
+    )
+
+    releaseSecondLoad?.()
+    await Promise.allSettled([firstSwitch, secondSwitch])
+
+    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+    expect(walletStoreState.activeWalletId).toBe(43)
   })
 })

@@ -469,6 +469,17 @@ describe('BarkDashboardBalance', () => {
     expect(screen.queryByTestId('dashboard-bark-balance-amount')).not.toBeInTheDocument()
   })
 
+  it('shows the Bark session loader while a wallet switch is loading', () => {
+    loadSnapshot.current.loadPhase = 'not-configured'
+    useDashboardStore.getState().beginWalletSwitchLoading(new AbortController().signal, 'Beta', 'signet')
+    renderWithProviders(<BarkDashboardBalance />)
+    expect(screen.getByTestId('bark-session-loading')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Loading data for Beta' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-bark-balance-amount')).not.toBeInTheDocument()
+  })
+
   it('DASH-BARK-12 shows the embedded session loading screen while Bark is opening', () => {
     loadSnapshot.current.loadPhase = 'loading'
     renderWithProviders(<BarkDashboardBalance />)

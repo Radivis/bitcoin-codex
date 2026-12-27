@@ -274,6 +274,16 @@ describe('ArkadeDashboardBalance', () => {
     expect(screen.queryByTestId('dashboard-arkade-balance-amount')).not.toBeInTheDocument()
   })
 
+  it('shows the Arkade session loader while a wallet switch is loading', () => {
+    useDashboardStore.getState().beginWalletSwitchLoading(new AbortController().signal, 'Beta', 'signet')
+    renderWithProviders(<ArkadeDashboardBalance />)
+    expect(screen.getByTestId('arkade-session-loading')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Loading data for Beta' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard-arkade-balance-amount')).not.toBeInTheDocument()
+  })
+
   it('keeps the Arkade balance during an address-type switch', () => {
     walletStoreState.arkadeBalance = { confirmedSats: 42_000, totalSats: 42_000 }
     writeArkadeDashboardFixturePatch({

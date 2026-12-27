@@ -59,19 +59,26 @@ describe('DesignWalletDrawer', () => {
     expect(onSelectWallet).toHaveBeenCalledWith(2)
   })
 
-  it('disables wallet choices while a switch is in flight', () => {
+  it('keeps wallet choices available and shows the status line while switching', async () => {
+    const user = userEvent.setup()
+    const onSelectWallet = vi.fn()
     render(
       <DesignWalletDrawer
         open
         isSwitching
+        statusLine="Switching wallet: Loading Beta data"
         onOpen={vi.fn()}
         onClose={vi.fn()}
-        onSelectWallet={vi.fn()}
+        onSelectWallet={onSelectWallet}
       />,
     )
 
-    expect(screen.getByRole('button', { name: 'Alpha' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Beta' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Alpha' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Beta' })).toBeEnabled()
+    expect(screen.getByText('Switching wallet: Loading Beta data')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Beta' }))
+    expect(onSelectWallet).toHaveBeenCalledWith(2)
   })
 
   it('enters from the top and retracts upward', async () => {

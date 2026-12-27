@@ -27,6 +27,10 @@ import {
 import { orchestrateOnchainPostUnlockSync } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import { wrapUpOnchainBeforeDescriptorSwitch } from '@/lib/wallet/lifecycle/wrap-up-rails-for-network-switch'
 import {
+  syncingTargetWalletMessage,
+  type WalletSwitchPhaseReporter,
+} from '@/lib/wallet/wallet-switch-status-messages'
+import {
   getCommittedAccountId,
   getCommittedAddressType,
   getCommittedNetworkMode,
@@ -109,6 +113,10 @@ export async function persistOutgoingOnchainChangesetForWalletChange(): Promise<
 export async function loadOnchainWalletForCommittedDescriptor(
   walletId: number,
   signal?: AbortSignal,
+  options?: {
+    onPhase?: WalletSwitchPhaseReporter
+    destinationWalletName?: string
+  },
 ): Promise<void> {
   const committedDescriptor = {
     walletId,
@@ -124,6 +132,7 @@ export async function loadOnchainWalletForCommittedDescriptor(
     })
   })
   if (committedDescriptor.networkMode === LAB_NETWORK_MODE) return
+  options?.onPhase?.(syncingTargetWalletMessage(options.destinationWalletName ?? ''))
   void orchestrateOnchainPostUnlockSync(committedDescriptor)
 }
 

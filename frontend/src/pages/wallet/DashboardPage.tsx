@@ -76,7 +76,7 @@ import { useArkadeHistoryQuery } from '@/hooks/useArkadeQueries'
 import { useBarkHistoryQuery } from '@/hooks/useBarkHistoryQuery'
 import { useMainnetFiatAmountProps } from '@/hooks/useMainnetFiatAmountProps'
 import {
-  networkSwitchDashboardLoadingMessage,
+  dashboardSwitchLoadingMessage,
   useDashboardStore,
 } from '@/stores/dashboardStore'
 import {
@@ -203,7 +203,7 @@ function BalanceDesignCard({
         <DesignCardContent className="space-y-6">
           {switchLoading != null ? (
             <LoadingSpinner
-              text={networkSwitchDashboardLoadingMessage(switchLoading.networkMode)}
+              text={dashboardSwitchLoadingMessage(switchLoading)}
             />
           ) : (
           <div
@@ -509,7 +509,7 @@ function RecentTransactions() {
         </DesignCardHeader>
         <DesignCardContent>
           <LoadingSpinner
-            text={networkSwitchDashboardLoadingMessage(switchLoading.networkMode)}
+            text={dashboardSwitchLoadingMessage(switchLoading)}
           />
         </DesignCardContent>
       </DesignCard>

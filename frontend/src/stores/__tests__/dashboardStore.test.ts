@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AddressType } from '@/stores/walletStore'
 import {
+  dashboardSwitchLoadingMessage,
   networkSwitchDashboardLoadingMessage,
   useDashboardStore,
+  walletSwitchDashboardLoadingMessage,
 } from '@/stores/dashboardStore'
 
 const onchainScope = {
@@ -150,5 +152,64 @@ describe('dashboardStore network switch loading', () => {
     clearAbortedNetworkSwitchLoading()
 
     expect(useDashboardStore.getState().networkSwitchLoading?.signal).toBe(networkSwitch.signal)
+  })
+})
+
+describe('dashboardStore wallet switch loading', () => {
+  beforeEach(() => {
+    useDashboardStore.getState().clearActiveDashboardScopes()
+    useDashboardStore.setState({ networkSwitchLoading: null })
+  })
+
+  it('names the destination wallet in the placeholder sentence', () => {
+    expect(walletSwitchDashboardLoadingMessage('Beta')).toBe('Loading data for Beta')
+  })
+
+  it('keeps the successor wallet placeholder when the previous signal is aborted', () => {
+    const firstSwitch = new AbortController()
+    const successorSwitch = new AbortController()
+    const { beginWalletSwitchLoading, endNetworkSwitchLoading } = useDashboardStore.getState()
+    beginWalletSwitchLoading(firstSwitch.signal, 'Alpha', 'signet')
+    firstSwitch.abort()
+    beginWalletSwitchLoading(successorSwitch.signal, 'Beta', 'signet')
+
+    endNetworkSwitchLoading(firstSwitch.signal)
+
+    expect(useDashboardStore.getState().networkSwitchLoading).toEqual({
+      signal: successorSwitch.signal,
+      networkMode: 'signet',
+      includeLayer2Rails: true,
+      walletName: 'Beta',
+    })
+    expect(
+      dashboardSwitchLoadingMessage(useDashboardStore.getState().networkSwitchLoading!),
+    ).toBe('Loading data for Beta')
+
+    endNetworkSwitchLoading(successorSwitch.signal)
+    expect(useDashboardStore.getState().networkSwitchLoading).toBeNull()
+  })
+
+  it('a network switch successor keeps its placeholder after a wallet switch is aborted', () => {
+    const walletSwitch = new AbortController()
+    const networkSwitch = new AbortController()
+    const { beginWalletSwitchLoading, beginNetworkSwitchLoading, endNetworkSwitchLoading } =
+      useDashboardStore.getState()
+    beginWalletSwitchLoading(walletSwitch.signal, 'Beta', 'signet')
+    expect(
+      dashboardSwitchLoadingMessage(useDashboardStore.getState().networkSwitchLoading!),
+    ).toBe('Loading data for Beta')
+    walletSwitch.abort()
+    beginNetworkSwitchLoading(networkSwitch.signal, 'testnet', true)
+
+    endNetworkSwitchLoading(walletSwitch.signal)
+
+    expect(useDashboardStore.getState().networkSwitchLoading).toEqual({
+      signal: networkSwitch.signal,
+      networkMode: 'testnet',
+      includeLayer2Rails: true,
+    })
+    expect(
+      dashboardSwitchLoadingMessage(useDashboardStore.getState().networkSwitchLoading!),
+    ).toBe('Loading data for Testnet network')
   })
 })

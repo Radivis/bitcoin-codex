@@ -36,8 +36,8 @@ import { WalletTopBar } from '@/components/WalletTopBar'
 import { useWallets } from '@/db/hooks'
 import { useUnreadInboxCount } from '@/lib/inbox/use-unread-inbox-count'
 import { isWalletSwitchInFlight } from '@/lib/settings/network-switch-abort'
-import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
 import { reportWalletSwitchError } from '@/lib/wallet/wallet-save-error-toast'
+import { useActiveWalletSwitchMutation } from '@/hooks/useActiveWalletSwitchMutation'
 import { BarkExitSeizureBanner } from '@/components/bark/BarkExitSeizureBanner'
 import { PwaUpdateBanner } from '@/components/PwaUpdateBanner'
 import { PrivacyPolicyChangeBanner } from '@/components/privacy/PrivacyPolicyChangeBanner'
@@ -448,6 +448,11 @@ export function WalletLayout({ children }: WalletLayoutProps) {
   const inboxDisabled = !securityNoticesEnabled && !announcementsEnabled
   const rememberNetwork = useNetworkConnectivityStore((state) => state.rememberNetwork)
   const { selectNetwork, isSwitching, statusLine, unlockDialog } = useNetworkModeSelection()
+  const {
+    mutateAsync: switchActiveWallet,
+    isSwitching: isWalletSwitching,
+    statusLine: walletSwitchStatusLine,
+  } = useActiveWalletSwitchMutation()
   const isSetupRoute = pathnameIsWalletSetupRoute(location.pathname)
   const showLibrarySubNav = !isSetupRoute && isLibrarySectionPath(location.pathname)
   const showWalletSubNav = !isSetupRoute && isWalletSectionPath(location.pathname)
@@ -481,7 +486,7 @@ export function WalletLayout({ children }: WalletLayoutProps) {
       return
     }
     try {
-      await prepareActiveWalletSwitch(walletId)
+      await switchActiveWallet(walletId)
       setWalletDrawerOpen(false)
     } catch (error) {
       reportWalletSwitchError(error)
@@ -548,6 +553,8 @@ export function WalletLayout({ children }: WalletLayoutProps) {
           onSelectWallet={(walletId) => {
             void handleSelectWallet(walletId)
           }}
+          isSwitching={isWalletSwitching}
+          statusLine={walletSwitchStatusLine}
         />
       )}
       {unlockDialog}

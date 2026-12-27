@@ -21,6 +21,7 @@ import {
   pointerStartedOnWalletDrawerToggle,
   walletDrawerSwipeMode,
 } from '@/components/design/wallet-drawer-swipe'
+import { LoadingSpinner } from '@/components/LoadingSpinner'
 import { useWallets } from '@/db/hooks'
 import { cn } from '@/lib/shared/utils'
 import { useWalletStore } from '@/stores/walletStore'
@@ -35,6 +36,7 @@ type DesignWalletDrawerProps = {
   onClose: () => void
   onSelectWallet: (walletId: number) => void
   isSwitching?: boolean
+  statusLine?: string | null
 }
 
 export function DesignWalletDrawer({
@@ -43,6 +45,7 @@ export function DesignWalletDrawer({
   onClose,
   onSelectWallet,
   isSwitching = false,
+  statusLine = null,
 }: DesignWalletDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const { mounted, motion } = useDrawerPresence(open)
@@ -91,12 +94,17 @@ export function DesignWalletDrawer({
               key={wallet.walletId}
               status={wallet.walletId === activeWalletId ? 'selected' : 'default'}
               className="w-full min-w-0 shrink justify-start overflow-hidden"
-              disabled={isSwitching}
               onClick={() => onSelectWallet(wallet.walletId)}
             >
               <span className="min-w-0 truncate">{wallet.name}</span>
             </DesignNavButton>
           ))}
+          {isSwitching && statusLine ? (
+            <LoadingSpinner
+              text={statusLine}
+              className="flex-row items-start justify-start gap-2 py-1 [&_.animate-spin]:mt-0.5 [&_.animate-spin]:h-4 [&_.animate-spin]:w-4 [&_p]:text-left"
+            />
+          ) : null}
         </div>
       </div>
     </>

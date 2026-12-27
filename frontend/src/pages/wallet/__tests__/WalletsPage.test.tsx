@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createTestQueryClient } from '@/test-utils/test-utils'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -61,7 +63,11 @@ function renderWalletsPage() {
     routeTree: rootRoute.addChildren([walletsRoute, walletRoute, managementRoute]),
     history: createMemoryHistory({ initialEntries: ['/wallet/wallets'] }),
   })
-  render(<RouterProvider router={router} />)
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   return router
 }
 
@@ -104,7 +110,12 @@ describe('WalletsPage', () => {
 
     await user.click(await screen.findByText('Alpha'))
 
-    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(1)
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        destinationWalletName: 'Alpha',
+      }),
+    )
     releaseSwitch()
   })
 
@@ -132,5 +143,42 @@ describe('WalletsPage', () => {
       expect(toastErrorMock).toHaveBeenCalledWith('disk full')
     })
     expect(router.state.location.pathname).toBe('/wallet/wallets')
+  })
+
+  it('shows the wallet switch status line on the Wallets page', async () => {
+    const user = userEvent.setup()
+    let releaseSwitch = () => {}
+    prepareActiveWalletSwitchMock.mockImplementation(
+      (_walletId: number, options?: { onPhase?: (message: string) => void }) =>
+        new Promise<void>((resolve) => {
+          options?.onPhase?.('Switching wallet: Saving Alpha data')
+          releaseSwitch = resolve
+        }),
+    )
+    renderWalletsPage()
+
+    await user.click(await screen.findByText('Beta'))
+
+    expect(await screen.findByText('Switching wallet: Saving Alpha data')).toBeInTheDocument()
+    releaseSwitch()
+  })
+
+  it('successful delete-intent switches then opens Management with openDelete', async () => {
+    const user = userEvent.setup()
+    const router = renderWalletsPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete wallet Beta' }))
+
+    await waitFor(() => {
+      expect(prepareActiveWalletSwitchMock).toHaveBeenCalledWith(
+        2,
+        expect.objectContaining({
+          destinationWalletName: 'Beta',
+          outgoingWalletName: 'Alpha',
+        }),
+      )
+    })
+    expect(router.state.location.pathname).toBe('/wallet/management')
+    expect(router.state.location.search).toEqual({ openDelete: true })
   })
 })
