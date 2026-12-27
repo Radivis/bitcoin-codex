@@ -126,6 +126,7 @@ describe('prepareActiveWalletSwitch lock phase', () => {
     expect(useWalletStore.getState().activeWalletId).toBe(42)
     expect(useWalletStore.getState().walletStatus).toBe('unlocked')
     expect(getLockLifecycleSnapshot().phase).toBe('unlocked')
+    expect(getLockLifecycleSnapshot().operation).toBe('none')
     expect(readWalletSessionContext().kind).toBe('unlocked')
   })
 })

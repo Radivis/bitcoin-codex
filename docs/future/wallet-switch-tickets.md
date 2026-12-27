@@ -1,6 +1,6 @@
 # Wallet switch: sequenced tickets
 
-Planning note. WSW-01 through WSW-09* have landed. WSW-10 through much of WSW-12 landed during the WSW-06 review: unlocked wallet switch now wraps up, persists the outgoing descriptor, stays unlocked, loads the target wallet, and shares the network-switch queue. This pass is the WSW-10 gap close. Remaining product work is the WSW-12 leftovers (placeholders, phase copy, shared mutation) and WSW-13.
+Planning note. WSW-01 through WSW-09* have landed. WSW-10 through much of WSW-12 landed during the WSW-06 review: unlocked wallet switch now wraps up, persists the outgoing descriptor, stays unlocked, loads the target wallet, hydrates from BDK, starts background Esplora, and shares the network-switch queue. This pass is the WSW-11 gap close. Remaining product work is the WSW-12 leftovers (placeholders, phase copy, shared mutation) and WSW-13.
 
 Related:
 
@@ -192,6 +192,8 @@ When the secrets session is live, wallet switch loads the target descriptor wall
 Route the transition through LockLifecycle so `walletStatus` and the lock phase cannot disagree. Rails start because the reconciler sees the new unlocked context.
 
 Locked switch stays preference-only, as WSW-01 specifies.
+
+Landed during the WSW-06 review. The WSW-11 gap close locks destination resolve for the committed triple, BDK hydrate, background Esplora, and the stay-unlocked lock phase.
 
 ---
 
