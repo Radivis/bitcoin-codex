@@ -463,6 +463,48 @@ describe('lock-lifecycle-orchestrator', () => {
     walletStoreState.setWalletStatus = originalSetWalletStatus
   })
 
+  it('orchestrateBootstrapUnlock keeps phase unlocking until the secrets session check finishes', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'locked'
+    syncLockLifecycleWithActiveWallet(1)
+
+    let releaseSecretsSessionCheck: ((sessionActive: boolean) => void) | undefined
+    isWalletSecretsSessionActive.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          releaseSecretsSessionCheck = resolve
+        }),
+    )
+
+    const bootstrapPromise = orchestrateBootstrapUnlock(unlockParams)
+    await vi.waitFor(() => {
+      expect(getLockLifecycleSnapshot()).toEqual({
+        phase: 'unlocking',
+        operation: 'bootstrap_unlock',
+      })
+    })
+
+    releaseSecretsSessionCheck?.(true)
+    await bootstrapPromise
+  })
+
+  it('orchestrateBootstrapUnlock restores locked when the secrets session is inactive', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'locked'
+    syncLockLifecycleWithActiveWallet(1)
+    isWalletSecretsSessionActive.mockResolvedValue(false)
+
+    await expect(orchestrateBootstrapUnlock(unlockParams)).rejects.toThrow(
+      'Bootstrap unlock ran without wallet secrets session',
+    )
+
+    expect(getLockLifecycleSnapshot()).toEqual({
+      phase: 'locked',
+      operation: 'none',
+    })
+    expect(orchestrateOnchainLoad).not.toHaveBeenCalled()
+  })
+
   it('orchestrateBootstrapUnlock unlocks before on-chain load', async () => {
     walletStoreState.activeWalletId = 1
     walletStoreState.walletStatus = 'locked'
@@ -536,6 +578,40 @@ describe('lock-lifecycle-orchestrator', () => {
     await expect(orchestrateLock()).rejects.toThrow(
       'On-chain save-error blocks lock until retry or forced lock',
     )
+
+    expect(getLockLifecycleSnapshot()).toEqual({
+      phase: 'unlocked',
+      operation: 'none',
+    })
+    expect(lockAndPurgeSensitiveRuntimeState).not.toHaveBeenCalled()
+  })
+
+  it('orchestrateLock restores the unlocked snapshot when reconciler idle fails after phase locking', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+    awaitRailReconcilerIdle.mockRejectedValue(new Error('Rail reconciler is not started'))
+
+    await expect(orchestrateLock()).rejects.toThrow('Rail reconciler is not started')
+
+    expect(getLockLifecycleSnapshot()).toEqual({
+      phase: 'unlocked',
+      operation: 'none',
+    })
+    expect(lockAndPurgeSensitiveRuntimeState).not.toHaveBeenCalled()
+  })
+
+  it('orchestrateLock restores the unlocked snapshot when leftover session drop fails after phase locking', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+    dropLeftoverLayer2Sessions.mockImplementation(() => {
+      throw new Error('leftover session drop failed')
+    })
+
+    await expect(orchestrateLock()).rejects.toThrow('leftover session drop failed')
 
     expect(getLockLifecycleSnapshot()).toEqual({
       phase: 'unlocked',

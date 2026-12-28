@@ -411,15 +411,15 @@ async function runBootstrapUnlockWork(params: BootstrapUnlockParams): Promise<vo
   if (params.walletId == null) {
     throw new Error('Bootstrap unlock ran without wallet')
   }
-  if (!(await isWalletSecretsSessionActive())) {
-    throw new Error('Bootstrap unlock ran without wallet secrets session')
-  }
   if (isWalletStoreUnlocked()) {
     return
   }
   setPhase('unlocking')
   setOperation('bootstrap_unlock')
   try {
+    if (!(await isWalletSecretsSessionActive())) {
+      throw new Error('Bootstrap unlock ran without wallet secrets session')
+    }
     await runUnlockLoad(params)
     setSnapshot({ phase: 'unlocked', operation: 'none' })
   } catch (error) {

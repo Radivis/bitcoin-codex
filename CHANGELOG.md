@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Greatly improved handling of switching network or wallet
 - Wallet switching can now be aborted via tapping on the original wallet
+- Improved locking behavior and added animations (lock icon rotation) for the unlocking and locking phases
 
 ### Fixed
 
