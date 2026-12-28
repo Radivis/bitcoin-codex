@@ -206,6 +206,26 @@ body {
   [data-design-drawer-backdrop] {
     transition: opacity 0.3s ease-out;
   }
+
+  @keyframes wallet-lock-icon-rotate-clockwise {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes wallet-lock-icon-rotate-counterclockwise {
+    to {
+      transform: rotate(-360deg);
+    }
+  }
+
+  .wallet-lock-icon--locking {
+    animation: wallet-lock-icon-rotate-clockwise 1s linear infinite;
+  }
+
+  .wallet-lock-icon--unlocking {
+    animation: wallet-lock-icon-rotate-counterclockwise 1s linear infinite;
+  }
 }
 
 /*

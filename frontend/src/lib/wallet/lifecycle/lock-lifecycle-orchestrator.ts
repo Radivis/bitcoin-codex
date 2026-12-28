@@ -292,66 +292,74 @@ export async function orchestrateLock(): Promise<void> {
   }
 
   return beginInFlightWork('locking', 'lock', async () => {
-    if (isOnchainSaveBlockingLock()) {
-      throw new OnchainSaveBlockingLockError()
-    }
-    if (isArkadeSaveBlockingLock()) {
-      throw new ArkadeSaveBlockingLockError()
-    }
-    if (isLightningSaveBlockingLock()) {
-      throw new LightningSaveBlockingLockError()
-    }
-
-    abortInFlightNetworkOrWalletSwitch()
-    await awaitInFlightNetworkOrWalletSwitch()
-
-    await awaitOnchainLoadQuiescence()
-    await awaitArkadeLoadQuiescence()
-    await awaitBarkLoadQuiescence()
-    await awaitLightningLoadQuiescence()
-    // Abandon detaches a stalled Esplora scan. Lock does not wait for it:
-    // waiting kept Management on screen for minutes when the public indexer stalled.
-    await abandonInFlightOnchainSync()
-    await awaitOnchainSaveQuiescence()
-    await awaitArkadeSyncQuiescence()
-    await awaitArkadeSaveQuiescence()
-    await awaitLightningSyncQuiescence()
-    await awaitLightningSaveQuiescence()
-
-    if (isOnchainSaveBlockingLock()) {
-      throw new OnchainSaveBlockingLockError()
-    }
-    if (isArkadeSaveBlockingLock()) {
-      throw new ArkadeSaveBlockingLockError()
-    }
-    if (isLightningSaveBlockingLock()) {
-      throw new LightningSaveBlockingLockError()
-    }
-
-    await awaitInFlightWalletSecretsWrites()
-
-    setPhase('locking')
+    const phaseBeforeLock = snapshot.phase
     setOperation('locking')
-    const { awaitRailReconcilerIdle } = await import('@/lib/wallet/session/rail-reconciler')
-    await awaitRailReconcilerIdle()
-    const { dropLeftoverLayer2Sessions } = await import(
-      '@/lib/wallet/session/drop-leftover-layer2-sessions'
-    )
-    dropLeftoverLayer2Sessions()
-    let lockPurgeError: unknown
     try {
-      await useCryptoStore.getState().lockAndPurgeSensitiveRuntimeState()
+      if (isOnchainSaveBlockingLock()) {
+        throw new OnchainSaveBlockingLockError()
+      }
+      if (isArkadeSaveBlockingLock()) {
+        throw new ArkadeSaveBlockingLockError()
+      }
+      if (isLightningSaveBlockingLock()) {
+        throw new LightningSaveBlockingLockError()
+      }
+
+      abortInFlightNetworkOrWalletSwitch()
+      await awaitInFlightNetworkOrWalletSwitch()
+
+      await awaitOnchainLoadQuiescence()
+      await awaitArkadeLoadQuiescence()
+      await awaitBarkLoadQuiescence()
+      await awaitLightningLoadQuiescence()
+      // Abandon detaches a stalled Esplora scan. Lock does not wait for it:
+      // waiting kept Management on screen for minutes when the public indexer stalled.
+      await abandonInFlightOnchainSync()
+      await awaitOnchainSaveQuiescence()
+      await awaitArkadeSyncQuiescence()
+      await awaitArkadeSaveQuiescence()
+      await awaitLightningSyncQuiescence()
+      await awaitLightningSaveQuiescence()
+
+      if (isOnchainSaveBlockingLock()) {
+        throw new OnchainSaveBlockingLockError()
+      }
+      if (isArkadeSaveBlockingLock()) {
+        throw new ArkadeSaveBlockingLockError()
+      }
+      if (isLightningSaveBlockingLock()) {
+        throw new LightningSaveBlockingLockError()
+      }
+
+      await awaitInFlightWalletSecretsWrites()
+
+      setPhase('locking')
+      const { awaitRailReconcilerIdle } = await import('@/lib/wallet/session/rail-reconciler')
+      await awaitRailReconcilerIdle()
+      const { dropLeftoverLayer2Sessions } = await import(
+        '@/lib/wallet/session/drop-leftover-layer2-sessions'
+      )
+      dropLeftoverLayer2Sessions()
+      let lockPurgeError: unknown
+      try {
+        await useCryptoStore.getState().lockAndPurgeSensitiveRuntimeState()
+      } catch (error) {
+        lockPurgeError = error
+      } finally {
+        syncAllRailLifecyclesWithLockPhase('locked')
+        setSnapshot({ phase: 'locked', operation: 'none' })
+        const { appQueryClient } = await import('@/lib/shared/app-query-client')
+        await appQueryClient.cancelQueries({ queryKey: ['wallet'] })
+        appQueryClient.removeQueries({ queryKey: ['wallet'] })
+      }
+      if (lockPurgeError != null) {
+        throw lockPurgeError
+      }
     } catch (error) {
-      lockPurgeError = error
-    } finally {
-      syncAllRailLifecyclesWithLockPhase('locked')
-      setSnapshot({ phase: 'locked', operation: 'none' })
-      const { appQueryClient } = await import('@/lib/shared/app-query-client')
-      await appQueryClient.cancelQueries({ queryKey: ['wallet'] })
-      appQueryClient.removeQueries({ queryKey: ['wallet'] })
-    }
-    if (lockPurgeError != null) {
-      throw lockPurgeError
+      if (snapshot.operation === 'locking') {
+        setSnapshot({ phase: phaseBeforeLock, operation: 'none' })
+      }
+      throw error
     }
   })
 }

@@ -502,6 +502,48 @@ describe('lock-lifecycle-orchestrator', () => {
     expect(orchestrateLightningLoad).not.toHaveBeenCalled()
   })
 
+  it('orchestrateLock sets operation locking during the pre-purge wait', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+
+    let releaseLoadQuiescence: (() => void) | undefined
+    awaitOnchainLoadQuiescence.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseLoadQuiescence = resolve
+        }),
+    )
+
+    const lockPromise = orchestrateLock()
+    await vi.waitFor(() => {
+      expect(getLockLifecycleSnapshot().operation).toBe('locking')
+    })
+    expect(getLockLifecycleSnapshot().phase).toBe('unlocked')
+
+    releaseLoadQuiescence?.()
+    await lockPromise
+  })
+
+  it('orchestrateLock restores operation none when lock fails before purge', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+    isOnchainSaveBlockingLock.mockReturnValue(true)
+
+    await expect(orchestrateLock()).rejects.toThrow(
+      'On-chain save-error blocks lock until retry or forced lock',
+    )
+
+    expect(getLockLifecycleSnapshot()).toEqual({
+      phase: 'unlocked',
+      operation: 'none',
+    })
+    expect(lockAndPurgeSensitiveRuntimeState).not.toHaveBeenCalled()
+  })
+
   it('orchestrateLock sets locking then waits for reconciler idle before purge', async () => {
     walletStoreState.activeWalletId = 1
     walletStoreState.walletStatus = 'unlocked'
