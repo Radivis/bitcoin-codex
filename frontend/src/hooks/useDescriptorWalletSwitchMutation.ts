@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useIsFetching } from '@tanstack/react-query'
 import type { AddressType, NetworkMode } from '@/stores/walletStore'
+import { applyUserInitiatedScopeSwitchRedirect } from '@/lib/navigation/scope-switch-redirect'
 import { executeNetworkSwitch } from '@/lib/settings/network-mode-switch'
 import { executeSettingsAddressTypeSwitch } from '@/lib/settings/execute-settings-address-type-switch'
 import { startNetworkSwitch } from '@/lib/settings/network-switch-abort'
@@ -58,11 +59,18 @@ export function useDescriptorWalletSwitchMutation(switchContext: DescriptorWalle
       }
       try {
         if (switchContext === 'network') {
+          const targetNetwork = target as NetworkMode
           await executeNetworkSwitch({
-            targetNetwork: target as NetworkMode,
+            targetNetwork,
             onPhase,
             signal,
           })
+          if (!signal.aborted) {
+            applyUserInitiatedScopeSwitchRedirect({
+              kind: 'network',
+              targetNetwork,
+            })
+          }
         } else {
           await executeSettingsAddressTypeSwitch({
             targetAddressType: target as AddressType,

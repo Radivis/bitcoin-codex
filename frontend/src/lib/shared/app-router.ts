@@ -15,6 +15,10 @@ export function registerAppRouter(router: AppRouter): void {
   appRouter = router
 }
 
+export function getAppRouter(): AppRouter | null {
+  return appRouter
+}
+
 /**
  * After lock, send users away from wallet routes for privacy. Start is non-wallet UI.
  */

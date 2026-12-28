@@ -386,7 +386,7 @@ describe('WalletLayout side drawer', () => {
     expect(screen.getByRole('button', { name: 'Unlock wallet' })).toBeInTheDocument()
   })
 
-  it('switches to another wallet without leaving the current route', async () => {
+  it('switches to another wallet without leaving a setup route', async () => {
     const user = userEvent.setup()
     walletListState.wallets = [
       { walletId: 1, name: 'Alpha', createdAt: '2026-01-01T00:00:00.000Z' },

@@ -34,6 +34,7 @@ import {
   startNetworkSwitch,
   trackNetworkSwitch,
 } from '@/lib/settings/network-switch-abort'
+import { clearStaleUiAfterCommittedScopeSwitch } from '@/lib/navigation/scope-switch-redirect'
 import { useDashboardStore } from '@/stores/dashboardStore'
 
 /**
@@ -170,6 +171,7 @@ export async function switchToLabNetworkNow(
     if (!walletIsUnlockedOrSyncing(walletStatus)) {
       useWalletStore.getState().setNetworkMode('lab')
     }
+    clearStaleUiAfterCommittedScopeSwitch()
     return true
   } catch (err) {
     toast.error(errorMessage(err) || 'Failed to start lab')

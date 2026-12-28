@@ -46,6 +46,7 @@ vi.mock('@/stores/dashboardStore', () => ({
 
 import { executeNetworkSwitch } from '@/lib/settings/network-mode-switch'
 import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
+import { useSendStore } from '@/stores/sendStore'
 
 describe('executeNetworkSwitch lab failure', () => {
   beforeEach(() => {
@@ -56,6 +57,7 @@ describe('executeNetworkSwitch lab failure', () => {
     switchToLabNetworkNow.mockResolvedValue(true)
     switchDescriptorWalletNow.mockResolvedValue(undefined)
     walletSession.walletStatus = 'unlocked'
+    useSendStore.getState().reset()
   })
 
   it('wraps up rails itself when the wallet is locked', async () => {
@@ -101,5 +103,34 @@ describe('executeNetworkSwitch lab failure', () => {
     await expect(
       executeNetworkSwitch({ targetNetwork: 'lab', signal: controller.signal }),
     ).resolves.toBeUndefined()
+  })
+
+  it('clears unconfirmed Send review after a committed network switch', async () => {
+    useSendStore.setState({
+      step: 2,
+      recipient: 'tb1qwalletb',
+      amount: '1000',
+      psbt: 'cHNidA==',
+    })
+
+    await executeNetworkSwitch({ targetNetwork: 'signet' })
+
+    expect(useSendStore.getState().step).toBe(1)
+    expect(useSendStore.getState().recipient).toBe('')
+    expect(useSendStore.getState().psbt).toBeNull()
+  })
+
+  it('does not clear Send review when the lab switch is aborted', async () => {
+    useSendStore.setState({ step: 2, recipient: 'tb1qwalletb' })
+    const controller = new AbortController()
+    switchToLabNetworkNow.mockImplementation(async () => {
+      controller.abort()
+      return false
+    })
+
+    await executeNetworkSwitch({ targetNetwork: 'lab', signal: controller.signal })
+
+    expect(useSendStore.getState().step).toBe(2)
+    expect(useSendStore.getState().recipient).toBe('tb1qwalletb')
   })
 })

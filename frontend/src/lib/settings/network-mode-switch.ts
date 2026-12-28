@@ -18,6 +18,7 @@ import {
   trackNetworkSwitch,
 } from '@/lib/settings/network-switch-abort'
 import { wrapUpRailsBeforeNetworkSwitch } from '@/lib/wallet/lifecycle/wrap-up-rails-for-network-switch'
+import { clearStaleUiAfterCommittedScopeSwitch } from '@/lib/navigation/scope-switch-redirect'
 import { useDashboardStore } from '@/stores/dashboardStore'
 
 async function switchDescriptorWalletWhileUnlockedOrSyncing(params: {
@@ -153,6 +154,9 @@ export function executeNetworkSwitch(
   const switchPromise = enqueueNetworkSwitch(async () => {
     try {
       await runNetworkSwitch({ ...params, signal })
+      if (!networkSwitchWasAborted(signal)) {
+        clearStaleUiAfterCommittedScopeSwitch()
+      }
     } finally {
       useDashboardStore.getState().endDashboardSwitchLoading(signal)
     }

@@ -5,6 +5,7 @@ import {
   startNetworkSwitch,
   walletSwitchIsLoadingTarget,
 } from '@/lib/settings/network-switch-abort'
+import { applyUserInitiatedScopeSwitchRedirect } from '@/lib/navigation/scope-switch-redirect'
 import {
   ensureWalletSwitchCanStart,
   prepareActiveWalletSwitch,
@@ -55,6 +56,7 @@ export function useActiveWalletSwitchMutation(): {
           outgoingWalletName,
         })
         if (signal.aborted) return 'aborted'
+        applyUserInitiatedScopeSwitchRedirect({ kind: 'wallet' })
         return 'committed'
       } finally {
         endWalletSwitchUi(signal)

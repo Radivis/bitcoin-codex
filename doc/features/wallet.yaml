@@ -26,6 +26,7 @@ feature:
     - Default network is Signet
     - The first wallet on this device is named "Main Wallet". Each later wallet gets an unused "{Adjective} {Animal} Wallet" name chosen at random from a fixed list of 21 adjectives and 21 animals. When every combination is already taken, the next name is "Hacking Dragon {n}" with the smallest positive integer n that is free. Existing wallet names are left unchanged.
     - Wallet switch is available from the header drawer and from the Wallets page when more than one wallet exists on this device and the wallet is unlocked. Management's Switch Wallet button opens the Wallets page. While locked, the header shows the unlock icon only: the wallet drawer, its trigger, and the wallet name stay hidden.
+    - A committed user-initiated wallet or network switch leaves wallet-specific and Lab screens so scoped UI cannot keep painting the previous wallet or network. Wallet switches and non-Labnet network switches open the wallet Dashboard (`/wallet`). Selecting Labnet from the network drawer opens the Lab index (`/lab`). Setup, Start, Library, Settings, and the Dashboard stay put except that selecting Labnet still opens Lab. Lab's `/lab` beforeLoad auto-switch to Labnet must not bounce the user to the Dashboard. A committed wallet or network switch also clears unconfirmed Send review/draft state.
     - While the wallet is locking, the header lock icon rotates clockwise at one rotation per second. While the lock session is unlocking, that icon rotates counterclockwise at one rotation per second. Unlocking ends when the session is unlocked; later wallet data load does not keep the icon spinning. Opening the Unlock Wallet dialog does not start the unlocking rotation.
     - Selecting the already-active wallet while idle is a no-op. From the header drawer that selection only closes the drawer. From the Wallets page that selection opens the wallet without switching. While a switch is running, selecting the committed wallet aborts that switch and loads the committed wallet again.
     - An unlocked switch with a live secrets session stays unlocked. It wraps up the outgoing on-chain load and save, then persists the outgoing on-chain changeset under the outgoing wallet's descriptor key. A stuck Arkade open is dropped and cannot block the switch (LIFE-ARK-LOAD-05). It publishes the destination loading snapshot, sets the active wallet id, loads the target wallet, and hydrates the dashboard from the loaded wallet. Arkade, Bark, and Lightning restart because the reconciler sees the new unlocked wallet id. Wallet switch does not close those rails by hand. After reconciler idle, leftover sessions that still belong to the previous wallet are dropped.
@@ -318,8 +319,8 @@ feature:
       - click_event:
         - Wallets: open the drawer
         - already-active wallet while idle: close the drawer and do not switch
-        - committed wallet while a switch is running: abort that switch, load the committed wallet again, and stay on the current route
-        - another wallet: switch the active wallet and stay on the current route
+        - committed wallet while a switch is running: abort that switch, load the committed wallet again, then follow the scope-switch redirect (Dashboard, unless already there)
+        - another wallet: switch the active wallet, then follow the scope-switch redirect (Dashboard from Send, Receive, Management, Lab, and other wallet routes)
         - wallet that is already loading: ignore the click
       - requirements:
         - The drawer is hidden when only one wallet exists
