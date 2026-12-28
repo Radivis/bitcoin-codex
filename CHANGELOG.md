@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Greatly improved handling of switching network or wallet
+- Wallet switching can now be aborted via tapping on the original wallet
+
 ### Fixed
 
 ### Security

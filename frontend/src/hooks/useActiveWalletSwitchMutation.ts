@@ -5,7 +5,10 @@ import {
   startNetworkSwitch,
   walletSwitchIsLoadingTarget,
 } from '@/lib/settings/network-switch-abort'
-import { prepareActiveWalletSwitch } from '@/lib/wallet/prepare-active-wallet-switch'
+import {
+  ensureWalletSwitchCanStart,
+  prepareActiveWalletSwitch,
+} from '@/lib/wallet/prepare-active-wallet-switch'
 import { useWalletStore } from '@/stores/walletStore'
 import {
   useWalletSwitchUiStore,
@@ -29,6 +32,8 @@ export function useActiveWalletSwitchMutation(): {
       if (walletSwitchIsLoadingTarget(walletId)) {
         return 'ignored'
       }
+
+      await ensureWalletSwitchCanStart()
 
       const signal = startNetworkSwitch()
       const { beginWalletSwitchUi, reportWalletSwitchUiPhase, endWalletSwitchUi } =

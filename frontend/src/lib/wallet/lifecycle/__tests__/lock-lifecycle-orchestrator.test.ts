@@ -39,6 +39,8 @@ const isWalletSecretsSessionActive = vi.fn()
 const runPendingWalletDataMigrationsForUnlock = vi.fn()
 const awaitRailReconcilerIdle = vi.fn()
 const dropLeftoverLayer2Sessions = vi.fn()
+const abortInFlightNetworkOrWalletSwitch = vi.fn()
+const awaitInFlightNetworkOrWalletSwitch = vi.fn()
 
 vi.mock('@/db/data-migrations/run-pending-wallet-data-migrations', () => ({
   runPendingWalletDataMigrationsForUnlock: (...args: unknown[]) =>
@@ -165,6 +167,17 @@ vi.mock('@/lib/wallet/session/drop-leftover-layer2-sessions', () => ({
   dropLeftoverLayer2Sessions: (...args: unknown[]) => dropLeftoverLayer2Sessions(...args),
 }))
 
+vi.mock('@/lib/settings/network-switch-abort', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/settings/network-switch-abort')>()
+  return {
+    ...actual,
+    abortInFlightNetworkOrWalletSwitch: (...args: unknown[]) =>
+      abortInFlightNetworkOrWalletSwitch(...args),
+    awaitInFlightNetworkOrWalletSwitch: (...args: unknown[]) =>
+      awaitInFlightNetworkOrWalletSwitch(...args),
+  }
+})
+
 vi.mock('@/workers/crypto-factory', () => ({
   waitForCryptoWorkerHealthy: vi.fn().mockResolvedValue(undefined),
 }))
@@ -222,6 +235,8 @@ describe('lock-lifecycle-orchestrator', () => {
     lockAndPurgeSensitiveRuntimeState.mockResolvedValue(undefined)
     awaitRailReconcilerIdle.mockResolvedValue(undefined)
     dropLeftoverLayer2Sessions.mockReset()
+    abortInFlightNetworkOrWalletSwitch.mockReset()
+    awaitInFlightNetworkOrWalletSwitch.mockResolvedValue(undefined)
     orchestrateOnchainLoad.mockResolvedValue(undefined)
     orchestrateOnchainPostUnlockSync.mockResolvedValue(undefined)
     awaitOnchainLoadQuiescence.mockResolvedValue(undefined)
@@ -642,6 +657,44 @@ describe('lock-lifecycle-orchestrator', () => {
     await expect(orchestrateLock()).rejects.toThrow(
       'On-chain save-error blocks lock until retry or forced lock',
     )
+    expect(lockAndPurgeSensitiveRuntimeState).not.toHaveBeenCalled()
+  })
+
+  it('orchestrateLock aborts an in-flight wallet switch and waits before purge', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+
+    const callOrder: string[] = []
+    abortInFlightNetworkOrWalletSwitch.mockImplementation(() => {
+      callOrder.push('abort-switch')
+    })
+    awaitInFlightNetworkOrWalletSwitch.mockImplementation(async () => {
+      callOrder.push('await-switch')
+    })
+    lockAndPurgeSensitiveRuntimeState.mockImplementation(async () => {
+      callOrder.push('purge')
+    })
+
+    await orchestrateLock()
+
+    expect(callOrder).toEqual(['abort-switch', 'await-switch', 'purge'])
+  })
+
+  it('orchestrateLock does not abort a switch when save-error blocks lock', async () => {
+    walletStoreState.activeWalletId = 1
+    walletStoreState.walletStatus = 'unlocked'
+    syncLockLifecycleWithActiveWallet(1)
+    syncLockLifecycleFromWalletStore()
+    isOnchainSaveBlockingLock.mockReturnValue(true)
+
+    await expect(orchestrateLock()).rejects.toThrow(
+      'On-chain save-error blocks lock until retry or forced lock',
+    )
+
+    expect(abortInFlightNetworkOrWalletSwitch).not.toHaveBeenCalled()
+    expect(awaitInFlightNetworkOrWalletSwitch).not.toHaveBeenCalled()
     expect(lockAndPurgeSensitiveRuntimeState).not.toHaveBeenCalled()
   })
 })

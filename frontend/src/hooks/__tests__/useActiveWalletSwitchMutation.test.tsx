@@ -12,9 +12,11 @@ import {
 } from '@/lib/wallet/wallet-switch-status-messages'
 
 const prepareActiveWalletSwitchMock = vi.hoisted(() => vi.fn())
+const ensureWalletSwitchCanStartMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/wallet/prepare-active-wallet-switch', () => ({
   prepareActiveWalletSwitch: (...args: unknown[]) => prepareActiveWalletSwitchMock(...args),
+  ensureWalletSwitchCanStart: (...args: unknown[]) => ensureWalletSwitchCanStartMock(...args),
 }))
 
 vi.mock('@/db/hooks', () => ({
@@ -63,6 +65,8 @@ describe('useActiveWalletSwitchMutation', () => {
     resetNetworkSwitchQueueForTests()
     resetWalletSwitchUiStoreForTests()
     prepareActiveWalletSwitchMock.mockReset()
+    ensureWalletSwitchCanStartMock.mockReset()
+    ensureWalletSwitchCanStartMock.mockResolvedValue(undefined)
   })
 
   it('wallet switch mutation exposes Switching wallet until a phase arrives', async () => {
@@ -234,6 +238,68 @@ describe('useActiveWalletSwitchMutation', () => {
     releaseSecond()
     await waitFor(() => {
       expect(switchResults).toEqual(['aborted', 'committed'])
+    })
+  })
+
+  it('failed switch preflight does not abort the in-flight wallet switch', async () => {
+    const user = userEvent.setup()
+    const switchResults: string[] = []
+    let releaseFirst = () => {}
+    prepareActiveWalletSwitchMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirst = resolve
+        }),
+    )
+    ensureWalletSwitchCanStartMock
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Could not restore the wallet session. Try again.'))
+
+    function ResultHarness() {
+      const { mutateAsync } = useActiveWalletSwitchMutation()
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              void mutateAsync(2).then((result) => {
+                switchResults.push(String(result))
+              })
+            }}
+          >
+            Switch Beta
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void mutateAsync(3).catch(() => {
+                switchResults.push('preflight-failed')
+              })
+            }}
+          >
+            Switch Gamma
+          </button>
+        </div>
+      )
+    }
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <ResultHarness />
+      </QueryClientProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Switch Beta' }))
+    await user.click(screen.getByRole('button', { name: 'Switch Gamma' }))
+
+    await waitFor(() => {
+      expect(switchResults).toEqual(['preflight-failed'])
+    })
+    expect(prepareActiveWalletSwitchMock).toHaveBeenCalledTimes(1)
+
+    releaseFirst()
+    await waitFor(() => {
+      expect(switchResults).toEqual(['preflight-failed', 'committed'])
     })
   })
 })

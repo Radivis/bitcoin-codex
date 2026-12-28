@@ -7,6 +7,10 @@ import {
   walletSwitchIsLoadingTarget,
 } from '@/lib/settings/network-switch-abort'
 import { publishOnchainLoadStarting } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+import { WalletUnlockRequiredError } from '@/lib/wallet/require-unlocked-wallet'
+import { restoreNearZeroSecretsSessionForOperation } from '@/lib/wallet/restore-near-zero-secrets-session'
+import { isWalletSecretsSessionActive } from '@/lib/wallet/wallet-secrets-session'
+import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import {
   loadOnchainWalletForCommittedDescriptor,
   outgoingWalletChangesetSaveWillRun,
@@ -33,6 +37,18 @@ import {
   useWalletStore,
 } from '@/stores/walletStore'
 
+export class NearZeroWalletSwitchRestoreError extends Error {
+  constructor(message = 'Could not restore the wallet session. Try again.') {
+    super(message)
+    this.name = 'NearZeroWalletSwitchRestoreError'
+  }
+}
+
+export async function ensureWalletSwitchCanStart(): Promise<void> {
+  assertWalletSwitchOffered()
+  await ensureSecretsSessionForWalletSwitch()
+}
+
 export type PrepareActiveWalletSwitchOptions = {
   signal?: AbortSignal
   onPhase?: WalletSwitchPhaseReporter
@@ -58,6 +74,8 @@ export async function prepareActiveWalletSwitch(
   if (walletSwitchIsLoadingTarget(walletId)) {
     return
   }
+
+  await ensureWalletSwitchCanStart()
 
   const signal = options.signal ?? startNetworkSwitch()
   const destinationWalletName = walletSwitchDisplayName(options.destinationWalletName)
@@ -96,8 +114,10 @@ async function runQueuedWalletSwitch(
       savingPreviousWalletMessage(options.outgoingWalletName ?? ''),
     )
   }
+  if (walletSwitchStoppedBecauseLocked()) return
   await persistOutgoingOnchainChangesetForWalletChange()
   if (networkSwitchWasAborted(signal)) return
+  if (walletSwitchStoppedBecauseLocked()) return
 
   reportWalletSwitchPhase(
     signal,
@@ -120,6 +140,24 @@ async function runQueuedWalletSwitch(
   await awaitRailReconcilerIdle()
   if (await restoreOutgoingWalletIfAborted(signal, outgoing)) return
   dropLeftoverLayer2Sessions()
+}
+
+async function ensureSecretsSessionForWalletSwitch(): Promise<void> {
+  if (await isWalletSecretsSessionActive()) return
+
+  const restored = await restoreNearZeroSecretsSessionForOperation()
+  if (!restored || !(await isWalletSecretsSessionActive())) {
+    throw new NearZeroWalletSwitchRestoreError()
+  }
+}
+
+function assertWalletSwitchOffered(): void {
+  if (walletIsUnlockedOrSyncing(useWalletStore.getState().walletStatus)) return
+  throw new WalletUnlockRequiredError()
+}
+
+function walletSwitchStoppedBecauseLocked(): boolean {
+  return !walletIsUnlockedOrSyncing(useWalletStore.getState().walletStatus)
 }
 
 function reportWalletSwitchPhase(

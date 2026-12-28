@@ -30,6 +30,7 @@ vi.mock('@/db/hooks', async (importOriginal) => ({
 }))
 
 vi.mock('@/lib/wallet/prepare-active-wallet-switch', () => ({
+  ensureWalletSwitchCanStart: async () => undefined,
   prepareActiveWalletSwitch: vi.fn(),
 }))
 

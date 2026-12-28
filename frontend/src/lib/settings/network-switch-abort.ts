@@ -23,6 +23,11 @@ export function startNetworkSwitch(): AbortSignal {
   return controller.signal
 }
 
+/** Abort an in-flight network or wallet switch without starting a replacement. */
+export function abortInFlightNetworkOrWalletSwitch(): void {
+  activeNetworkSwitchController?.abort()
+}
+
 /**
  * Run one network, address-type, or wallet switch at a time. The writer lock is
  * reentrant for every caller while it is held, so a newer switch would
@@ -96,6 +101,12 @@ export function walletSwitchIsLoadingTarget(walletId: number): boolean {
 /** Resolves once the tracked wallet switch settles, whether it succeeded or not. */
 export function awaitInFlightWalletSwitch(): Promise<void> {
   return activeWalletSwitch?.settled ?? Promise.resolve()
+}
+
+/** Resolves once any tracked network or wallet switch has settled. */
+export async function awaitInFlightNetworkOrWalletSwitch(): Promise<void> {
+  await awaitInFlightWalletSwitch()
+  await awaitInFlightNetworkSwitch()
 }
 
 /**

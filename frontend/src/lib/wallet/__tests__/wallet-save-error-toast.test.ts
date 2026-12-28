@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
 import { ArkadeSaveBlockingLockError } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator'
+import { NearZeroWalletSwitchRestoreError } from '@/lib/wallet/prepare-active-wallet-switch'
 import {
   reportOnchainSaveBlockingLock,
   reportWalletSaveBlockingLock,
@@ -45,5 +46,13 @@ describe('wallet-save-error-toast', () => {
     reportWalletSwitchError(new Error('target load failed'))
 
     expect(toast.error).toHaveBeenCalledWith('target load failed')
+  })
+
+  it('failed near-zero restore toast does not ask for a password unlock', () => {
+    reportWalletSwitchError(new NearZeroWalletSwitchRestoreError())
+
+    expect(toast.error).toHaveBeenCalledWith(
+      'Could not restore the wallet session. Try again.',
+    )
   })
 })
