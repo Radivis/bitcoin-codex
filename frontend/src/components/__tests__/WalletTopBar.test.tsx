@@ -19,6 +19,7 @@ import { createTestQueryClient } from '@/test-utils/test-utils'
 import { useNearZeroSecurityStore } from '@/stores/nearZeroSecurityStore'
 import { usePostLockPrivacyRedirectStore } from '@/stores/postLockPrivacyRedirectStore'
 import { useWalletStore } from '@/stores/walletStore'
+import type { LockLifecycleSnapshot } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
 
 const dbState = vi.hoisted(() => ({
   wallets: [] as { walletId: number; name: string }[],
@@ -27,6 +28,25 @@ const dbState = vi.hoisted(() => ({
 
 const orchestrateLockMock = vi.hoisted(() => vi.fn())
 const unreadCountState = vi.hoisted(() => ({ count: 0 }))
+const lockLifecycleState = vi.hoisted(() => {
+  let snapshot: LockLifecycleSnapshot = { phase: 'no-lock', operation: 'none' }
+  const listeners = new Set<(next: LockLifecycleSnapshot) => void>()
+  return {
+    getSnapshot: () => snapshot,
+    setSnapshot: (next: LockLifecycleSnapshot) => {
+      snapshot = next
+      for (const listener of listeners) {
+        listener(next)
+      }
+    },
+    subscribe: (listener: (next: LockLifecycleSnapshot) => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+})
 
 vi.mock('@/db/hooks', () => ({
   useWallets: () => ({ data: dbState.wallets }),
@@ -39,6 +59,18 @@ vi.mock('@/db/hooks', () => ({
 vi.mock('@/lib/wallet/lifecycle/lock-lifecycle-orchestrator', () => ({
   orchestrateLock: orchestrateLockMock,
 }))
+
+vi.mock('@/hooks/useLockLifecycleSnapshot', async () => {
+  const { useSyncExternalStore } = await import('react')
+  return {
+    useLockLifecycleSnapshot: () =>
+      useSyncExternalStore(
+        lockLifecycleState.subscribe,
+        lockLifecycleState.getSnapshot,
+        lockLifecycleState.getSnapshot,
+      ),
+  }
+})
 
 vi.mock('@/db/database', () => ({
   ensureSchemaAndDataMigrated: async () => undefined,
@@ -151,6 +183,7 @@ describe('WalletTopBar', () => {
       networkMode: 'testnet',
       loadedDescriptorWallet: null,
     })
+    lockLifecycleState.setSnapshot({ phase: 'no-lock', operation: 'none' })
     usePostLockPrivacyRedirectStore.getState().dismissPrivacyRedirectBanner()
     useNearZeroSecurityStore.setState({ active: false })
     document.title = ''
@@ -308,6 +341,79 @@ describe('WalletTopBar', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Unlock Wallet' })).not.toBeInTheDocument()
     expect(await screen.findByText('Receive page')).toBeInTheDocument()
+  })
+
+  it('rotates the header lock icon clockwise while lock is in progress', async () => {
+    useWalletStore.setState({ walletStatus: 'unlocked', activeWalletId: 1 })
+    lockLifecycleState.setSnapshot({ phase: 'unlocked', operation: 'locking' })
+    await renderTopBar()
+
+    const lockIcon = screen
+      .getByRole('button', { name: 'Lock Wallet' })
+      .querySelector('.lucide-lock-keyhole-open')
+    expect(lockIcon).toHaveClass('wallet-lock-icon--locking')
+  })
+
+  it('rotates the header lock icon counterclockwise while lock phase is unlocking', async () => {
+    useWalletStore.setState({ walletStatus: 'locked', activeWalletId: 1 })
+    lockLifecycleState.setSnapshot({ phase: 'unlocking', operation: 'manual_unlock' })
+    await renderTopBar()
+
+    const lockIcon = screen
+      .getByRole('button', { name: 'Unlock wallet' })
+      .querySelector('.lucide-lock-keyhole')
+    expect(lockIcon).toHaveClass('wallet-lock-icon--unlocking')
+  })
+
+  it('does not spin the header lock icon after unlock when wallet data is still loading', async () => {
+    useWalletStore.setState({ walletStatus: 'unlocked', activeWalletId: 1 })
+    lockLifecycleState.setSnapshot({ phase: 'unlocked', operation: 'manual_unlock' })
+    await renderTopBar()
+
+    const lockIcon = screen
+      .getByRole('button', { name: 'Lock Wallet' })
+      .querySelector('.lucide-lock-keyhole-open')
+    expect(lockIcon).not.toHaveClass('wallet-lock-icon--unlocking')
+    expect(lockIcon).not.toHaveClass('wallet-lock-icon--locking')
+  })
+
+  it('does not spin the header lock icon when the unlock dialog is merely open', async () => {
+    const user = userEvent.setup()
+    useWalletStore.setState({ walletStatus: 'locked', activeWalletId: 1 })
+    lockLifecycleState.setSnapshot({ phase: 'locked', operation: 'none' })
+    await renderTopBar()
+
+    await user.click(screen.getByRole('button', { name: 'Unlock wallet' }))
+
+    expect(screen.getByRole('dialog', { name: 'Unlock Wallet' })).toBeInTheDocument()
+    const lockIcon = screen
+      .getByRole('button', { name: 'Unlock wallet' })
+      .querySelector('.lucide-lock-keyhole')
+    expect(lockIcon).not.toHaveClass('wallet-lock-icon--unlocking')
+    expect(lockIcon).not.toHaveClass('wallet-lock-icon--locking')
+  })
+
+  it('does not spin the header lock icon when the wallet is idle locked or unlocked', async () => {
+    useWalletStore.setState({ walletStatus: 'locked', activeWalletId: 1 })
+    lockLifecycleState.setSnapshot({ phase: 'locked', operation: 'none' })
+    const { unmount } = await renderTopBar()
+
+    const lockedIcon = screen
+      .getByRole('button', { name: 'Unlock wallet' })
+      .querySelector('.lucide-lock-keyhole')
+    expect(lockedIcon).not.toHaveClass('wallet-lock-icon--unlocking')
+    expect(lockedIcon).not.toHaveClass('wallet-lock-icon--locking')
+    unmount()
+
+    useWalletStore.setState({ walletStatus: 'unlocked', activeWalletId: 1 })
+    lockLifecycleState.setSnapshot({ phase: 'unlocked', operation: 'none' })
+    await renderTopBar()
+
+    const unlockedIcon = screen
+      .getByRole('button', { name: 'Lock Wallet' })
+      .querySelector('.lucide-lock-keyhole-open')
+    expect(unlockedIcon).not.toHaveClass('wallet-lock-icon--unlocking')
+    expect(unlockedIcon).not.toHaveClass('wallet-lock-icon--locking')
   })
 
   it('hides the lock when there is no wallet', async () => {

@@ -18,8 +18,10 @@ import { DRAWER_NETWORK_LABELS } from '@/components/design/network-drawer-labels
 import { WalletUnlock } from '@/components/WalletUnlock'
 import { InfomodeWrapper } from '@/components/infomode/InfomodeWrapper'
 import { usePostLockWalletReturn } from '@/hooks/usePostLockWalletReturn'
+import { useLockLifecycleSnapshot } from '@/hooks/useLockLifecycleSnapshot'
 import { useWallet, useWallets } from '@/db/hooks'
 import { orchestrateLock } from '@/lib/wallet/lifecycle/lock-lifecycle-orchestrator'
+import type { LockLifecycleSnapshot } from '@/lib/wallet/lifecycle/lock-lifecycle-types'
 import { reportWalletSaveBlockingLock } from '@/lib/wallet/wallet-save-error-toast'
 import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
 import { cn } from '@/lib/shared/utils'
@@ -34,6 +36,19 @@ const topBarHitTargetClassName = cn(
   'design-ui inline-flex size-12 shrink-0 items-center justify-center rounded-full text-[var(--design-text-regular)]',
   designFocusClassName,
 )
+
+const LOCK_ICON_LOCKING_CLASS_NAME = 'wallet-lock-icon--locking'
+const LOCK_ICON_UNLOCKING_CLASS_NAME = 'wallet-lock-icon--unlocking'
+
+function lockIconMotionClassName(lockLifecycle: LockLifecycleSnapshot): string | undefined {
+  if (lockLifecycle.phase === 'unlocking') {
+    return LOCK_ICON_UNLOCKING_CLASS_NAME
+  }
+  if (lockLifecycle.operation === 'locking' || lockLifecycle.phase === 'locking') {
+    return LOCK_ICON_LOCKING_CLASS_NAME
+  }
+  return undefined
+}
 
 export type WalletTopBarProps = {
   sideDrawerOpen: boolean
@@ -61,6 +76,7 @@ export function WalletTopBar({
   const committedNetwork = useWalletStore(selectCommittedNetworkMode)
   const activeWalletId = useWalletStore((walletState) => walletState.activeWalletId)
   const walletStatus = useWalletStore((walletState) => walletState.walletStatus)
+  const lockLifecycle = useLockLifecycleSnapshot()
   const { data: wallets } = useWallets()
   const { data: activeWalletRow, isSuccess: activeWalletLoaded } = useWallet(activeWalletId)
   const walletDisplayName =
@@ -74,6 +90,7 @@ export function WalletTopBar({
   const showLock = activeWalletId !== null
   const showWalletCapsule = showNetwork || showWalletSwitcher || showLock
   const unreadCount = useUnreadInboxCount()
+  const lockIconClassName = cn('size-6', lockIconMotionClassName(lockLifecycle))
 
   useEffect(() => {
     document.title =
@@ -167,9 +184,9 @@ export function WalletTopBar({
                     className={topBarHitTargetClassName}
                   >
                     {walletIsOpen ? (
-                      <LockKeyholeOpen className="size-6" aria-hidden />
+                      <LockKeyholeOpen className={lockIconClassName} aria-hidden />
                     ) : (
-                      <LockKeyhole className="size-6" aria-hidden />
+                      <LockKeyhole className={lockIconClassName} aria-hidden />
                     )}
                   </button>
                 </InfomodeWrapper>
