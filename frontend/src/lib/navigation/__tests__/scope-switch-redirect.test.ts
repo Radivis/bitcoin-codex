@@ -7,7 +7,9 @@ import {
   LAB_INDEX_PATH,
   WALLET_DASHBOARD_PATH,
 } from '@/lib/navigation/scope-switch-redirect'
+import { useReceiveStore } from '@/stores/receiveStore'
 import { useSendStore } from '@/stores/sendStore'
+import type { LightningInvoice } from '@/stores/lightningStore'
 
 function seedUnconfirmedSendReview(): void {
   useSendStore.setState({
@@ -17,6 +19,28 @@ function seedUnconfirmedSendReview(): void {
     psbt: 'cHNidA==',
     reviewFeeSats: 200,
     reviewChangeSats: 500,
+  })
+}
+
+const PREVIOUS_BOLT11 = 'lnbc1previouswalletinvoice'
+
+function previousInvoice(): LightningInvoice {
+  return {
+    bolt11: PREVIOUS_BOLT11,
+    paymentHash: 'hash-previous',
+    amountSats: 1000,
+    description: 'previous wallet',
+    expirySeconds: 3600,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    status: 'pending',
+  }
+}
+
+function seedPreviousLightningInvoice(): void {
+  const invoice = previousInvoice()
+  useReceiveStore.setState({
+    activeInvoice: invoice,
+    sessionInvoices: [invoice],
   })
 }
 
@@ -102,68 +126,87 @@ describe('destinationAfterUserInitiatedScopeSwitch', () => {
 describe('applyUserInitiatedScopeSwitchRedirect', () => {
   beforeEach(() => {
     useSendStore.getState().reset()
+    useReceiveStore.setState({ activeInvoice: null, sessionInvoices: [] })
   })
 
-  it('clears unconfirmed Send review and navigates from Send on a wallet switch', () => {
+  it('navigates from Send on a wallet switch', async () => {
     const navigate = vi.fn()
-    seedUnconfirmedSendReview()
     registerAppRouter({
       state: { location: { pathname: '/wallet/send' } },
       navigate,
     })
 
-    applyUserInitiatedScopeSwitchRedirect({ kind: 'wallet' })
+    await applyUserInitiatedScopeSwitchRedirect({ kind: 'wallet' })
 
     expect(navigate).toHaveBeenCalledWith({ to: WALLET_DASHBOARD_PATH })
-    expect(useSendStore.getState().step).toBe(1)
-    expect(useSendStore.getState().recipient).toBe('')
-    expect(useSendStore.getState().psbt).toBeNull()
-    expect(useSendStore.getState().reviewFeeSats).toBeNull()
   })
 
-  it('clears unconfirmed Send review and navigates from Send on a live network switch', () => {
+  it('navigates from Receive on a live network switch', async () => {
     const navigate = vi.fn()
-    seedUnconfirmedSendReview()
     registerAppRouter({
       state: { location: { pathname: '/wallet/receive' } },
       navigate,
     })
 
-    applyUserInitiatedScopeSwitchRedirect({ kind: 'network', targetNetwork: 'mutinynet' })
+    await applyUserInitiatedScopeSwitchRedirect({
+      kind: 'network',
+      targetNetwork: 'mutinynet',
+    })
 
     expect(navigate).toHaveBeenCalledWith({ to: WALLET_DASHBOARD_PATH })
-    expect(useSendStore.getState().step).toBe(1)
-    expect(useSendStore.getState().amount).toBe('')
   })
 
-  it('navigates to Lab index when the user selects Labnet', () => {
+  it('navigates to Lab index when the user selects Labnet', async () => {
     const navigate = vi.fn()
-    seedUnconfirmedSendReview()
     registerAppRouter({
       state: { location: { pathname: '/wallet/send' } },
       navigate,
     })
 
-    applyUserInitiatedScopeSwitchRedirect({ kind: 'network', targetNetwork: 'lab' })
+    await applyUserInitiatedScopeSwitchRedirect({
+      kind: 'network',
+      targetNetwork: 'lab',
+    })
 
     expect(navigate).toHaveBeenCalledWith({ to: LAB_INDEX_PATH })
-    expect(useSendStore.getState().step).toBe(1)
   })
 
-  it('does not navigate when already on Dashboard', () => {
+  it('redirect navigates without clearing scoped UI', async () => {
+    const navigate = vi.fn()
+    seedUnconfirmedSendReview()
+    seedPreviousLightningInvoice()
+    registerAppRouter({
+      state: { location: { pathname: '/wallet/send' } },
+      navigate,
+    })
+
+    await applyUserInitiatedScopeSwitchRedirect({ kind: 'wallet' })
+
+    expect(navigate).toHaveBeenCalledWith({ to: WALLET_DASHBOARD_PATH })
+    expect(useSendStore.getState().step).toBe(2)
+    expect(useSendStore.getState().recipient).toBe('tb1qwalletb')
+    expect(useReceiveStore.getState().activeInvoice?.bolt11).toBe(PREVIOUS_BOLT11)
+  })
+
+  it('does not navigate when already on Dashboard', async () => {
     const navigate = vi.fn()
     registerAppRouter({
       state: { location: { pathname: '/wallet' } },
       navigate,
     })
 
-    applyUserInitiatedScopeSwitchRedirect({ kind: 'wallet' })
+    await applyUserInitiatedScopeSwitchRedirect({ kind: 'wallet' })
 
     expect(navigate).not.toHaveBeenCalled()
   })
 })
 
 describe('clearStaleUiAfterCommittedScopeSwitch', () => {
+  beforeEach(() => {
+    useSendStore.getState().reset()
+    useReceiveStore.setState({ activeInvoice: null, sessionInvoices: [] })
+  })
+
   it('clears unconfirmed Send review state', () => {
     seedUnconfirmedSendReview()
     clearStaleUiAfterCommittedScopeSwitch()
@@ -176,5 +219,12 @@ describe('clearStaleUiAfterCommittedScopeSwitch', () => {
         reviewFeeSats: null,
       }),
     )
+  })
+
+  it('committed scope clear drops Lightning receive invoices', () => {
+    seedPreviousLightningInvoice()
+    clearStaleUiAfterCommittedScopeSwitch()
+    expect(useReceiveStore.getState().activeInvoice).toBeNull()
+    expect(useReceiveStore.getState().sessionInvoices).toEqual([])
   })
 })

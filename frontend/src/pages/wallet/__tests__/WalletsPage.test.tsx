@@ -19,6 +19,7 @@ import {
 import { useWalletStore } from '@/stores/walletStore'
 import { resetWalletSwitchUiStoreForTests } from '@/stores/walletSwitchUiStore'
 import { savingPreviousWalletMessage } from '@/lib/wallet/wallet-switch-status-messages'
+import { registerAppRouter } from '@/lib/shared/app-router'
 
 const walletListState = vi.hoisted(() => ({
   wallets: [] as { walletId: number; name: string; createdAt: string }[],
@@ -305,6 +306,39 @@ describe('WalletsPage', () => {
       )
     })
     expect(useWalletStore.getState().activeWalletId).toBe(2)
+    expect(router.state.location.pathname).toBe('/wallet/management')
+    expect(router.state.location.search).toEqual({ openDelete: true })
+  })
+
+  it('delete-intent stays on Management when Dashboard redirect is delayed', async () => {
+    const user = userEvent.setup()
+    prepareActiveWalletSwitchMock.mockImplementation(async (walletId: number) => {
+      useWalletStore.setState({ activeWalletId: walletId })
+    })
+    const router = renderWalletsPage()
+    const originalNavigate = router.navigate.bind(router)
+    let releaseDashboardNavigate = () => {}
+    const dashboardNavigateGate = new Promise<void>((resolve) => {
+      releaseDashboardNavigate = resolve
+    })
+    registerAppRouter({
+      state: router.state,
+      navigate: async (opts) => {
+        if (opts.to === '/wallet') {
+          await dashboardNavigateGate
+        }
+        return originalNavigate(opts)
+      },
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Delete wallet Beta' }))
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/wallet/management')
+    })
+    expect(router.state.location.search).toEqual({ openDelete: true })
+    releaseDashboardNavigate()
+    await dashboardNavigateGate
     expect(router.state.location.pathname).toBe('/wallet/management')
     expect(router.state.location.search).toEqual({ openDelete: true })
   })

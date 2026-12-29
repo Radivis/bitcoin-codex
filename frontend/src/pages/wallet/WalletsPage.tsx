@@ -32,7 +32,7 @@ export function WalletsPage() {
     mutateAsync: switchActiveWallet,
     isSwitching,
     statusLine,
-  } = useActiveWalletSwitchMutation()
+  } = useActiveWalletSwitchMutation({ redirectAfterCommit: false })
 
   const handleSelectWallet = async (walletId: number) => {
     if (walletSwitchIsLoadingTarget(walletId)) {

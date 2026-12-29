@@ -1,5 +1,6 @@
 import { pathnameIsWalletRoute, pathnameIsWalletSetupRoute } from '@/lib/shared/pathname-is-wallet-route'
 import { getAppRouter } from '@/lib/shared/app-router'
+import { useReceiveStore } from '@/stores/receiveStore'
 import { useSendStore } from '@/stores/sendStore'
 import type { NetworkMode } from '@/stores/walletStore'
 
@@ -56,15 +57,18 @@ export function destinationAfterUserInitiatedScopeSwitch(
   return { action: 'none' }
 }
 
-/** Drop Send review/draft so a later visit cannot confirm the previous wallet's tx. */
+/**
+ * Drop Send review and Lightning receive invoices so a later visit cannot
+ * confirm or display the previous wallet, network, or address type.
+ */
 export function clearStaleUiAfterCommittedScopeSwitch(): void {
   useSendStore.getState().reset()
+  useReceiveStore.getState().reset()
 }
 
-export function applyUserInitiatedScopeSwitchRedirect(
+export async function applyUserInitiatedScopeSwitchRedirect(
   scopeSwitch: UserInitiatedScopeSwitch,
-): void {
-  clearStaleUiAfterCommittedScopeSwitch()
+): Promise<void> {
   const appRouter = getAppRouter()
   if (appRouter == null) return
   const redirect = destinationAfterUserInitiatedScopeSwitch(
@@ -72,6 +76,6 @@ export function applyUserInitiatedScopeSwitchRedirect(
     scopeSwitch,
   )
   if (redirect.action === 'navigate') {
-    void appRouter.navigate({ to: redirect.to })
+    await appRouter.navigate({ to: redirect.to })
   }
 }

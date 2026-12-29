@@ -128,7 +128,11 @@ export function switchToLabNetwork(params: SwitchToLabNetworkParams): Promise<bo
   useDashboardStore.getState().beginNetworkSwitchLoading(signal, 'lab', true)
   const labSwitch = enqueueNetworkSwitch(async () => {
     try {
-      return await switchToLabNetworkNow({ ...params, signal })
+      const switchedToLab = await switchToLabNetworkNow({ ...params, signal })
+      if (switchedToLab && !networkSwitchWasAborted(signal)) {
+        clearStaleUiAfterCommittedScopeSwitch()
+      }
+      return switchedToLab
     } finally {
       useDashboardStore.getState().endDashboardSwitchLoading(signal)
     }
@@ -171,7 +175,6 @@ export async function switchToLabNetworkNow(
     if (!walletIsUnlockedOrSyncing(walletStatus)) {
       useWalletStore.getState().setNetworkMode('lab')
     }
-    clearStaleUiAfterCommittedScopeSwitch()
     return true
   } catch (err) {
     toast.error(errorMessage(err) || 'Failed to start lab')

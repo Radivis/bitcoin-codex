@@ -66,7 +66,7 @@ export function useDescriptorWalletSwitchMutation(switchContext: DescriptorWalle
             signal,
           })
           if (!signal.aborted) {
-            applyUserInitiatedScopeSwitchRedirect({
+            await applyUserInitiatedScopeSwitchRedirect({
               kind: 'network',
               targetNetwork,
             })

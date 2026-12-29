@@ -7,6 +7,8 @@ import {
 } from '@/lib/settings/network-switch-abort'
 import { useWalletStore } from '@/stores/walletStore'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import { useReceiveStore } from '@/stores/receiveStore'
+import type { LightningInvoice } from '@/stores/lightningStore'
 import { OnchainSaveBlockingLockError } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
 import { ArkadeSaveBlockingLockError } from '@/lib/wallet/lifecycle/arkade-save-lifecycle-orchestrator'
 import { LightningSaveBlockingLockError } from '@/lib/wallet/lifecycle/lightning-save-lifecycle-orchestrator'
@@ -201,6 +203,7 @@ describe('prepareActiveWalletSwitch', () => {
     vi.clearAllMocks()
     mockAwaitInFlightWalletSecretsWrites.mockResolvedValue(undefined)
     useDashboardStore.setState({ dashboardSwitchLoading: null })
+    useReceiveStore.setState({ activeInvoice: null, sessionInvoices: [] })
     mockWrapUpOnchainBeforeDescriptorSwitch.mockResolvedValue(undefined)
     mockShouldSkipOutgoingDescriptorSaveOnSyncError.mockReturnValue(false)
     mockOutgoingChangesetPersistScope.mockImplementation((scope: unknown) => scope)
@@ -335,6 +338,43 @@ describe('prepareActiveWalletSwitch', () => {
     expect(mockSetActiveWallet).not.toHaveBeenCalled()
     expect(walletStoreState.activeWalletId).toBe(1)
     expect(mockWrapUpOnchainBeforeDescriptorSwitch).not.toHaveBeenCalled()
+  })
+
+  it('committed wallet switch clears Lightning receive invoices', async () => {
+    const invoice: LightningInvoice = {
+      bolt11: 'lnbc1previouswalletinvoice',
+      paymentHash: 'hash-previous',
+      amountSats: 1000,
+      description: 'previous wallet',
+      expirySeconds: 3600,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'pending',
+    }
+    useReceiveStore.setState({ activeInvoice: invoice, sessionInvoices: [invoice] })
+
+    await prepareActiveWalletSwitch(42)
+
+    expect(useReceiveStore.getState().activeInvoice).toBeNull()
+    expect(useReceiveStore.getState().sessionInvoices).toEqual([])
+  })
+
+  it('aborted wallet switch keeps Lightning receive invoices', async () => {
+    const invoice: LightningInvoice = {
+      bolt11: 'lnbc1previouswalletinvoice',
+      paymentHash: 'hash-previous',
+      amountSats: 1000,
+      description: 'previous wallet',
+      expirySeconds: 3600,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'pending',
+    }
+    useReceiveStore.setState({ activeInvoice: invoice, sessionInvoices: [invoice] })
+    mockOrchestrateOnchainLoad.mockRejectedValueOnce(new Error('target load failed'))
+
+    await expect(prepareActiveWalletSwitch(42)).rejects.toThrow('target load failed')
+
+    expect(useReceiveStore.getState().activeInvoice?.bolt11).toBe(invoice.bolt11)
+    expect(useReceiveStore.getState().sessionInvoices).toHaveLength(1)
   })
 
   it('prepareActiveWalletSwitch loads the target wallet after changing id', async () => {

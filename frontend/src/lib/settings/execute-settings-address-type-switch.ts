@@ -11,6 +11,7 @@ import {
   networkSwitchWasAborted,
 } from '@/lib/settings/network-switch-abort'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import { clearStaleUiAfterCommittedScopeSwitch } from '@/lib/navigation/scope-switch-redirect'
 
 export type ExecuteSettingsAddressTypeSwitchParams = {
   targetAddressType: AddressType
@@ -62,8 +63,12 @@ async function runAddressTypeSwitch(
     } finally {
       useDashboardStore.getState().endDashboardSwitchLoading(loadingSignal)
     }
+    if (networkSwitchWasAborted(signal)) return
+    clearStaleUiAfterCommittedScopeSwitch()
     return
   }
 
+  if (networkSwitchWasAborted(signal)) return
   useWalletStore.getState().setAddressType(targetAddressType)
+  clearStaleUiAfterCommittedScopeSwitch()
 }

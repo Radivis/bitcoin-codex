@@ -99,8 +99,31 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
 }
 
+const NETWORK_SWITCH_STATUS_LINE =
+  /^(Switching network|Updating network|Loading wallet)/
+
+function headerNetworkButton(page: Page, networkButtonName: string): Locator {
+  const label = NETWORK_DRAWER_BUTTON_LABEL[networkButtonName] ?? networkButtonName
+  return page.getByRole('button', { name: `Network, ${label}` })
+}
+
 async function expectNetworkSwitchIdle(page: Page, timeout: number): Promise<void> {
-  await openNetworkDrawer(page)
+  await expect(page.getByRole('button', { name: /^Network,/ })).toBeVisible({
+    timeout,
+  })
+  await expect
+    .poll(
+      async () => {
+        await openNetworkDrawer(page)
+        return networkDrawer(page).getByText(NETWORK_SWITCH_STATUS_LINE).count()
+      },
+      { timeout },
+    )
+    .toBe(0)
+
+  // Lab routes disable every network row, including the committed Labnet row.
+  if (await settingsNetworkButton(page, 'Labnet').isDisabled()) return
+
   for (const name of SETTINGS_NETWORK_SWITCH_IDLE_BUTTONS) {
     await expect(settingsNetworkButton(page, name)).toBeEnabled({
       timeout,
@@ -128,7 +151,9 @@ export async function clickSettingsNetworkButton(
 
 /**
  * After selecting a network, waits until the switch finishes:
- * non–feature-gated network rows are enabled again. Then closes the drawer.
+ * the drawer no longer shows a switching status line, and non–feature-gated
+ * network rows are enabled again unless Lab has locked switching. Then closes
+ * the drawer.
  */
 export async function waitForSettingsNetworkSwitchComplete(
   page: Page,
@@ -164,12 +189,19 @@ export async function waitForSettingsAddressTypeSwitchComplete(
   })
 }
 
-/** Selected network drawer row uses DesignNavButton `data-status="selected"`. */
+/**
+ * A committed network switch updates the header label, then may leave the
+ * current wallet or Lab screen and close the network drawer. Wait for that
+ * header label first, then confirm the drawer row if it can be reopened.
+ */
 export async function waitForSettingsNetworkModeButtonSelected(
   page: Page,
   networkButtonName: string,
   timeout = 120_000,
 ): Promise<void> {
+  await expect(headerNetworkButton(page, networkButtonName)).toBeVisible({
+    timeout,
+  })
   await openNetworkDrawer(page)
   await expect(settingsNetworkButton(page, networkButtonName)).toHaveAttribute(
     'data-status',
