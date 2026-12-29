@@ -53,7 +53,7 @@ import { PostLockPrivacyBanner } from '@/components/PostLockPrivacyBanner'
 import { NoMnemonicBackupBanner } from '@/components/NoMnemonicBackupBanner'
 import { SqliteStorageUnavailableBanner } from '@/components/SqliteStorageUnavailableBanner'
 import { walletIsUnlockedOrSyncing } from '@/lib/wallet/wallet-unlocked-status'
-import { selectCommittedNetworkMode, useWalletStore } from '@/stores/walletStore'
+import { selectCommittedNetworkMode, useWalletStore, type NetworkMode } from '@/stores/walletStore'
 import { pathnameIsWalletSetupRoute } from '@/lib/shared/pathname-is-wallet-route'
 import { cn } from '@/lib/shared/utils'
 
@@ -502,6 +502,18 @@ export function WalletLayout({ children }: WalletLayoutProps) {
     }
   }
 
+  async function handleSelectNetwork(network: NetworkMode) {
+    try {
+      const selectionResult = await selectNetwork(network)
+      if (selectionResult !== 'committed') {
+        return
+      }
+      setNetworkDrawerOpen(false)
+    } catch {
+      // Keep the drawer open so the user can retry or pick another network.
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[var(--design-background)] text-foreground">
       <WalletTopBar
@@ -545,7 +557,9 @@ export function WalletLayout({ children }: WalletLayoutProps) {
           setNetworkDrawerOpen(true)
         }}
         onClose={() => setNetworkDrawerOpen(false)}
-        onSelectNetwork={selectNetwork}
+        onSelectNetwork={(network) => {
+          void handleSelectNetwork(network)
+        }}
         isSwitching={isSwitching}
         statusLine={statusLine}
         networkSwitchingLocked={isLabSectionPath(location.pathname)}

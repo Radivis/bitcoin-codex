@@ -121,6 +121,9 @@ async function expectNetworkSwitchIdle(page: Page, timeout: number): Promise<voi
     )
     .toBe(0)
 
+  // A committed switch closes the drawer, so reopen it before reading the rows.
+  await openNetworkDrawer(page)
+
   // Lab routes disable every network row, including the committed Labnet row.
   if (await settingsNetworkButton(page, 'Labnet').isDisabled()) return
 
@@ -152,8 +155,9 @@ export async function clickSettingsNetworkButton(
 /**
  * After selecting a network, waits until the switch finishes:
  * the drawer no longer shows a switching status line, and non–feature-gated
- * network rows are enabled again unless Lab has locked switching. Then closes
- * the drawer.
+ * network rows are enabled again unless Lab has locked switching. A committed
+ * switch closes the drawer, so this wait reopens it before reading those rows,
+ * then closes the drawer.
  */
 export async function waitForSettingsNetworkSwitchComplete(
   page: Page,

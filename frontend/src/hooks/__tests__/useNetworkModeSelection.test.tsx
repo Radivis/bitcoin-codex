@@ -10,7 +10,7 @@ import {
 import { useFeatureStore } from '@/stores/featureStore'
 import { useWalletStore } from '@/stores/walletStore'
 
-const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }))
+const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
 
 vi.mock('@/db/storage-adapter', () => ({
   sqliteStorage: {
@@ -22,8 +22,8 @@ vi.mock('@/db/storage-adapter', () => ({
 
 vi.mock('@/hooks/useDescriptorWalletSwitchMutation', () => ({
   useDescriptorWalletSwitchMutation: () => ({
-    mutate,
-    mutateAsync: vi.fn(),
+    mutate: vi.fn(),
+    mutateAsync,
     isSwitching: false,
     statusLine: null,
   }),
@@ -50,7 +50,8 @@ function NetworkSelectionHarness() {
 describe('useNetworkModeSelection', () => {
   beforeEach(() => {
     resetNetworkSwitchQueueForTests()
-    mutate.mockReset()
+    mutateAsync.mockReset()
+    mutateAsync.mockResolvedValue('committed')
   })
 
   it('shows the mainnet toast and does not switch when mainnet access is off', async () => {
@@ -68,7 +69,7 @@ describe('useNetworkModeSelection', () => {
     expect(toast.info).toHaveBeenCalledWith(
       'Activate Mainnet access in Settings → Features before selecting Mainnet.',
     )
-    expect(mutate).not.toHaveBeenCalled()
+    expect(mutateAsync).not.toHaveBeenCalled()
   })
 
   it('selecting the committed network while a wallet switch runs starts a network switch', async () => {
@@ -84,7 +85,7 @@ describe('useNetworkModeSelection', () => {
 
     await user.click(screen.getByRole('button', { name: 'Pick testnet' }))
 
-    expect(mutate).toHaveBeenCalledWith('testnet')
+    expect(mutateAsync).toHaveBeenCalledWith('testnet')
   })
 
   it('selecting the committed network while idle does not start a network switch', async () => {
@@ -99,6 +100,6 @@ describe('useNetworkModeSelection', () => {
 
     await user.click(screen.getByRole('button', { name: 'Pick testnet' }))
 
-    expect(mutate).not.toHaveBeenCalled()
+    expect(mutateAsync).not.toHaveBeenCalled()
   })
 })

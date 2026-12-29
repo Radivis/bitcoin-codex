@@ -8,38 +8,50 @@ import {
 
 type PendingUnlockAction = () => void | Promise<void>
 
+type PendingUnlock = {
+  action: PendingUnlockAction
+  settle: () => void
+}
+
 export function useRequireUnlockedWallet(): {
-  runWhenUnlocked: (action: PendingUnlockAction) => void
+  runWhenUnlocked: (action: PendingUnlockAction) => Promise<void>
   unlockDialog: ReactNode
 } {
   const [showUnlockDialog, setShowUnlockDialog] = useState(false)
-  const pendingActionRef = useRef<PendingUnlockAction | null>(null)
+  const pendingUnlockRef = useRef<PendingUnlock | null>(null)
 
-  const runPendingAction = useCallback(() => {
-    const pendingAction = pendingActionRef.current
-    pendingActionRef.current = null
-    if (pendingAction != null) {
-      void Promise.resolve(pendingAction())
+  const settlePendingUnlock = useCallback((runAction: boolean) => {
+    const pendingUnlock = pendingUnlockRef.current
+    pendingUnlockRef.current = null
+    if (pendingUnlock == null) return
+    if (!runAction) {
+      pendingUnlock.settle()
+      return
     }
+    void Promise.resolve(pendingUnlock.action()).finally(() => {
+      pendingUnlock.settle()
+    })
   }, [])
 
   const runWhenUnlocked = useCallback(
-    (action: PendingUnlockAction) => {
+    async (action: PendingUnlockAction) => {
       if (isWalletReadyForSecretsAccess()) {
-        void Promise.resolve(action())
+        await action()
         return
       }
 
-      void ensureWalletUnlockedForAction()
-        .then(() => action())
-        .catch((error) => {
-          if (error instanceof WalletUnlockRequiredError) {
-            pendingActionRef.current = action
-            setShowUnlockDialog(true)
-            return
-          }
+      try {
+        await ensureWalletUnlockedForAction()
+        await action()
+      } catch (error) {
+        if (!(error instanceof WalletUnlockRequiredError)) {
           throw error
+        }
+        await new Promise<void>((resolve) => {
+          pendingUnlockRef.current = { action, settle: resolve }
+          setShowUnlockDialog(true)
         })
+      }
     },
     [],
   )
@@ -47,12 +59,12 @@ export function useRequireUnlockedWallet(): {
   const unlockDialog = showUnlockDialog ? (
     <WalletUnlock
       onDismiss={() => {
-        pendingActionRef.current = null
+        settlePendingUnlock(false)
         setShowUnlockDialog(false)
       }}
       onUnlockSuccess={() => {
         setShowUnlockDialog(false)
-        runPendingAction()
+        settlePendingUnlock(true)
       }}
     />
   ) : null

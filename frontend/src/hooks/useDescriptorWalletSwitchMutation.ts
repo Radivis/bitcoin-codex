@@ -13,6 +13,7 @@ import {
 } from '@/lib/settings/network-switch-status-messages'
 
 export type DescriptorWalletSwitchContext = 'network' | 'addressType'
+export type DescriptorWalletSwitchMutationResult = 'committed' | 'aborted'
 
 function abortSignalForSwitch(
   switchContext: DescriptorWalletSwitchContext,
@@ -29,7 +30,7 @@ export function useDescriptorWalletSwitchMutation(
   switchContext: 'network',
 ): {
   mutate: (target: NetworkMode) => void
-  mutateAsync: (target: NetworkMode) => Promise<void>
+  mutateAsync: (target: NetworkMode) => Promise<DescriptorWalletSwitchMutationResult>
   isSwitching: boolean
   statusLine: string | null
 }
@@ -37,7 +38,7 @@ export function useDescriptorWalletSwitchMutation(
   switchContext: 'addressType',
 ): {
   mutate: (target: AddressType) => void
-  mutateAsync: (target: AddressType) => Promise<void>
+  mutateAsync: (target: AddressType) => Promise<DescriptorWalletSwitchMutationResult>
   isSwitching: boolean
   statusLine: string | null
 }
@@ -51,7 +52,9 @@ export function useDescriptorWalletSwitchMutation(switchContext: DescriptorWalle
     useIsFetching({ queryKey: [...activeWalletLoadQueryKeyPrefix] }) > 0
 
   const runSwitch = useCallback(
-    async (target: NetworkMode | AddressType) => {
+    async (
+      target: NetworkMode | AddressType,
+    ): Promise<DescriptorWalletSwitchMutationResult> => {
       const signal = abortSignalForSwitch(switchContext, addressTypeSwitchAbortRef)
       const onPhase = (message: string) => {
         if (signal.aborted) return
@@ -65,19 +68,19 @@ export function useDescriptorWalletSwitchMutation(switchContext: DescriptorWalle
             onPhase,
             signal,
           })
-          if (!signal.aborted) {
-            await applyUserInitiatedScopeSwitchRedirect({
-              kind: 'network',
-              targetNetwork,
-            })
-          }
-        } else {
-          await executeSettingsAddressTypeSwitch({
-            targetAddressType: target as AddressType,
-            onPhase,
-            signal,
+          if (signal.aborted) return 'aborted'
+          await applyUserInitiatedScopeSwitchRedirect({
+            kind: 'network',
+            targetNetwork,
           })
+          return 'committed'
         }
+        await executeSettingsAddressTypeSwitch({
+          targetAddressType: target as AddressType,
+          onPhase,
+          signal,
+        })
+        return signal.aborted ? 'aborted' : 'committed'
       } finally {
         if (!signal.aborted) setSwitchPhaseMessage(null)
       }

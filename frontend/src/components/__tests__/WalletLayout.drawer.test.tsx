@@ -44,8 +44,10 @@ const walletListState = vi.hoisted(() => ({
 }))
 
 const prepareActiveWalletSwitchMock = vi.hoisted(() => vi.fn())
+const executeNetworkSwitchMock = vi.hoisted(() => vi.fn())
 const unreadCountState = vi.hoisted(() => ({ count: 0 }))
 const toastErrorMock = vi.hoisted(() => vi.fn())
+const toastInfoMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/db/hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/db/hooks')>()),
@@ -70,9 +72,14 @@ vi.mock('@/lib/wallet/prepare-active-wallet-switch', async () => {
   }
 })
 
+vi.mock('@/lib/settings/network-mode-switch', () => ({
+  executeNetworkSwitch: (params: unknown) => executeNetworkSwitchMock(params),
+}))
+
 vi.mock('sonner', () => ({
   toast: {
     error: toastErrorMock,
+    info: toastInfoMock,
     success: vi.fn(),
   },
 }))
@@ -130,6 +137,16 @@ function renderSetupLayout() {
   })
 
   return render(<RouterProvider router={router} />)
+}
+
+function renderUnlockedSettingsLayout() {
+  useWalletStore.setState({
+    walletStatus: 'unlocked',
+    activeWalletId: 1,
+    networkMode: 'testnet',
+    loadedDescriptorWallet: null,
+  })
+  return renderLayoutAt('/settings')
 }
 
 function renderLayoutAt(initialPath: string) {
@@ -197,11 +214,15 @@ describe('WalletLayout side drawer', () => {
     resetWalletSwitchUiStoreForTests()
     prepareActiveWalletSwitchMock.mockReset()
     prepareActiveWalletSwitchMock.mockResolvedValue(undefined)
+    executeNetworkSwitchMock.mockReset()
+    executeNetworkSwitchMock.mockResolvedValue(undefined)
     toastErrorMock.mockReset()
+    toastInfoMock.mockReset()
     unreadCountState.count = 0
     useFeatureStore.setState({
       isSecurityNoticesEnabled: true,
       isAnnouncementsEnabled: false,
+      isMainnetAccessEnabled: false,
     })
   })
 
@@ -675,6 +696,122 @@ describe('WalletLayout side drawer', () => {
       2,
     )
     releaseSwitch()
+  })
+
+  it('successful network switch from Settings closes the network drawer', async () => {
+    const user = userEvent.setup()
+    renderUnlockedSettingsLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Network, Testnet 4' }))
+    await user.click(screen.getByRole('button', { name: 'Signet' }))
+
+    await waitFor(() => {
+      expect(executeNetworkSwitchMock).toHaveBeenCalledWith(
+        expect.objectContaining({ targetNetwork: 'signet' }),
+      )
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Network' })).not.toBeInTheDocument()
+    })
+    expect(screen.getByText('settings')).toBeInTheDocument()
+  })
+
+  it('network drawer stays open while a switch is running', async () => {
+    const user = userEvent.setup()
+    let releaseSwitch = () => {}
+    executeNetworkSwitchMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseSwitch = resolve
+        }),
+    )
+    renderUnlockedSettingsLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Network, Testnet 4' }))
+    await user.click(screen.getByRole('button', { name: 'Signet' }))
+
+    await waitFor(() => {
+      expect(executeNetworkSwitchMock).toHaveBeenCalled()
+    })
+    expect(screen.getByRole('dialog', { name: 'Network' })).toBeInTheDocument()
+    releaseSwitch()
+  })
+
+  it('failed network switch keeps the network drawer open', async () => {
+    const user = userEvent.setup()
+    executeNetworkSwitchMock.mockRejectedValue(new Error('network switch failed'))
+    renderUnlockedSettingsLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Network, Testnet 4' }))
+    await user.click(screen.getByRole('button', { name: 'Signet' }))
+
+    await waitFor(() => {
+      expect(executeNetworkSwitchMock).toHaveBeenCalled()
+    })
+    expect(screen.getByRole('dialog', { name: 'Network' })).toBeInTheDocument()
+    expect(screen.getByText('settings')).toBeInTheDocument()
+  })
+
+  it('aborted network switch keeps the drawer open until the replacement commits', async () => {
+    const user = userEvent.setup()
+    let releaseSignet = () => {}
+    let releaseMutinynet = () => {}
+    executeNetworkSwitchMock.mockImplementation(
+      ({ targetNetwork }: { targetNetwork: string }) => {
+        if (targetNetwork === 'signet') {
+          return new Promise<void>((resolve) => {
+            releaseSignet = resolve
+          })
+        }
+        return new Promise<void>((resolve) => {
+          releaseMutinynet = resolve
+        })
+      },
+    )
+    renderUnlockedSettingsLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Network, Testnet 4' }))
+    await user.click(screen.getByRole('button', { name: 'Signet' }))
+    await waitFor(() => {
+      expect(executeNetworkSwitchMock).toHaveBeenCalledTimes(1)
+    })
+    await user.click(screen.getByRole('button', { name: 'Mutinynet' }))
+    await waitFor(() => {
+      expect(executeNetworkSwitchMock).toHaveBeenCalledTimes(2)
+    })
+
+    releaseSignet()
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: 'Network' })).toBeInTheDocument()
+    })
+
+    releaseMutinynet()
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Network' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('blocked Mainnet selection keeps the network drawer open', async () => {
+    const user = userEvent.setup()
+    renderUnlockedSettingsLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Network, Testnet 4' }))
+    await user.click(screen.getByRole('button', { name: 'Mainnet' }))
+
+    expect(toastInfoMock).toHaveBeenCalled()
+    expect(executeNetworkSwitchMock).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Network' })).toBeInTheDocument()
+  })
+
+  it('idle re-select of the committed network keeps the network drawer open', async () => {
+    const user = userEvent.setup()
+    renderUnlockedSettingsLayout()
+
+    await user.click(await screen.findByRole('button', { name: 'Network, Testnet 4' }))
+    await user.click(screen.getByRole('button', { name: 'Testnet 4' }))
+
+    expect(executeNetworkSwitchMock).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Network' })).toBeInTheDocument()
   })
 
   it('shows the unread count on the menu button and the inbox row', async () => {
