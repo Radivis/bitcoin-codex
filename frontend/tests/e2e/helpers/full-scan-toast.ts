@@ -5,7 +5,7 @@ import { expect, type Page } from '@playwright/test'
  * in {@link syncActiveWalletAndUpdateState}).
  *
  * - If the toast never appears, this returns as soon as Playwright confirms no match (fast).
- * - If it appears, waits up to `timeoutMs` for it to disappear (success → "Wallet synced", or error → dismiss).
+ * - If it appears, waits up to `timeoutMs` for it to disappear (success or error dismisses the loading toast).
  */
 export async function waitForFullScanLoadingToastGone(
   page: Page,

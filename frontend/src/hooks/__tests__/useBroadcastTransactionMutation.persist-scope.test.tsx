@@ -8,6 +8,8 @@ import { onchainRailDescriptorScopesEqual } from '@/lib/wallet/lifecycle/onchain
 const signAndExtractTransaction = vi.hoisted(() => vi.fn())
 const broadcastTransaction = vi.hoisted(() => vi.fn())
 const applyUnconfirmedFundingTx = vi.hoisted(() => vi.fn())
+const getBalance = vi.hoisted(() => vi.fn())
+const getTransactionList = vi.hoisted(() => vi.fn())
 const exportChangeset = vi.hoisted(() => vi.fn())
 const updateWalletChangeset = vi.hoisted(() => vi.fn())
 const orchestrateOnchainSyncThenSave = vi.hoisted(() => vi.fn())
@@ -38,6 +40,8 @@ vi.mock('@/stores/cryptoStore', () => ({
         signAndExtractTransaction,
         broadcastTransaction,
         applyUnconfirmedFundingTx,
+        getBalance,
+        getTransactionList,
         exportChangeset,
       }),
     {
@@ -45,6 +49,8 @@ vi.mock('@/stores/cryptoStore', () => ({
         signAndExtractTransaction,
         broadcastTransaction,
         applyUnconfirmedFundingTx,
+        getBalance,
+        getTransactionList,
         exportChangeset,
       }),
     },
@@ -104,6 +110,38 @@ vi.mock('sonner', () => ({
 import { useWalletStore } from '@/stores/walletStore'
 import { useSendStore } from '@/stores/sendStore'
 import { useBroadcastTransactionMutation } from '@/hooks/useSendMutations'
+import { onchainRailDescriptorScopeKey } from '@/lib/wallet/lifecycle/onchain-rail-types'
+import { readOnchainDashboardValuesForScope } from '@/lib/wallet/session/active-dashboard-values'
+import { noteOnchainWasmDescriptorScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
+
+const PRE_SEND_BALANCE = {
+  confirmedSats: 100_000,
+  trustedPendingSats: 0,
+  untrustedPendingSats: 0,
+  immatureSats: 0,
+  totalSats: 100_000,
+}
+
+const POST_SEND_BALANCE = {
+  confirmedSats: 89_392,
+  trustedPendingSats: 0,
+  untrustedPendingSats: 0,
+  immatureSats: 0,
+  totalSats: 89_392,
+}
+
+const POST_SEND_TRANSACTIONS = [
+  {
+    txid: 'txid-1',
+    sentSats: 10_000,
+    receivedSats: 0,
+    feeSats: 608,
+    confirmationBlockHeight: null,
+    confirmationTime: null,
+    isConfirmed: false,
+    isLabTx: false,
+  },
+]
 
 function renderBroadcastMutation() {
   const queryClient = new QueryClient({
@@ -125,6 +163,13 @@ describe('useBroadcastTransactionMutation persist scope', () => {
       addressType: 'taproot',
       accountId: 0,
     }
+    const operationScope = {
+      walletId: 1,
+      networkMode: 'signet' as const,
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    }
+    noteOnchainWasmDescriptorScope(operationScope)
     useWalletStore.setState({
       activeWalletId: 1,
       networkMode: 'signet',
@@ -135,13 +180,60 @@ describe('useBroadcastTransactionMutation persist scope', () => {
         addressType: AddressType.Taproot,
         accountId: 0,
       },
+      onchainDashboardByScope: {
+        [onchainRailDescriptorScopeKey(operationScope)]: {
+          balance: PRE_SEND_BALANCE,
+          currentAddress: 'tb1qsender',
+          lastSyncTime: new Date('2026-12-28T17:00:00.000Z'),
+          transactions: [],
+          initialSyncErrorMessage: null,
+        },
+      },
     })
     useSendStore.setState({ psbt: 'cHNidA==' })
     signAndExtractTransaction.mockResolvedValue('deadbeef')
     broadcastTransaction.mockResolvedValue('txid-1')
     applyUnconfirmedFundingTx.mockResolvedValue(undefined)
+    getBalance.mockResolvedValue(POST_SEND_BALANCE)
+    getTransactionList.mockResolvedValue(POST_SEND_TRANSACTIONS)
     exportChangeset.mockResolvedValue('{"chain":{}}')
     updateWalletChangeset.mockResolvedValue(undefined)
+    orchestrateOnchainSyncThenSave.mockReturnValue(new Promise(() => {}))
+  })
+
+  it('Broadcast dashboard updates from local unconfirmed spend without post-broadcast sync', async () => {
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => {
+      const dashboard = readOnchainDashboardValuesForScope({
+        walletId: 1,
+        networkMode: 'signet',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      })
+      expect(dashboard.balance).toEqual(POST_SEND_BALANCE)
+      expect(dashboard.transactions).toEqual(POST_SEND_TRANSACTIONS)
+    })
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalled()
+    expect(getBalance.mock.invocationCallOrder[0]).toBeGreaterThan(
+      applyUnconfirmedFundingTx.mock.invocationCallOrder[0],
+    )
+    expect(orchestrateOnchainSyncThenSave).toHaveBeenCalled()
+    expect(getBalance.mock.invocationCallOrder[0]).toBeLessThan(
+      orchestrateOnchainSyncThenSave.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('Broadcast does not toast Wallet synced', async () => {
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(toastSuccess).toHaveBeenCalled()
+    expect(
+      toastSuccess.mock.calls.some((call) => call[0] === 'Wallet synced'),
+    ).toBe(false)
   })
 
   it('Broadcast persist uses the captured descriptor coordinates', async () => {
