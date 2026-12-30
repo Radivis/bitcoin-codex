@@ -19,6 +19,7 @@ import { labOpAddSignedTransaction } from '@/lib/lab/lab-worker-operations'
 import { setLabChainStateCache } from '@/hooks/useLabChainStateQuery'
 import { invalidateLabPaginatedQueries } from '@/lib/lab/lab-paginated-queries'
 import { errorMessage } from '@/lib/shared/utils'
+import { isWalletAlreadyBorrowedError } from '@/lib/shared/wasm-crypto-error'
 import { formatAmountInputFromSats } from '@/lib/wallet/bitcoin-dust'
 import { onchainDustPrepareWarningLines } from '@/lib/wallet/send/onchain-dust-prepare-messages'
 import { reviewUtxoToOutpoint } from '@/lib/wallet/manual-utxo-selection'
@@ -74,13 +75,31 @@ export function useBuildTransactionMutation() {
 }
 
 /**
+ * Apply the broadcast spend immediately. Esplora scan HTTP drops the WASM
+ * session borrow, so this can run while a scan is in flight. If the scan is
+ * applying its update, retry after that scan finishes.
+ */
+async function applyBroadcastSpendToCommittedSession(rawTxHex: string): Promise<void> {
+  const { applyUnconfirmedFundingTx } = useCryptoStore.getState()
+  const lastSeenUnixSeconds = Math.floor(Date.now() / 1000)
+  try {
+    await applyUnconfirmedFundingTx(rawTxHex, lastSeenUnixSeconds)
+  } catch (applyError) {
+    if (!isWalletAlreadyBorrowedError(applyError)) {
+      throw applyError
+    }
+    await awaitOnchainQuiescenceBeforeDescriptorMutation()
+    await applyUnconfirmedFundingTx(rawTxHex, lastSeenUnixSeconds)
+  }
+}
+
+/**
  * Mutation to broadcast a transaction (mainnet/testnet/signet/regtest).
- * Signs and extracts from PSBT, broadcasts via Esplora, then immediately
- * clears Review and navigates to Dashboard so Confirm and Send cannot be
- * used again. Then waits for any in-flight loaded-wallet scan (without
- * terminating the crypto worker), records the signed transaction as
- * unconfirmed, and persists the changeset. Post-broadcast `syncWallet`
- * runs in the background.
+ * Signs and extracts from PSBT, broadcasts via Esplora, then records the
+ * signed transaction as unconfirmed so spent inputs cannot be selected again.
+ * Review is cleared and Dashboard opens after that record attempt. Persist
+ * then waits for any in-flight loaded-wallet scan without terminating the
+ * crypto worker. Post-broadcast `syncWallet` runs in the background.
  */
 export function useBroadcastTransactionMutation() {
   const navigate = useNavigate()
@@ -92,8 +111,7 @@ export function useBroadcastTransactionMutation() {
     mutationFn: async () => {
       if (!psbt) throw new Error('No PSBT to broadcast')
 
-      const { signAndExtractTransaction, broadcastTransaction, applyUnconfirmedFundingTx } =
-        useCryptoStore.getState()
+      const { signAndExtractTransaction, broadcastTransaction } = useCryptoStore.getState()
       const operationScope = committedOnchainOperationScope()
       requireOnchainWasmHoldsOperationScope(operationScope)
 
@@ -103,8 +121,10 @@ export function useBroadcastTransactionMutation() {
         broadcastTransaction(rawTxHex, esploraUrl),
       )
 
-      reset()
-      navigate({ to: '/wallet' })
+      const leaveReviewForDashboard = () => {
+        reset()
+        navigate({ to: '/wallet' })
+      }
 
       const startPostBroadcastSync = () => {
         if (operationScope == null || operationScope.networkMode === 'lab') {
@@ -129,9 +149,17 @@ export function useBroadcastTransactionMutation() {
       try {
         if (operationScope != null) {
           requireOnchainWasmHoldsOperationScope(operationScope)
-          await awaitOnchainQuiescenceBeforeDescriptorMutation()
-          requireOnchainWasmHoldsOperationScope(operationScope)
-          await applyUnconfirmedFundingTx(rawTxHex, Math.floor(Date.now() / 1000))
+          await applyBroadcastSpendToCommittedSession(rawTxHex)
+        }
+      } catch (recordError) {
+        startPostBroadcastSync()
+        throw new BroadcastSpendRecordError(txid, recordError)
+      } finally {
+        leaveReviewForDashboard()
+      }
+
+      try {
+        if (operationScope != null) {
           await persistCapturedOnchainChangeset(operationScope, {
             persistEvenWhenSyncFailed: true,
           })
@@ -156,15 +184,7 @@ export function useBroadcastTransactionMutation() {
         )
         return
       }
-      const message = errorMessage(err)
-      if (message.startsWith(TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX)) {
-        toast.warning(
-          'Transaction broadcast. This device could not record the spend yet; the next sync will pick it up.',
-          { duration: POST_BROADCAST_RECORD_WARNING_DURATION_MS },
-        )
-        return
-      }
-      toast.error(`Broadcast failed: ${message}`)
+      toast.error(`Broadcast failed: ${errorMessage(err)}`)
     },
   })
 }

@@ -60,6 +60,7 @@ import {
   exportChangesetForPersistence,
   exportChangesetForPersistenceAfterSyncFailure,
   exportChangesetForPersistenceBypass,
+  exportChangesetForReceiveAddressPersist,
   OnchainDescriptorMutationBlockedError,
   shouldSkipOutgoingDescriptorSaveOnSyncError,
 } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
@@ -80,7 +81,7 @@ describe('onchain-descriptor-mutation-guard', () => {
     exportChangeset.mockResolvedValue('{"chain":{}}')
   })
 
-  describe('LIFE-ONC-GUARD-01 export blocked while syncing', () => {
+  describe('LIFE-ONC-GUARD-01 export waits for in-flight sync', () => {
     it('exports for a network switch without terminating the crypto worker while a scan is running', async () => {
       syncSnapshot.syncPhase = 'syncing'
       scanInFlight = true
@@ -196,6 +197,28 @@ describe('onchain-descriptor-mutation-guard', () => {
       syncSnapshot.syncPhase = 'sync-error'
       await expect(exportChangesetForPersistenceAfterSyncFailure()).resolves.toBe('{"chain":{}}')
       expect(awaitOnchainSyncQuiescence).toHaveBeenCalled()
+      expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
+      expect(exportChangeset).toHaveBeenCalled()
+    })
+
+    it('AfterSyncFailure export stays blocked after BadLocalChainStateError', async () => {
+      syncSnapshot.syncPhase = 'sync-error'
+      syncSnapshot.errorMessage = new BadLocalChainStateError().message
+      await expect(exportChangesetForPersistenceAfterSyncFailure()).rejects.toBeInstanceOf(
+        OnchainDescriptorMutationBlockedError,
+      )
+      expect(exportChangeset).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('exportChangesetForReceiveAddressPersist', () => {
+    it('Receive persist exports while a loaded-wallet scan is still running', async () => {
+      syncSnapshot.syncPhase = 'syncing'
+      scanInFlight = true
+
+      await expect(exportChangesetForReceiveAddressPersist()).resolves.toBe('{"chain":{}}')
+
+      expect(awaitOnchainSyncQuiescence).not.toHaveBeenCalled()
       expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
       expect(exportChangeset).toHaveBeenCalled()
     })

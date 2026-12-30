@@ -29,6 +29,17 @@ function isBadLocalChainStateError(err: unknown): boolean {
 const BAD_LOCAL_CHAIN_ESPLORA_MISMATCH =
   'Saved wallet blockchain data does not match data from Esplora.'
 
+/** True when a stored sync-error message is the local-chain repair text. */
+export function isBadLocalChainRepairMessage(detail: string | null | undefined): boolean {
+  if (detail == null) return false
+  const trimmed = detail.trim()
+  if (trimmed.length === 0) return false
+  return (
+    isBadLocalChainStateMessage(trimmed) ||
+    trimmed.includes(BAD_LOCAL_CHAIN_ESPLORA_MISMATCH)
+  )
+}
+
 /** Shared UX anchor for the dashboard repair action (keep toast and error text aligned). */
 export const BAD_LOCAL_CHAIN_FULL_RESCAN_ACTION =
   'Full rescan on the wallet dashboard'

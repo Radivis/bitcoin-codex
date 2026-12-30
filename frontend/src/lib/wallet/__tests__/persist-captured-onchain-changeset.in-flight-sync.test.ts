@@ -138,4 +138,36 @@ describe('persistCapturedOnchainChangeset during in-flight sync', () => {
       accountId: 0,
     })
   })
+
+  it('persistEvenWhenSyncFailed writes after a non-repair sync-error', async () => {
+    syncSnapshot.syncPhase = 'sync-error'
+    syncSnapshot.descriptorScope = operationScope
+    syncSnapshot.errorMessage = 'Esplora is unavailable'
+
+    await persistCapturedOnchainChangeset(operationScope, {
+      persistEvenWhenSyncFailed: true,
+    })
+
+    expect(updateWalletChangeset).toHaveBeenCalledWith({
+      walletId: 1,
+      changesetJson: '{"chain":{}}',
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    })
+  })
+
+  it('persistEvenWhenSyncFailed stays blocked after BadLocalChainStateError', async () => {
+    syncSnapshot.syncPhase = 'sync-error'
+    syncSnapshot.descriptorScope = operationScope
+    syncSnapshot.errorMessage =
+      'Saved wallet blockchain data does not match data from Esplora. Use Full rescan on the wallet dashboard to repair.'
+
+    await expect(
+      persistCapturedOnchainChangeset(operationScope, {
+        persistEvenWhenSyncFailed: true,
+      }),
+    ).rejects.toThrow(/Cannot save wallet chain data/)
+    expect(updateWalletChangeset).not.toHaveBeenCalled()
+  })
 })

@@ -197,6 +197,13 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
     orchestrateOnchainSyncThenSave.mockResolvedValue(undefined)
     awaitOnchainLoadQuiescence.mockResolvedValue(undefined)
     awaitOnchainSaveQuiescence.mockResolvedValue(undefined)
+    awaitOnchainSyncQuiescence.mockImplementation(async () => {
+      syncSnapshot.syncPhase = 'not-syncing'
+    })
+    abandonInFlightOnchainSync.mockImplementation(async () => {
+      syncSnapshot.syncPhase = 'not-configured'
+    })
+    exportChangeset.mockResolvedValue('{"spend":true}')
   })
 
   it('broadcast while a sync is in flight records the spend without No active wallet', async () => {
@@ -231,7 +238,82 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
       accountId: 0,
     })
     expect(toastError).not.toHaveBeenCalled()
-    expect(String(toastSuccess.mock.calls[0]?.[0])).not.toMatch(/No active wallet/)
+    expect(toastSuccess).toHaveBeenCalled()
+  })
+
+  it('records the spend while the in-flight scan is still running', async () => {
+    let finishScan: (() => void) | undefined
+    awaitOnchainSyncQuiescence.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishScan = () => {
+            syncSnapshot.syncPhase = 'not-syncing'
+            resolve()
+          }
+        }),
+    )
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    try {
+      await waitFor(() =>
+        expect(applyUnconfirmedFundingTx).toHaveBeenCalledWith('deadbeef', expect.any(Number)),
+      )
+      expect(syncSnapshot.syncPhase).toBe('syncing')
+      expect(updateWalletChangeset).not.toHaveBeenCalled()
+      expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
+    } finally {
+      finishScan?.()
+    }
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(updateWalletChangeset).toHaveBeenCalled()
+  })
+
+  it('keeps Review until the spend is recorded, then navigates to Dashboard', async () => {
+    let finishApply: (() => void) | undefined
+    applyUnconfirmedFundingTx.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishApply = resolve
+        }),
+    )
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    try {
+      await waitFor(() => expect(applyUnconfirmedFundingTx).toHaveBeenCalled())
+      expect(useSendStore.getState().psbt).toBe('cHNidA==')
+      expect(useSendStore.getState().step).toBe(2)
+      expect(navigateTo).not.toHaveBeenCalled()
+    } finally {
+      finishApply?.()
+    }
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(useSendStore.getState().psbt).toBeNull()
+    expect(useSendStore.getState().step).toBe(1)
+    expect(navigateTo).toHaveBeenCalledWith({ to: '/wallet' })
+  })
+
+  it('retries apply when the wallet session is already borrowed', async () => {
+    const borrowedError = new Error(
+      JSON.stringify({
+        code: 'wallet_already_borrowed',
+        message: 'Wallet is already borrowed — likely a previous operation panicked',
+      }),
+    )
+    applyUnconfirmedFundingTx
+      .mockRejectedValueOnce(borrowedError)
+      .mockResolvedValueOnce(undefined)
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalledTimes(2)
+    expect(updateWalletChangeset).toHaveBeenCalled()
+    expect(toastError).not.toHaveBeenCalled()
   })
 
   it('after Esplora accept, review is cleared even when recording fails', async () => {
@@ -242,6 +324,7 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(broadcastTransaction).toHaveBeenCalled()
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalled()
     expect(useSendStore.getState().psbt).toBeNull()
     expect(useSendStore.getState().step).toBe(1)
     expect(navigateTo).toHaveBeenCalledWith({ to: '/wallet' })
@@ -254,6 +337,7 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
     result.current.mutate()
 
     await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalled()
     expect(toastError).not.toHaveBeenCalled()
     expect(toastWarning).toHaveBeenCalled()
     const warningCall = toastWarning.mock.calls[0]
@@ -266,5 +350,57 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
     )
     expect(warningCall?.[1]?.duration).toBeGreaterThan(0)
     expect(warningCall?.[1]?.duration).not.toBe(Number.POSITIVE_INFINITY)
+  })
+
+  it('broadcast persist writes when the waited scan ends in sync-error', async () => {
+    awaitOnchainSyncQuiescence.mockImplementation(async () => {
+      syncSnapshot.syncPhase = 'sync-error'
+      syncSnapshot.errorMessage = 'Esplora is unavailable'
+    })
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalled()
+    expect(updateWalletChangeset).toHaveBeenCalledWith({
+      walletId: 1,
+      changesetJson: '{"spend":true}',
+      networkMode: 'signet',
+      addressType: AddressType.Taproot,
+      accountId: 0,
+    })
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('broadcast persist does not write after BadLocalChainStateError', async () => {
+    awaitOnchainSyncQuiescence.mockImplementation(async () => {
+      syncSnapshot.syncPhase = 'sync-error'
+      syncSnapshot.errorMessage =
+        'Saved wallet blockchain data does not match data from Esplora. Use Full rescan on the wallet dashboard to repair.'
+    })
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalled()
+    expect(updateWalletChangeset).not.toHaveBeenCalled()
+    expect(toastWarning).toHaveBeenCalled()
+    expect(String(toastWarning.mock.calls[0]?.[0])).toMatch(/txid-broadcast-1/)
+  })
+
+  it('persist failure after apply is a dismissible warning with txid', async () => {
+    updateWalletChangeset.mockRejectedValue(new Error('sqlite write failed'))
+
+    const { result } = renderBroadcastMutation()
+    result.current.mutate()
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalled()
+    expect(exportChangeset).toHaveBeenCalled()
+    expect(toastWarning).toHaveBeenCalled()
+    expect(String(toastWarning.mock.calls[0]?.[0])).toMatch(/txid-broadcast-1/)
+    expect(toastError).not.toHaveBeenCalled()
   })
 })

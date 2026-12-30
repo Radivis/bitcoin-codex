@@ -34,7 +34,7 @@ import {
   requireOnchainWasmHoldsOperationScope,
 } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
-import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
+import { exportChangesetForReceiveAddressPersist } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { ReceiveModeToggle, type ReceiveMode } from '@/components/receive/ReceiveModeToggle'
 import { ReceiveQrCode } from '@/components/receive/ReceiveQrCode'
 import { LightningReceive } from '@/components/receive/LightningReceive'
@@ -181,6 +181,8 @@ export function ReceivePage() {
     reading: receiveGapQuery.data ?? null,
   })
 
+  const [generatePending, setGeneratePending] = useState(false)
+
   const revealNextAddress = useCallback(async () => {
     const operationScope = committedOnchainOperationScope()
     if (!capturedOnchainScopeHeldByWasm(operationScope)) {
@@ -194,7 +196,7 @@ export function ReceivePage() {
       useWalletStore.getState().writeOnchainDashboard(operationScope, {
         currentAddress: address,
       })
-      const changesetJson = await exportChangesetForPersistence()
+      const changesetJson = await exportChangesetForReceiveAddressPersist()
       if (!capturedOnchainScopeHeldByWasm(operationScope)) {
         return
       }
@@ -213,6 +215,7 @@ export function ReceivePage() {
   }, [getNewAddress])
 
   const handleGenerateClick = useCallback(async () => {
+    setGeneratePending(true)
     try {
       const reading = await getExternalReceiveGap()
       const generateConfirmKind = generateConfirmKindForClick({ chainObserved, reading })
@@ -224,10 +227,13 @@ export function ReceivePage() {
       setGapPromptKind(generateConfirmKind)
     } catch {
       toast.error('Failed to check the address gap')
+    } finally {
+      setGeneratePending(false)
     }
   }, [chainObserved, getExternalReceiveGap, revealNextAddress])
 
   const handleGapConfirm = useCallback(async () => {
+    setGeneratePending(true)
     try {
       const reading = await getExternalReceiveGap()
       const nextConfirmKind = reading.revealed ? confirmKindForGap(reading.gap) : 'none'
@@ -245,6 +251,8 @@ export function ReceivePage() {
       await revealNextAddress()
     } catch {
       toast.error('Failed to check the address gap')
+    } finally {
+      setGeneratePending(false)
     }
   }, [gapPromptKind, getExternalReceiveGap, revealNextAddress])
 
@@ -457,6 +465,7 @@ export function ReceivePage() {
                 appearance={buttonEmphasis.generate}
                 className="w-full"
                 onClick={handleGenerateClick}
+                disabled={generatePending}
                 icon={<RefreshCw />}
               >
                 Generate New Address

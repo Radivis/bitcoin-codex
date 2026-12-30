@@ -1,5 +1,7 @@
 import { useCryptoStore } from '@/stores/cryptoStore'
 import { useWalletStore } from '@/stores/walletStore'
+import { isBadLocalChainRepairMessage } from '@/lib/shared/bad-local-chain-state-error'
+import { isWalletAlreadyBorrowedError } from '@/lib/shared/wasm-crypto-error'
 import type { OnchainSyncLifecycleSnapshot } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-types'
 import {
   awaitOnchainLoadQuiescence,
@@ -50,17 +52,11 @@ function inFlightSyncBlocksDescriptorMutation(): boolean {
   )
 }
 
-function assertNoInFlightOnchainLifecycle(): void {
+function assertLoadAndSaveIdle(): void {
   const loadSnapshot = getOnchainLoadLifecycleSnapshot()
   if (loadSnapshot.loadPhase === 'loading') {
     throw new OnchainDescriptorMutationBlockedError(
       'On-chain wallet is still loading — try again in a moment.',
-    )
-  }
-
-  if (inFlightSyncBlocksDescriptorMutation()) {
-    throw new OnchainDescriptorMutationBlockedError(
-      'On-chain sync is in progress — wait for it to finish.',
     )
   }
 
@@ -72,19 +68,39 @@ function assertNoInFlightOnchainLifecycle(): void {
   }
 }
 
-function assertChangesetPersistenceAllowed(): void {
-  const syncSnapshot = getOnchainSyncLifecycleSnapshot()
-  if (
-    syncSnapshot.syncPhase === 'sync-error' &&
-    syncSnapshotAppliesToLoadedDescriptor(syncSnapshot)
-  ) {
-    const detail = syncSnapshot.errorMessage?.trim()
+function assertNoInFlightOnchainLifecycle(): void {
+  assertLoadAndSaveIdle()
+
+  if (inFlightSyncBlocksDescriptorMutation()) {
     throw new OnchainDescriptorMutationBlockedError(
-      detail
-        ? `Cannot save wallet chain data while sync failed: ${detail}`
-        : 'Cannot save wallet chain data while on-chain sync has failed — repair sync first.',
+      'On-chain sync is in progress — wait for it to finish.',
     )
   }
+}
+
+function throwChangesetPersistenceBlocked(detail?: string): never {
+  throw new OnchainDescriptorMutationBlockedError(
+    detail
+      ? `Cannot save wallet chain data while sync failed: ${detail}`
+      : 'Cannot save wallet chain data while on-chain sync has failed — repair sync first.',
+  )
+}
+
+function loadedDescriptorSyncErrorMessage(): string | null {
+  const syncSnapshot = getOnchainSyncLifecycleSnapshot()
+  if (
+    syncSnapshot.syncPhase !== 'sync-error' ||
+    !syncSnapshotAppliesToLoadedDescriptor(syncSnapshot)
+  ) {
+    return null
+  }
+  return syncSnapshot.errorMessage?.trim() || ''
+}
+
+function assertChangesetPersistenceAllowed(): void {
+  const detail = loadedDescriptorSyncErrorMessage()
+  if (detail == null) return
+  throwChangesetPersistenceBlocked(detail || undefined)
 }
 
 /** True when outgoing descriptor save must be skipped (preserve last good persisted changeset). */
@@ -130,13 +146,45 @@ export async function exportChangesetForPersistenceBypass(): Promise<string> {
   return useCryptoStore.getState().exportChangeset()
 }
 
+function assertPostBroadcastPersistAllowedAfterSyncFailure(): void {
+  const detail = loadedDescriptorSyncErrorMessage()
+  if (detail == null) return
+  if (!isBadLocalChainRepairMessage(detail)) return
+  throwChangesetPersistenceBlocked(detail || undefined)
+}
+
 /**
  * Export after the loaded session is idle, including after a failed Esplora scan.
  * Used when WASM already holds a mutation (broadcast spend) that must be persisted.
+ * A BadLocalChainStateError sync failure still blocks the write so a broken graph
+ * is not frozen into SQLite.
  */
 export async function exportChangesetForPersistenceAfterSyncFailure(): Promise<string> {
   await awaitOnchainQuiescenceBeforeDescriptorMutation()
+  assertPostBroadcastPersistAllowedAfterSyncFailure()
   return exportChangesetForPersistenceBypass()
+}
+
+/**
+ * Persist a newly revealed receive address without waiting out an in-flight
+ * Esplora scan. WASM drops the session borrow during scan HTTP, so export can
+ * run immediately. Sync-error still blocks this write (LIFE-ONC-GUARD-02).
+ */
+export async function exportChangesetForReceiveAddressPersist(): Promise<string> {
+  await awaitOnchainLoadQuiescence()
+  await awaitOnchainSaveQuiescence()
+  assertLoadAndSaveIdle()
+  assertChangesetPersistenceAllowed()
+  try {
+    return await useCryptoStore.getState().exportChangeset()
+  } catch (exportError) {
+    if (!isWalletAlreadyBorrowedError(exportError)) {
+      throw exportError
+    }
+    await awaitOnchainQuiescenceBeforeDescriptorMutation()
+    assertChangesetPersistenceAllowed()
+    return await useCryptoStore.getState().exportChangeset()
+  }
 }
 
 /**
