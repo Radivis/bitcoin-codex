@@ -5,6 +5,10 @@
  */
 
 import {
+  EsploraHttpError,
+  parseRetryAfterMs,
+} from '@/lib/esplora/esplora-http-error'
+import {
   NON_ESPLORA_FEE_PRESET_RATES_SAT_PER_VB,
   SEND_FEE_PRESET_ENTRIES,
   type SendFeePresetLabel,
@@ -66,7 +70,11 @@ export async function fetchFeeEstimates(esploraBaseUrl: string): Promise<
   const feeEstimatesUrl = `${esploraBaseUrlTrimmed}/fee-estimates`
   const httpResponse = await fetch(feeEstimatesUrl)
   if (!httpResponse.ok) {
-    throw new Error(`Fee estimates failed: HTTP ${httpResponse.status}`)
+    throw new EsploraHttpError(
+      `Fee estimates failed: HTTP ${httpResponse.status}`,
+      httpResponse.status,
+      parseRetryAfterMs(httpResponse.headers.get('Retry-After')),
+    )
   }
   const responseJson: unknown = await httpResponse.json()
   return parseFeeEstimatesJson(responseJson)

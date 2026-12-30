@@ -1,4 +1,5 @@
 import type { NetworkMode } from '@/stores/walletStore'
+import { EsploraHttpError, parseRetryAfterMs } from '@/lib/esplora/esplora-http-error'
 import { isKnownTestnet3EsploraBase } from '@/lib/esplora/esplora-fallback-chain'
 import {
   customEsploraMatchesWhitelistedBase,
@@ -33,7 +34,11 @@ export async function fetchEsploraTipBlockHeight(
   const url = `${base}/blocks/tip/height`
   const fetchResponse = await fetch(url)
   if (!fetchResponse.ok) {
-    throw new Error(`Esplora tip height failed: HTTP ${fetchResponse.status}`)
+    throw new EsploraHttpError(
+      `Esplora tip height failed: HTTP ${fetchResponse.status}`,
+      fetchResponse.status,
+      parseRetryAfterMs(fetchResponse.headers.get('Retry-After')),
+    )
   }
   const text = (await fetchResponse.text()).trim()
   const height = parseInt(text, 10)
@@ -52,7 +57,11 @@ export async function fetchEsploraTipBlockHash(esploraBaseUrl: string): Promise<
   const url = `${base}/blocks/tip/hash`
   const fetchResponse = await fetch(url)
   if (!fetchResponse.ok) {
-    throw new Error(`Esplora tip hash failed: HTTP ${fetchResponse.status}`)
+    throw new EsploraHttpError(
+      `Esplora tip hash failed: HTTP ${fetchResponse.status}`,
+      fetchResponse.status,
+      parseRetryAfterMs(fetchResponse.headers.get('Retry-After')),
+    )
   }
   const hash = (await fetchResponse.text()).trim().toLowerCase()
   if (!/^[0-9a-f]{64}$/.test(hash)) {

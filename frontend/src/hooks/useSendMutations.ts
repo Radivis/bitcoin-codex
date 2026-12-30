@@ -17,7 +17,7 @@ import { runLabOp } from '@/lib/lab/lab-coordinator'
 import { labOpAddSignedTransaction } from '@/lib/lab/lab-worker-operations'
 import { setLabChainStateCache } from '@/hooks/useLabChainStateQuery'
 import { invalidateLabPaginatedQueries } from '@/lib/lab/lab-paginated-queries'
-import { errorMessage } from '@/lib/shared/utils'
+import { errorMessage, userFacingErrorMessage } from '@/lib/shared/utils'
 import { formatAmountInputFromSats } from '@/lib/wallet/bitcoin-dust'
 import { onchainDustPrepareWarningLines } from '@/lib/wallet/send/onchain-dust-prepare-messages'
 import { reviewUtxoToOutpoint } from '@/lib/wallet/manual-utxo-selection'
@@ -53,7 +53,7 @@ export function useBuildTransactionMutation() {
     },
     onError: (err) => {
       console.error('Build transaction failed:', err)
-      toast.error(errorMessage(err) || 'Failed to build transaction')
+      toast.error(userFacingErrorMessage(err) || 'Failed to build transaction')
     },
   })
 }
@@ -133,10 +133,10 @@ export function useBroadcastTransactionMutation() {
     onError: (err) => {
       const message = errorMessage(err)
       if (message.startsWith(TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX)) {
-        toast.error(message)
+        toast.error(userFacingErrorMessage(err) || message)
         return
       }
-      toast.error(`Broadcast failed: ${message}`)
+      toast.error(`Broadcast failed: ${userFacingErrorMessage(err) || message}`)
     },
   })
 }

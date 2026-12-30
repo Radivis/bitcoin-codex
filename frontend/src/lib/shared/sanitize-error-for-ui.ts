@@ -1,3 +1,5 @@
+import { replaceRawEsploraHttpErrorMessage } from '@/lib/esplora/esplora-http-error'
+
 /** Keep user-visible error snippets bounded; full text may contain paths or noisy detail. */
 const MAX_UI_ERROR_LENGTH = 320
 
@@ -61,7 +63,9 @@ export function sanitizeErrorMessageForUi(
 ): string {
   if (!raw) return ''
 
-  const explorerReplaced = replaceRawBlockchainFetchErrorMessage(raw)
+  const explorerReplaced = replaceRawEsploraHttpErrorMessage(
+    replaceRawBlockchainFetchErrorMessage(raw),
+  )
   let normalizedMessage = explorerReplaced.replace(/\r\n/g, '\n').trim()
 
   normalizedMessage = normalizedMessage.replace(/file:\/\/[^\s<>'"`)]+/gi, '[file]')

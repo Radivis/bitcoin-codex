@@ -51,7 +51,7 @@ export function EsploraUrlSettings() {
     <InfomodeWrapper
       infoId="settings-esplora-endpoint-card"
       infoTitle="Esplora endpoint"
-      infoText="Bitcoin Codex uses an Esplora-style HTTP API to read blockchain data (balances, history) and to broadcast transactions. Each network can point at its own server URL. Most people keep the default; advanced users may enter their own node or a mirror they trust. On mainnet, testnet, and signet you can also save a fallback URL. It is used only after the primary endpoint fails, and only when Use fallback is checked."
+      infoText="Bitcoin Codex uses an Esplora-style HTTP API to read blockchain data (balances, history) and to broadcast transactions. Each network can point at its own server URL. Most people keep the default; advanced users may enter their own node or a mirror they trust. On mainnet, testnet, and signet you can also save a fallback URL. It is used only after the primary endpoint fails, and only when Use fallback is checked. After a rate-limit or server error, later requests keep using the fallback until the primary backoff ends."
       className="rounded-xl"
     >
       <DesignCard>

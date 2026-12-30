@@ -40,7 +40,7 @@ describe('reportWalletSyncError', () => {
 
     expect(toastError).toHaveBeenCalledWith('Initial sync failed', {
       description:
-        'Esplora request failed: HTTP 502 · You can sync later from the dashboard.',
+        'The block explorer is temporarily unavailable. · You can sync later from the dashboard.',
     })
   })
 
@@ -112,7 +112,9 @@ describe('showInitialSyncFailureToast', () => {
     expect(toastError).toHaveBeenCalledWith(
       'Initial sync failed',
       expect.objectContaining({
-        description: expect.stringContaining('HTTP 503'),
+        description: expect.stringContaining(
+          'The block explorer is temporarily unavailable.',
+        ),
         action: { label: 'Retry', onClick: expect.any(Function) },
       }),
     )

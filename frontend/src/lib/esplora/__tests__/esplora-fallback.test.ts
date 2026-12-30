@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SyncSupersededError } from '@/lib/shared/wasm-crypto-error'
 
 const customUrl = vi.hoisted(() => ({ current: null as string | null }))
@@ -22,13 +22,25 @@ vi.mock('@/lib/esplora/esplora-fallback-settings', async (importOriginal) => {
   }
 })
 
-import { runWithOptionalEsploraFallback } from '@/lib/esplora/esplora-fallback'
+import {
+  resetEsploraFallbackRuntimeForTests,
+  runWithOptionalEsploraFallback,
+} from '@/lib/esplora/esplora-fallback'
+
+const SIGNET_PRIMARY_URL = `${window.location.origin}/api/esplora/default/signet`
+const SIGNET_FALLBACK_URL = `${window.location.origin}/api/esplora/blockstream/signet`
 
 describe('runWithOptionalEsploraFallback', () => {
   beforeEach(() => {
     customUrl.current = null
     preference.url = null
     preference.enabled = false
+    resetEsploraFallbackRuntimeForTests()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    resetEsploraFallbackRuntimeForTests()
   })
 
   it('does not call the fallback when Use fallback is off', async () => {
@@ -138,5 +150,87 @@ describe('runWithOptionalEsploraFallback', () => {
       'loaded wallet changed',
     )
     expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('prefers the fallback after a primary 429 when Use fallback is on', async () => {
+    preference.enabled = true
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'Blockchain error: HttpResponse { status: 429, message: "<html>Too Many Requests</html>" }',
+        ),
+      )
+      .mockResolvedValueOnce('fallback-ok')
+      .mockResolvedValueOnce('fallback-again')
+
+    await expect(runWithOptionalEsploraFallback('signet', run)).resolves.toBe('fallback-ok')
+    await expect(runWithOptionalEsploraFallback('signet', run)).resolves.toBe('fallback-again')
+
+    expect(run).toHaveBeenCalledTimes(3)
+    expect(run.mock.calls[0]?.[0]).toBe(SIGNET_PRIMARY_URL)
+    expect(run.mock.calls[1]?.[0]).toBe(SIGNET_FALLBACK_URL)
+    expect(run.mock.calls[2]?.[0]).toBe(SIGNET_FALLBACK_URL)
+  })
+
+  it('does not call the fallback after a 429 when Use fallback is off', async () => {
+    const run = vi.fn(async () => {
+      throw new Error('HTTP status 429')
+    })
+
+    await expect(runWithOptionalEsploraFallback('signet', run)).rejects.toThrow('HTTP status 429')
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(run.mock.calls[0]?.[0]).toBe(SIGNET_PRIMARY_URL)
+
+    await expect(runWithOptionalEsploraFallback('signet', run)).rejects.toThrow(
+      'The block explorer is rate-limiting requests.',
+    )
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('honors Retry-After before probing the primary again', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-30T10:00:00.000Z'))
+    preference.enabled = true
+    const rateLimited = Object.assign(new Error('HTTP 429'), {
+      status: 429,
+      retryAfterMs: 5_000,
+    })
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(rateLimited)
+      .mockResolvedValueOnce('fallback-ok')
+      .mockResolvedValueOnce('fallback-during-backoff')
+      .mockResolvedValueOnce('primary-after-backoff')
+
+    await expect(runWithOptionalEsploraFallback('signet', run)).resolves.toBe('fallback-ok')
+    await expect(runWithOptionalEsploraFallback('signet', run)).resolves.toBe(
+      'fallback-during-backoff',
+    )
+    expect(run.mock.calls[2]?.[0]).toBe(SIGNET_FALLBACK_URL)
+
+    vi.setSystemTime(new Date('2026-12-30T10:00:05.000Z'))
+    await expect(runWithOptionalEsploraFallback('signet', run)).resolves.toBe(
+      'primary-after-backoff',
+    )
+    expect(run.mock.calls[3]?.[0]).toBe(SIGNET_PRIMARY_URL)
+  })
+
+  it('tries the fallback after a broadcast 502 and returns one txid', async () => {
+    preference.enabled = true
+    const txid = '771f70313ef5575040321cdb3d6209ee3d935ef6dfe3ee101eaad9937fa9a1ee'
+    const run = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'Blockchain error: HttpResponse { status: 502, message: "<html>Bad Gateway</html>" }',
+        ),
+      )
+      .mockResolvedValueOnce(txid)
+
+    await expect(runWithOptionalEsploraFallback('signet', run)).resolves.toBe(txid)
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[0]?.[0]).toBe(SIGNET_PRIMARY_URL)
+    expect(run.mock.calls[1]?.[0]).toBe(SIGNET_FALLBACK_URL)
   })
 })
