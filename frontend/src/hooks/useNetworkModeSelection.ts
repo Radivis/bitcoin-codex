@@ -16,13 +16,15 @@ import {
 export const MAINNET_ACCESS_REQUIRED_MESSAGE =
   'Activate Mainnet access in Settings → Features before selecting Mainnet.'
 
+export type NetworkSelectionResult = 'committed' | 'aborted' | 'ignored'
+
 export function useNetworkModeSelection(): {
   displayNetworkMode: NetworkMode
   regtestEnabled: boolean
   mainnetSelectionBlocked: boolean
   isSwitching: boolean
   statusLine: string | null
-  selectNetwork: (network: NetworkMode) => void
+  selectNetwork: (network: NetworkMode) => Promise<NetworkSelectionResult>
   unlockDialog: ReactNode
 } {
   const displayNetworkMode = useWalletStore(selectCommittedNetworkMode)
@@ -32,29 +34,41 @@ export function useNetworkModeSelection(): {
   )
   const regtestEnabled = useFeatureStore((featureState) => featureState.isRegtestModeEnabled)
   const { runWhenUnlocked, unlockDialog } = useRequireUnlockedWallet()
-  const { mutate: switchMutate, isSwitching, statusLine } =
+  const { mutateAsync: switchMutateAsync, isSwitching, statusLine } =
     useDescriptorWalletSwitchMutation('network')
 
   const mainnetSelectionBlocked = !isMainnetAccessEnabled && displayNetworkMode !== 'mainnet'
 
   const selectNetwork = useCallback(
-    (network: NetworkMode) => {
+    async (network: NetworkMode): Promise<NetworkSelectionResult> => {
       if (network === 'mainnet' && mainnetSelectionBlocked) {
         toast.info(MAINNET_ACCESS_REQUIRED_MESSAGE)
-        return
+        return 'ignored'
       }
       if (network === displayNetworkMode && !isNetworkOrWalletSwitchInFlight()) {
-        return
+        return 'ignored'
       }
       // A repeated click on the loading network must not restart its switch.
-      if (network === inFlightNetworkSwitchTarget()) return
-      if (activeWalletId !== null) {
-        runWhenUnlocked(() => switchMutate(network))
-        return
+      if (network === inFlightNetworkSwitchTarget()) return 'ignored'
+
+      const runSwitch = () => switchMutateAsync(network)
+      if (activeWalletId === null) {
+        return runSwitch()
       }
-      switchMutate(network)
+
+      let selectionResult: NetworkSelectionResult = 'ignored'
+      await runWhenUnlocked(async () => {
+        selectionResult = await runSwitch()
+      })
+      return selectionResult
     },
-    [activeWalletId, displayNetworkMode, mainnetSelectionBlocked, runWhenUnlocked, switchMutate],
+    [
+      activeWalletId,
+      displayNetworkMode,
+      mainnetSelectionBlocked,
+      runWhenUnlocked,
+      switchMutateAsync,
+    ],
   )
 
   return {

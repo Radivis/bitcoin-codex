@@ -13,10 +13,16 @@ import {
 
 const prepareActiveWalletSwitchMock = vi.hoisted(() => vi.fn())
 const ensureWalletSwitchCanStartMock = vi.hoisted(() => vi.fn())
+const applyUserInitiatedScopeSwitchRedirectMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/wallet/prepare-active-wallet-switch', () => ({
   prepareActiveWalletSwitch: (...args: unknown[]) => prepareActiveWalletSwitchMock(...args),
   ensureWalletSwitchCanStart: (...args: unknown[]) => ensureWalletSwitchCanStartMock(...args),
+}))
+
+vi.mock('@/lib/navigation/scope-switch-redirect', () => ({
+  applyUserInitiatedScopeSwitchRedirect: (...args: unknown[]) =>
+    applyUserInitiatedScopeSwitchRedirectMock(...args),
 }))
 
 vi.mock('@/db/hooks', () => ({
@@ -67,6 +73,7 @@ describe('useActiveWalletSwitchMutation', () => {
     prepareActiveWalletSwitchMock.mockReset()
     ensureWalletSwitchCanStartMock.mockReset()
     ensureWalletSwitchCanStartMock.mockResolvedValue(undefined)
+    applyUserInitiatedScopeSwitchRedirectMock.mockReset()
   })
 
   it('wallet switch mutation exposes Switching wallet until a phase arrives', async () => {
@@ -238,6 +245,20 @@ describe('useActiveWalletSwitchMutation', () => {
     releaseSecond()
     await waitFor(() => {
       expect(switchResults).toEqual(['aborted', 'committed'])
+    })
+    expect(applyUserInitiatedScopeSwitchRedirectMock).toHaveBeenCalledTimes(1)
+    expect(applyUserInitiatedScopeSwitchRedirectMock).toHaveBeenCalledWith({ kind: 'wallet' })
+  })
+
+  it('committed wallet switch redirects away from wallet-specific screens', async () => {
+    const user = userEvent.setup()
+    prepareActiveWalletSwitchMock.mockResolvedValue(undefined)
+    renderHarness()
+
+    await user.click(screen.getByRole('button', { name: 'Switch Beta' }))
+
+    await waitFor(() => {
+      expect(applyUserInitiatedScopeSwitchRedirectMock).toHaveBeenCalledWith({ kind: 'wallet' })
     })
   })
 

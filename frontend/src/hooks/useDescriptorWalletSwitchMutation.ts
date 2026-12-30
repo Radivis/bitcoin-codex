@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useIsFetching } from '@tanstack/react-query'
 import type { AddressType, NetworkMode } from '@/stores/walletStore'
+import { applyUserInitiatedScopeSwitchRedirect } from '@/lib/navigation/scope-switch-redirect'
 import { executeNetworkSwitch } from '@/lib/settings/network-mode-switch'
 import { executeSettingsAddressTypeSwitch } from '@/lib/settings/execute-settings-address-type-switch'
 import { startNetworkSwitch } from '@/lib/settings/network-switch-abort'
@@ -12,6 +13,7 @@ import {
 } from '@/lib/settings/network-switch-status-messages'
 
 export type DescriptorWalletSwitchContext = 'network' | 'addressType'
+export type DescriptorWalletSwitchMutationResult = 'committed' | 'aborted'
 
 function abortSignalForSwitch(
   switchContext: DescriptorWalletSwitchContext,
@@ -28,7 +30,7 @@ export function useDescriptorWalletSwitchMutation(
   switchContext: 'network',
 ): {
   mutate: (target: NetworkMode) => void
-  mutateAsync: (target: NetworkMode) => Promise<void>
+  mutateAsync: (target: NetworkMode) => Promise<DescriptorWalletSwitchMutationResult>
   isSwitching: boolean
   statusLine: string | null
 }
@@ -36,7 +38,7 @@ export function useDescriptorWalletSwitchMutation(
   switchContext: 'addressType',
 ): {
   mutate: (target: AddressType) => void
-  mutateAsync: (target: AddressType) => Promise<void>
+  mutateAsync: (target: AddressType) => Promise<DescriptorWalletSwitchMutationResult>
   isSwitching: boolean
   statusLine: string | null
 }
@@ -50,7 +52,9 @@ export function useDescriptorWalletSwitchMutation(switchContext: DescriptorWalle
     useIsFetching({ queryKey: [...activeWalletLoadQueryKeyPrefix] }) > 0
 
   const runSwitch = useCallback(
-    async (target: NetworkMode | AddressType) => {
+    async (
+      target: NetworkMode | AddressType,
+    ): Promise<DescriptorWalletSwitchMutationResult> => {
       const signal = abortSignalForSwitch(switchContext, addressTypeSwitchAbortRef)
       const onPhase = (message: string) => {
         if (signal.aborted) return
@@ -58,18 +62,25 @@ export function useDescriptorWalletSwitchMutation(switchContext: DescriptorWalle
       }
       try {
         if (switchContext === 'network') {
+          const targetNetwork = target as NetworkMode
           await executeNetworkSwitch({
-            targetNetwork: target as NetworkMode,
+            targetNetwork,
             onPhase,
             signal,
           })
-        } else {
-          await executeSettingsAddressTypeSwitch({
-            targetAddressType: target as AddressType,
-            onPhase,
-            signal,
+          if (signal.aborted) return 'aborted'
+          await applyUserInitiatedScopeSwitchRedirect({
+            kind: 'network',
+            targetNetwork,
           })
+          return 'committed'
         }
+        await executeSettingsAddressTypeSwitch({
+          targetAddressType: target as AddressType,
+          onPhase,
+          signal,
+        })
+        return signal.aborted ? 'aborted' : 'committed'
       } finally {
         if (!signal.aborted) setSwitchPhaseMessage(null)
       }

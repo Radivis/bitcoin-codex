@@ -46,6 +46,9 @@ vi.mock('@/stores/dashboardStore', () => ({
 
 import { executeNetworkSwitch } from '@/lib/settings/network-mode-switch'
 import { resetNetworkSwitchQueueForTests } from '@/lib/settings/network-switch-abort'
+import { useReceiveStore } from '@/stores/receiveStore'
+import { useSendStore } from '@/stores/sendStore'
+import type { LightningInvoice } from '@/stores/lightningStore'
 
 describe('executeNetworkSwitch lab failure', () => {
   beforeEach(() => {
@@ -56,6 +59,8 @@ describe('executeNetworkSwitch lab failure', () => {
     switchToLabNetworkNow.mockResolvedValue(true)
     switchDescriptorWalletNow.mockResolvedValue(undefined)
     walletSession.walletStatus = 'unlocked'
+    useSendStore.getState().reset()
+    useReceiveStore.setState({ activeInvoice: null, sessionInvoices: [] })
   })
 
   it('wraps up rails itself when the wallet is locked', async () => {
@@ -101,5 +106,75 @@ describe('executeNetworkSwitch lab failure', () => {
     await expect(
       executeNetworkSwitch({ targetNetwork: 'lab', signal: controller.signal }),
     ).resolves.toBeUndefined()
+  })
+
+  it('clears unconfirmed Send review after a committed network switch', async () => {
+    useSendStore.setState({
+      step: 2,
+      recipient: 'tb1qwalletb',
+      amount: '1000',
+      psbt: 'cHNidA==',
+    })
+
+    await executeNetworkSwitch({ targetNetwork: 'signet' })
+
+    expect(useSendStore.getState().step).toBe(1)
+    expect(useSendStore.getState().recipient).toBe('')
+    expect(useSendStore.getState().psbt).toBeNull()
+  })
+
+  it('committed network switch clears Lightning receive invoices', async () => {
+    const invoice: LightningInvoice = {
+      bolt11: 'lnbc1previouswalletinvoice',
+      paymentHash: 'hash-previous',
+      amountSats: 1000,
+      description: 'previous wallet',
+      expirySeconds: 3600,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'pending',
+    }
+    useReceiveStore.setState({ activeInvoice: invoice, sessionInvoices: [invoice] })
+
+    await executeNetworkSwitch({ targetNetwork: 'signet' })
+
+    expect(useReceiveStore.getState().activeInvoice).toBeNull()
+    expect(useReceiveStore.getState().sessionInvoices).toEqual([])
+  })
+
+  it('aborted lab switch keeps Lightning receive invoices', async () => {
+    const invoice: LightningInvoice = {
+      bolt11: 'lnbc1previouswalletinvoice',
+      paymentHash: 'hash-previous',
+      amountSats: 1000,
+      description: 'previous wallet',
+      expirySeconds: 3600,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'pending',
+    }
+    useReceiveStore.setState({ activeInvoice: invoice, sessionInvoices: [invoice] })
+    const controller = new AbortController()
+    switchToLabNetworkNow.mockImplementation(async () => {
+      controller.abort()
+      return false
+    })
+
+    await executeNetworkSwitch({ targetNetwork: 'lab', signal: controller.signal })
+
+    expect(useReceiveStore.getState().activeInvoice?.bolt11).toBe(invoice.bolt11)
+    expect(useReceiveStore.getState().sessionInvoices).toHaveLength(1)
+  })
+
+  it('does not clear Send review when the lab switch is aborted', async () => {
+    useSendStore.setState({ step: 2, recipient: 'tb1qwalletb' })
+    const controller = new AbortController()
+    switchToLabNetworkNow.mockImplementation(async () => {
+      controller.abort()
+      return false
+    })
+
+    await executeNetworkSwitch({ targetNetwork: 'lab', signal: controller.signal })
+
+    expect(useSendStore.getState().step).toBe(2)
+    expect(useSendStore.getState().recipient).toBe('tb1qwalletb')
   })
 })

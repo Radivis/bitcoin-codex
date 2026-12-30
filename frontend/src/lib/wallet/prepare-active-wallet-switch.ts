@@ -29,6 +29,7 @@ import {
   walletSwitchDisplayName,
   type WalletSwitchPhaseReporter,
 } from '@/lib/wallet/wallet-switch-status-messages'
+import { clearStaleUiAfterCommittedScopeSwitch } from '@/lib/navigation/scope-switch-redirect'
 import { useDashboardStore } from '@/stores/dashboardStore'
 import {
   getCommittedAccountId,
@@ -140,6 +141,7 @@ async function runQueuedWalletSwitch(
   await awaitRailReconcilerIdle()
   if (await restoreOutgoingWalletIfAborted(signal, outgoing)) return
   dropLeftoverLayer2Sessions()
+  clearStaleUiAfterCommittedScopeSwitch()
 }
 
 async function ensureSecretsSessionForWalletSwitch(): Promise<void> {

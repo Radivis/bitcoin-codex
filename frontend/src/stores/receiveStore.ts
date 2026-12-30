@@ -6,6 +6,7 @@ interface ReceiveState {
   sessionInvoices: LightningInvoice[]
   setActiveInvoice: (invoice: LightningInvoice | null) => void
   addSessionInvoice: (invoice: LightningInvoice) => void
+  reset: () => void
 }
 
 export const useReceiveStore = create<ReceiveState>((set, get) => ({
@@ -20,6 +21,8 @@ export const useReceiveStore = create<ReceiveState>((set, get) => ({
       activeInvoice: invoice,
     })
   },
+
+  reset: () => set({ activeInvoice: null, sessionInvoices: [] }),
 }))
 
 export function isInvoiceExpired(invoice: LightningInvoice): boolean {

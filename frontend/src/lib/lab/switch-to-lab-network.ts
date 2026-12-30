@@ -34,6 +34,7 @@ import {
   startNetworkSwitch,
   trackNetworkSwitch,
 } from '@/lib/settings/network-switch-abort'
+import { clearStaleUiAfterCommittedScopeSwitch } from '@/lib/navigation/scope-switch-redirect'
 import { useDashboardStore } from '@/stores/dashboardStore'
 
 /**
@@ -127,7 +128,11 @@ export function switchToLabNetwork(params: SwitchToLabNetworkParams): Promise<bo
   useDashboardStore.getState().beginNetworkSwitchLoading(signal, 'lab', true)
   const labSwitch = enqueueNetworkSwitch(async () => {
     try {
-      return await switchToLabNetworkNow({ ...params, signal })
+      const switchedToLab = await switchToLabNetworkNow({ ...params, signal })
+      if (switchedToLab && !networkSwitchWasAborted(signal)) {
+        clearStaleUiAfterCommittedScopeSwitch()
+      }
+      return switchedToLab
     } finally {
       useDashboardStore.getState().endDashboardSwitchLoading(signal)
     }

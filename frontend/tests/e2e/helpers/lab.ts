@@ -11,11 +11,7 @@ import {
 } from '@/lib/wallet/wallet-lab-ui-copy'
 import { clickDrawerNavLink } from './drawer-nav'
 import { goToWalletTab } from './wallet-nav'
-import {
-  clickSettingsNetworkButton,
-  waitForSettingsNetworkModeButtonSelected,
-  waitForSettingsNetworkSwitchComplete,
-} from './settings-waits'
+import { clickSettingsNetworkButton } from './settings-waits'
 import { enableSegwitAddressesFeature } from './segwit-addresses-feature'
 import { designSwitchOption } from './design-on-off-switch'
 import { chooseSendAmountEntryUnit } from './send-page'
@@ -33,11 +29,14 @@ export async function clickMainNavLab(page: Page): Promise<void> {
 /** Switch to Labnet without changing address type (default is Taproot). */
 export async function switchToLab(page: Page): Promise<void> {
   await clickSettingsNetworkButton(page, 'Labnet')
-  await waitForSettingsNetworkModeButtonSelected(page, 'Labnet', 60_000)
 
-  await waitForSettingsNetworkSwitchComplete(page)
+  // Selecting Labnet opens `/lab`, which lands on Blocks and locks the network
+  // drawer. Waiting on drawer idle/selected races that redirect.
+  await expect(page.getByRole('heading', { name: 'Blocks' })).toBeVisible({
+    timeout: 60_000,
+  })
 
-  await goToWalletTab(page, 'Receive', { networkMode: 'lab' })
+  await goToWalletTab(page, 'Receive')
   await expect(
     page.getByRole('heading', { name: LAB_WALLET_RECEIVE_PAGE_TITLE }),
   ).toBeVisible({

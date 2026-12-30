@@ -107,11 +107,15 @@ test.describe('Wallet Lock/Unlock', () => {
 
     await clickSettingsNetworkButton(page, 'Signet')
     await expect(page.getByRole('dialog', { name: 'Unlock Wallet' })).not.toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible({
+      timeout: 60_000,
+    })
     await waitForSettingsNetworkSwitchComplete(page)
     await waitForSettingsNetworkModeButtonSelected(page, 'Signet')
 
     await page.waitForTimeout(2_000)
     await expect(page.getByRole('dialog', { name: 'Unlock Wallet' })).not.toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   })
 
   test('dismiss unlock modal returns to previous non-wallet route', async ({ page }) => {

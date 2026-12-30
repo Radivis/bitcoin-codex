@@ -113,6 +113,8 @@ import {
   startNetworkSwitch,
 } from '@/lib/settings/network-switch-abort'
 import { useDashboardStore } from '@/stores/dashboardStore'
+import { useReceiveStore } from '@/stores/receiveStore'
+import type { LightningInvoice } from '@/stores/lightningStore'
 
 describe('switchToLabNetwork', () => {
   beforeEach(() => {
@@ -215,6 +217,59 @@ describe('switchToLabNetwork', () => {
     expect(loadDescriptorWalletWithoutSync).not.toHaveBeenCalled()
     expect(useDashboardStore.getState().dashboardSwitchLoading?.signal.aborted).toBe(true)
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('committed lab switch clears Lightning receive invoices', async () => {
+    const invoice: LightningInvoice = {
+      bolt11: 'lnbc1previouswalletinvoice',
+      paymentHash: 'hash-previous',
+      amountSats: 1000,
+      description: 'previous wallet',
+      expirySeconds: 3600,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'pending',
+    }
+    useReceiveStore.setState({ activeInvoice: invoice, sessionInvoices: [invoice] })
+
+    await expect(
+      switchToLabNetwork({
+        previousNetworkMode: 'testnet',
+        walletStatus: 'unlocked',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+      }),
+    ).resolves.toBe(true)
+
+    expect(useReceiveStore.getState().activeInvoice).toBeNull()
+    expect(useReceiveStore.getState().sessionInvoices).toEqual([])
+  })
+
+  it('aborted lab network switch keeps Lightning receive invoices', async () => {
+    const invoice: LightningInvoice = {
+      bolt11: 'lnbc1previouswalletinvoice',
+      paymentHash: 'hash-previous',
+      amountSats: 1000,
+      description: 'previous wallet',
+      expirySeconds: 3600,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      status: 'pending',
+    }
+    useReceiveStore.setState({ activeInvoice: invoice, sessionInvoices: [invoice] })
+    const replacedSwitch = startNetworkSwitch()
+    const newerSwitch = startNetworkSwitch()
+
+    await expect(
+      switchToLabNetwork({
+        previousNetworkMode: 'testnet',
+        walletStatus: 'unlocked',
+        addressType: AddressType.Taproot,
+        accountId: 0,
+        signal: replacedSwitch,
+      }),
+    ).resolves.toBe(false)
+
+    expect(newerSwitch.aborted).toBe(false)
+    expect(useReceiveStore.getState().activeInvoice?.bolt11).toBe(invoice.bolt11)
   })
 
   it('returns false when the lab wallet fails to load', async () => {

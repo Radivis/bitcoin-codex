@@ -12,6 +12,7 @@ feature:
     - Mining and transaction building use the same WASM as the main crypto worker (lab_* functions)
     - Wallet send in lab is orchestrated on the main thread (lab prepare → crypto buildAndSignLabTransaction → lab addSignedTransaction)
     - After a wallet lab send, the committed session changeset is persisted so a revealed lab change index survives lock and reload
+    - Visiting `/lab` auto-switches the committed network to Labnet in beforeLoad and stays on Lab. That auto-switch must not redirect to the wallet Dashboard. Selecting Labnet from the header network drawer (from Send or any other page) opens `/lab`.
   pages:
     - LabIndex:
       - description: "Labnet view: mine blocks, view state, create transactions"

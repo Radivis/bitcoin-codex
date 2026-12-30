@@ -5,6 +5,7 @@ import {
   startNetworkSwitch,
   walletSwitchIsLoadingTarget,
 } from '@/lib/settings/network-switch-abort'
+import { applyUserInitiatedScopeSwitchRedirect } from '@/lib/navigation/scope-switch-redirect'
 import {
   ensureWalletSwitchCanStart,
   prepareActiveWalletSwitch,
@@ -17,12 +18,15 @@ import {
 
 export type WalletSwitchMutationResult = 'committed' | 'aborted' | 'ignored'
 
-export function useActiveWalletSwitchMutation(): {
+export function useActiveWalletSwitchMutation(
+  options: { redirectAfterCommit?: boolean } = {},
+): {
   mutate: (walletId: number) => void
   mutateAsync: (walletId: number) => Promise<WalletSwitchMutationResult>
   isSwitching: boolean
   statusLine: string | null
 } {
+  const { redirectAfterCommit = true } = options
   const { data: wallets = [] } = useWallets()
   const activeSignal = useWalletSwitchUiStore((state) => state.activeSignal)
   const phaseMessage = useWalletSwitchUiStore((state) => state.phaseMessage)
@@ -55,12 +59,15 @@ export function useActiveWalletSwitchMutation(): {
           outgoingWalletName,
         })
         if (signal.aborted) return 'aborted'
+        if (redirectAfterCommit) {
+          await applyUserInitiatedScopeSwitchRedirect({ kind: 'wallet' })
+        }
         return 'committed'
       } finally {
         endWalletSwitchUi(signal)
       }
     },
-    [wallets],
+    [redirectAfterCommit, wallets],
   )
 
   const mutation = useMutation({

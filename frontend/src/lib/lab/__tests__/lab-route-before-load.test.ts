@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { registerAppRouter } from '@/lib/shared/app-router'
 import { useWalletStore, AddressType } from '@/stores/walletStore'
 
 const switchToLabNetwork = vi.fn()
@@ -43,5 +44,19 @@ describe('runLabRouteBeforeLoad', () => {
     await expect(runLabRouteBeforeLoad()).resolves.toEqual({
       labAutoSwitchFailed: true,
     })
+  })
+
+  it('stays on Lab when beforeLoad auto-switches to Labnet', async () => {
+    const navigate = vi.fn()
+    registerAppRouter({
+      state: { location: { pathname: '/lab' } },
+      navigate,
+    })
+
+    await expect(runLabRouteBeforeLoad()).resolves.toEqual({
+      labAutoSwitchFailed: false,
+    })
+    expect(switchToLabNetwork).toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
   })
 })
