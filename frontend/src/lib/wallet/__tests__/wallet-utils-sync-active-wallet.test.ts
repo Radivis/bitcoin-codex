@@ -266,4 +266,15 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
       expect.objectContaining({ balance: settledBalance }),
     )
   })
+
+  it('dismisses the Scanning blockchain toast when the full scan fails', async () => {
+    fullScanWallet.mockRejectedValue(new Error('HTTP status 429'))
+
+    await expect(
+      syncActiveWalletAndUpdateState('regtest', { useFullScan: true, walletId: 1 }),
+    ).rejects.toThrow('HTTP status 429')
+
+    expect(toast.dismiss).toHaveBeenCalledWith('scan-toast')
+    expect(toast.success).not.toHaveBeenCalled()
+  })
 })

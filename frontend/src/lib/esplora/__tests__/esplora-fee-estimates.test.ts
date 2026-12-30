@@ -105,4 +105,19 @@ describe('fetchFeeEstimates', () => {
     )
     vi.restoreAllMocks()
   })
+
+  it('throws a status-only error and records Retry-After', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('<html>Too Many Requests</html>', {
+        status: 429,
+        headers: { 'Retry-After': '7', 'Content-Type': 'text/html' },
+      }),
+    )
+    await expect(fetchFeeEstimates('https://x/api')).rejects.toMatchObject({
+      message: 'Fee estimates failed: HTTP 429',
+      status: 429,
+      retryAfterMs: 7_000,
+    })
+    vi.restoreAllMocks()
+  })
 })

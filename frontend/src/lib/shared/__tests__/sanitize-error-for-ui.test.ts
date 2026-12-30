@@ -82,4 +82,26 @@ describe('sanitizeErrorMessageForUi', () => {
     expect(out).not.toContain('https://')
     expect(out.endsWith('…')).toBe(false)
   })
+
+  it('replaces a WASM HttpResponse 429 HTML dump with a short rate-limit message', () => {
+    const raw =
+      'Blockchain error: HttpResponse { status: 429, message: "<!DOCTYPE html><html><head><title>Too Many Requests</title></head><body>rate limited</body></html>" }'
+    expect(sanitizeErrorMessageForUi(raw)).toBe(
+      'The block explorer is rate-limiting requests.',
+    )
+  })
+
+  it('replaces a 502 HTML dump with a short unavailable message', () => {
+    const raw =
+      'Blockchain error: HttpResponse { status: 502, message: "<html><body>Bad Gateway</body></html>" }'
+    expect(sanitizeErrorMessageForUi(raw)).toBe(
+      'The block explorer is temporarily unavailable.',
+    )
+  })
+
+  it('strips leftover HTML tags from other explorer errors', () => {
+    expect(
+      sanitizeErrorMessageForUi('Explorer said <b>try later</b>'),
+    ).toBe('Explorer said try later')
+  })
 })

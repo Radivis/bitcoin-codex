@@ -16,6 +16,11 @@ export const ESPLORA_FEE_PRESETS_QUERY_KEY = [
   'esplora-fee-presets',
 ] as const
 
+const cachedPresetRatesByNetwork = new Map<
+  NetworkMode,
+  Record<SendFeePresetLabel, number>
+>()
+
 export async function presetRatesForNetwork(
   networkMode: NetworkMode,
 ): Promise<Record<SendFeePresetLabel, number>> {
@@ -26,14 +31,18 @@ export async function presetRatesForNetwork(
     const estimates = await runWithOptionalEsploraFallback(networkMode, (esploraUrl) =>
       fetchFeeEstimates(esploraUrl),
     )
-    return pickPresetRatesFromEsploraOrFallback(estimates)
+    const presetRates = pickPresetRatesFromEsploraOrFallback(estimates)
+    cachedPresetRatesByNetwork.set(networkMode, presetRates)
+    return presetRates
   } catch (err) {
     if (import.meta.env.DEV) {
       console.debug(
-        '[esplora-fee-presets] Fee estimates request failed; using static fallback rates.',
+        '[esplora-fee-presets] Fee estimates request failed; using cached or static rates.',
         { networkMode, error: errorMessage(err) },
       )
     }
+    const cachedPresetRates = cachedPresetRatesByNetwork.get(networkMode)
+    if (cachedPresetRates != null) return { ...cachedPresetRates }
     return { ...pickPresetRatesFromEsploraOrFallback(null) }
   }
 }
@@ -49,6 +58,11 @@ const PLACEHOLDER_FEE_PRESET_RATES_SAT_PER_VB: Record<
   Low: NON_ESPLORA_FEE_PRESET_RATES_SAT_PER_VB.Low,
   Medium: NON_ESPLORA_FEE_PRESET_RATES_SAT_PER_VB.Medium,
   High: NON_ESPLORA_FEE_PRESET_RATES_SAT_PER_VB.High,
+}
+
+/** Test-only: drop cached fee presets so cases start from a cold explorer. */
+export function resetEsploraFeePresetCacheForTests(): void {
+  cachedPresetRatesByNetwork.clear()
 }
 
 /** Live Esplora `fee-estimates` mapped to Low/Medium/High using targets 144 / 6 / 1, or fallback table. */

@@ -4,6 +4,14 @@ import {
   isEsploraFallbackNetwork,
   loadEsploraFallbackPreference,
 } from '@/lib/esplora/esplora-fallback-settings'
+import {
+  clearEsploraEndpointBackoff,
+  esploraEndpointBackoffUiMessage,
+  esploraEndpointIsBackingOff,
+  recordEsploraEndpointFailure,
+  resetEsploraEndpointBackoffForTests,
+} from '@/lib/esplora/esplora-endpoint-backoff'
+import { esploraHttpStatusFromError } from '@/lib/esplora/esplora-http-error'
 import { isSyncSupersededError } from '@/lib/shared/wasm-crypto-error'
 import { errorMessage } from '@/lib/shared/utils'
 import { getEsploraUrl } from '@/lib/wallet/bitcoin-utils'
@@ -12,12 +20,6 @@ import { loadCustomEsploraUrl } from '@/lib/wallet/wallet-utils'
 import type { NetworkMode } from '@/stores/walletStore'
 
 const CLIENT_ERROR_HTTP_STATUSES = [400, 404] as const
-
-function httpStatusFromError(error: unknown): number | null {
-  if (typeof error !== 'object' || error == null || !('status' in error)) return null
-  const status = error.status
-  return typeof status === 'number' ? status : null
-}
 
 function isAsciiDigit(character: string): boolean {
   return character >= '0' && character <= '9'
@@ -50,7 +52,7 @@ function messageReportsClientHttpStatus(message: string): boolean {
 }
 
 function clientHttpStatusSkipsEsploraFallback(error: unknown): boolean {
-  const status = httpStatusFromError(error)
+  const status = esploraHttpStatusFromError(error)
   if (status === 400 || status === 404) return true
   return messageReportsClientHttpStatus(errorMessage(error))
 }
@@ -81,21 +83,66 @@ async function resolveEnabledEsploraFallbackUrl(network: NetworkMode): Promise<s
   return resolvedUrl.length > 0 ? resolvedUrl : null
 }
 
+/** Test-only: clear in-memory backoff so cases do not leak preferred endpoints. */
+export function resetEsploraFallbackRuntimeForTests(): void {
+  resetEsploraEndpointBackoffForTests()
+}
+
+async function runAgainstEsploraUrl<T>(
+  esploraUrl: string,
+  run: (esploraUrl: string) => Promise<T>,
+): Promise<T> {
+  const backoffMessage = esploraEndpointBackoffUiMessage(esploraUrl)
+  if (backoffMessage != null) {
+    throw new Error(backoffMessage)
+  }
+  try {
+    const result = await run(esploraUrl)
+    clearEsploraEndpointBackoff(esploraUrl)
+    return result
+  } catch (error) {
+    recordEsploraEndpointFailure(esploraUrl, error)
+    throw error
+  }
+}
+
 /**
  * Runs `run` against the configured Esplora URL. When that throws and Use fallback
  * is saved on for mainnet, testnet, or signet, runs it once more against the fallback URL.
+ * After a 429 or 5xx, later operations prefer the fallback until the primary backoff ends.
+ * Use fallback stays off unless the user saved it on, including on mainnet.
  */
 export async function runWithOptionalEsploraFallback<T>(
   network: NetworkMode,
   run: (esploraUrl: string) => Promise<T>,
 ): Promise<T> {
   const primaryUrl = getEsploraUrl(network, await loadCustomEsploraUrl(network))
+  const fallbackUrl = await resolveEnabledEsploraFallbackUrl(network)
+  const fallbackIsDistinct =
+    fallbackUrl != null && !sameResolvedEsploraUrl(fallbackUrl, primaryUrl)
+
+  const preferFallback =
+    fallbackIsDistinct &&
+    esploraEndpointIsBackingOff(primaryUrl) &&
+    fallbackUrl != null &&
+    !esploraEndpointIsBackingOff(fallbackUrl)
+
+  if (preferFallback && fallbackUrl != null) {
+    try {
+      return await runAgainstEsploraUrl(fallbackUrl, run)
+    } catch (fallbackError) {
+      if (!shouldRetryEsploraOperationOnFallback(fallbackError)) throw fallbackError
+      if (esploraEndpointIsBackingOff(primaryUrl)) throw fallbackError
+      return await runAgainstEsploraUrl(primaryUrl, run)
+    }
+  }
+
   try {
-    return await run(primaryUrl)
+    return await runAgainstEsploraUrl(primaryUrl, run)
   } catch (error) {
     if (!shouldRetryEsploraOperationOnFallback(error)) throw error
-    const fallbackUrl = await resolveEnabledEsploraFallbackUrl(network)
-    if (fallbackUrl == null || sameResolvedEsploraUrl(fallbackUrl, primaryUrl)) throw error
-    return await run(fallbackUrl)
+    if (!fallbackIsDistinct || fallbackUrl == null) throw error
+    if (esploraEndpointIsBackingOff(fallbackUrl)) throw error
+    return await runAgainstEsploraUrl(fallbackUrl, run)
   }
 }
