@@ -23,10 +23,16 @@ vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
 vi.mock('@/stores/cryptoStore', () => ({
   useCryptoStore: {
     getState: () => ({
-      syncWallet: vi.fn(),
-      fullScanWallet: vi.fn(),
-      getBalance: vi.fn(),
-      getTransactionList: vi.fn(),
+      syncWallet: vi.fn().mockResolvedValue(undefined),
+      fullScanWallet: vi.fn().mockResolvedValue(undefined),
+      getBalance: vi.fn().mockResolvedValue({
+        confirmedSats: 0,
+        trustedPendingSats: 0,
+        untrustedPendingSats: 0,
+        immatureSats: 0,
+        totalSats: 0,
+      }),
+      getTransactionList: vi.fn().mockResolvedValue([]),
     }),
   },
 }))
@@ -36,6 +42,7 @@ vi.mock('@/stores/walletStore', () => ({
     getState: () => ({
       addressType: 'wpkh',
       accountId: 0,
+      writeOnchainDashboard: vi.fn(),
     }),
   },
 }))
@@ -57,6 +64,7 @@ vi.mock('@/db/database', () => ({
   })),
 }))
 
+import { toast } from 'sonner'
 import { runIncrementalDashboardWalletSync } from '@/lib/wallet/wallet-utils'
 
 describe('runIncrementalDashboardWalletSync', () => {
@@ -93,5 +101,14 @@ describe('runIncrementalDashboardWalletSync', () => {
         useFullScan: false,
       }),
     )
+  })
+
+  it('does not toast Wallet synced after incremental dashboard sync', async () => {
+    await runIncrementalDashboardWalletSync({
+      networkMode: 'mutinynet',
+      activeWalletId: 1,
+    })
+
+    expect(toast.success).not.toHaveBeenCalled()
   })
 })

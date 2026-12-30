@@ -198,7 +198,21 @@ describe('syncActiveWalletAndUpdateState incremental follow-up', () => {
     }
     releaseNewerScan()
     await newerScan
-    expect(toast.success).toHaveBeenCalledWith('Wallet synced', { id: 'scan-toast' })
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.dismiss).toHaveBeenCalledWith('scan-toast')
+  })
+
+  it('full scan success dismisses the loading toast instead of Wallet synced', async () => {
+    getBalance.mockResolvedValue(settledBalance)
+
+    await syncActiveWalletAndUpdateState('regtest', { useFullScan: true, walletId: 1 })
+
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.dismiss).toHaveBeenCalledWith('scan-toast')
+    expect(writeOnchainDashboard).toHaveBeenCalledWith(
+      expect.objectContaining({ walletId: 1 }),
+      expect.objectContaining({ balance: settledBalance }),
+    )
   })
 
   it('does not scan the fallback after the full scan was abandoned', async () => {

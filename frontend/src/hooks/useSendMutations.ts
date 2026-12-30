@@ -8,6 +8,7 @@ import { useSendStore } from '@/stores/sendStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import { runWithOptionalEsploraFallback } from '@/lib/esplora/esplora-fallback'
 import { persistCapturedOnchainChangeset } from '@/lib/wallet/persist-captured-onchain-changeset'
+import { refreshWalletStoreFromLoadedBdk } from '@/lib/wallet/onchain-bdk-store-sync'
 import { requireOnchainWasmHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import { walletLabOwner } from '@/lib/lab/lab-owner'
@@ -111,6 +112,10 @@ export function useBroadcastTransactionMutation() {
         if (operationScope != null) {
           requireOnchainWasmHoldsOperationScope(operationScope)
           await applyUnconfirmedFundingTx(rawTxHex, Math.floor(Date.now() / 1000))
+          // Dashboard reads walletStore, not WASM. Publish the local unconfirmed
+          // spend before Esplora post-broadcast sync so the sender does not wait
+          // on a manual sync (Mutinynet preview: balance stayed pre-send).
+          await refreshWalletStoreFromLoadedBdk(operationScope)
           await persistCapturedOnchainChangeset(operationScope)
         }
       } catch (recordError) {

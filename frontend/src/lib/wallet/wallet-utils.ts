@@ -177,17 +177,11 @@ type BlockchainScanToast = {
 /**
  * Every full scan shares one toast id. Only the newest scan may close it, so an
  * older scan settling late cannot hide the scan that is still running.
+ * Success does not toast "Wallet synced": each rail has its own sync lifecycle.
  */
-function settleBlockchainScanToast(
-  scanToast: BlockchainScanToast,
-  outcome: 'synced' | 'dismissed',
-): void {
+function settleBlockchainScanToast(scanToast: BlockchainScanToast): void {
   if (scanToast.scanGeneration !== blockchainScanGeneration) return
-  if (outcome === 'synced') {
-    toast.success('Wallet synced', { id: scanToast.toastId })
-  } else {
-    toast.dismiss(scanToast.toastId)
-  }
+  toast.dismiss(scanToast.toastId)
   activeBlockchainScanToastId = undefined
 }
 
@@ -289,7 +283,7 @@ export async function syncActiveWalletAndUpdateState(
       })
       throwIfBlockchainScanWasCancelled(scanGeneration)
     } catch (err) {
-      settleBlockchainScanToast(fullScanToast, 'dismissed')
+      settleBlockchainScanToast(fullScanToast)
       throw err
     }
   } else {
@@ -313,12 +307,12 @@ export async function syncActiveWalletAndUpdateState(
   const transactionList = await getTransactionList()
   if (operationScope == null || !onchainSyncStillTargetsLoadedSession(operationScope)) {
     if (fullScanToast != null) {
-      settleBlockchainScanToast(fullScanToast, 'dismissed')
+      settleBlockchainScanToast(fullScanToast)
     }
     return
   }
   if (fullScanToast != null) {
-    settleBlockchainScanToast(fullScanToast, 'synced')
+    settleBlockchainScanToast(fullScanToast)
   }
   useWalletStore.getState().writeOnchainDashboard(operationScope, {
     balance,
@@ -404,7 +398,6 @@ export async function runIncrementalDashboardWalletSync(options: {
   if (activeWalletId == null) {
     await syncActiveWalletAndUpdateState(networkMode, { useFullScan: false })
     invalidateDashboardQueriesAfterOnchainUpdate()
-    toast.success('Wallet synced')
     return
   }
 
@@ -420,7 +413,6 @@ export async function runIncrementalDashboardWalletSync(options: {
     useFullScan: false,
     markFullScanDone: false,
   })
-  toast.success('Wallet synced')
 }
 
 /**
@@ -468,8 +460,8 @@ export async function reloadActiveLoadedDescriptorWalletWithEmptyChain(params: {
  * If the first scan fails with bad local chain state, reloads with an empty chain
  * once and retries the full scan (then persists).
  *
- * Does not add its own success toast: {@link syncActiveWalletAndUpdateState} shows
- * loading and success toasts for the full-scan path.
+ * Does not add a success toast: {@link syncActiveWalletAndUpdateState} shows
+ * the scanning loading toast and dismisses it when the scan finishes.
  */
 export async function runFullScanDashboardWalletSync(options: {
   networkMode: NetworkMode

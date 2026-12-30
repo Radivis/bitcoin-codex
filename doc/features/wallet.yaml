@@ -214,7 +214,9 @@ feature:
           - confirm and broadcast button
             - click_event:
               - sign PSBT, broadcast transaction via Esplora
-              - after a successful broadcast, record the signed transaction as unconfirmed on the committed session so the spent inputs are no longer available, then persist the changeset
+              - after a successful broadcast, record the signed transaction as unconfirmed on the committed session so the spent inputs are no longer available
+              - copy that local unconfirmed spend into the Dashboard store (balance and tx list) before waiting on Esplora
+              - then persist the changeset
               - show success with txid, navigate to Dashboard
           - back button
             - click_event:
@@ -225,7 +227,8 @@ feature:
         - Pasted on-chain addresses with invisible characters (zero-width space, byte-order mark) or surrounding backticks are accepted when the underlying address is valid
         - An on-chain recipient that cannot be decoded shows an invalid-address error and must not report "legacy address base58"
         - Insufficient funds must show clear error
-        - After a successful on-chain broadcast, the committed WalletSession records the signed transaction as unconfirmed so spent inputs cannot be selected again. Persist writes that updated changeset. Sign itself does not insert the transaction, so a failed broadcast leaves the coins spendable.
+        - After a successful on-chain broadcast, the committed WalletSession records the signed transaction as unconfirmed so spent inputs cannot be selected again. The Dashboard then reads that local spend immediately (pending balance and tx list) without a manual sync. Persist writes that updated changeset. Background Esplora sync still runs so confirmations catch up. Sign itself does not insert the transaction, so a failed broadcast leaves the coins spendable.
+        - There is no global "Wallet synced" toast. Each payment rail has its own sync lifecycle; genuine sync failures still show error or warning toasts.
         - If recording or persist fails after Esplora has already accepted the transaction, the UI does not report that the broadcast failed. Background sync still starts so the spent inputs can be recovered from the chain.
         - When Lightning is enabled, accepted Lightning send recipients include BOLT11 invoices, Lightning addresses (user@domain), and LNURL-pay links (lnurl1…, lightning:LNURL…, lnurlp://…)
         - LNURL withdraw, auth/login, and channel requests must show an explicit unsupported error and must not pay
