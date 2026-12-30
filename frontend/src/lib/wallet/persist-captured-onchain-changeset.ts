@@ -1,7 +1,15 @@
-import { exportChangesetForPersistence } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
+import {
+  exportChangesetForPersistence,
+  exportChangesetForPersistenceAfterSyncFailure,
+} from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { onchainWasmStillHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import type { OnchainRailDescriptorScope } from '@/lib/wallet/lifecycle/onchain-rail-types'
 import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
+
+export type PersistCapturedOnchainChangesetOptions = {
+  /** Persist the loaded session even when on-chain syncPhase is sync-error. */
+  persistEvenWhenSyncFailed?: boolean
+}
 
 /**
  * Persist the loaded WASM changeset under the scope that started the mutation.
@@ -9,8 +17,11 @@ import { updateWalletChangeset } from '@/lib/wallet/wallet-utils'
  */
 export async function persistCapturedOnchainChangeset(
   operationScope: OnchainRailDescriptorScope,
+  persistOptions?: PersistCapturedOnchainChangesetOptions,
 ): Promise<void> {
-  const changesetJson = await exportChangesetForPersistence()
+  const changesetJson = persistOptions?.persistEvenWhenSyncFailed
+    ? await exportChangesetForPersistenceAfterSyncFailure()
+    : await exportChangesetForPersistence()
   if (!onchainWasmStillHoldsOperationScope(operationScope)) {
     return
   }

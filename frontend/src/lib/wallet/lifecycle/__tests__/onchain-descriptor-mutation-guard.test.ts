@@ -58,6 +58,7 @@ vi.mock('@/stores/cryptoStore', () => ({
 import {
   exportChangesetForNetworkSwitch,
   exportChangesetForPersistence,
+  exportChangesetForPersistenceAfterSyncFailure,
   exportChangesetForPersistenceBypass,
   OnchainDescriptorMutationBlockedError,
   shouldSkipOutgoingDescriptorSaveOnSyncError,
@@ -91,13 +92,30 @@ describe('onchain-descriptor-mutation-guard', () => {
       expect(exportChangeset).toHaveBeenCalled()
     })
 
-    it('rejects exportChangesetForPersistence when syncPhase is syncing', async () => {
+    it('waits for the loaded-wallet scan instead of terminating the crypto worker', async () => {
       syncSnapshot.syncPhase = 'syncing'
+      let walletSessionLoaded = true
+      abandonInFlightOnchainSync.mockImplementation(async () => {
+        walletSessionLoaded = false
+        syncSnapshot.syncPhase = 'not-configured'
+      })
+      awaitOnchainSyncQuiescence.mockImplementation(async () => {
+        if (walletSessionLoaded) {
+          syncSnapshot.syncPhase = 'not-syncing'
+        }
+      })
+      exportChangeset.mockImplementation(async () => {
+        if (!walletSessionLoaded) {
+          throw new Error('No active wallet. Load a committed wallet session first.')
+        }
+        return '{"chain":{}}'
+      })
 
-      await expect(exportChangesetForPersistence()).rejects.toBeInstanceOf(
-        OnchainDescriptorMutationBlockedError,
-      )
-      expect(exportChangeset).not.toHaveBeenCalled()
+      await expect(exportChangesetForPersistence()).resolves.toBe('{"chain":{}}')
+
+      expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
+      expect(awaitOnchainSyncQuiescence).toHaveBeenCalled()
+      expect(exportChangeset).toHaveBeenCalled()
     })
 
     it('exports while a scan for a different loaded network is still in flight', async () => {
@@ -170,6 +188,16 @@ describe('onchain-descriptor-mutation-guard', () => {
       syncSnapshot.syncPhase = 'sync-error'
       await expect(exportChangesetForPersistenceBypass()).resolves.toBe('{"chain":{}}')
       expect(awaitOnchainSyncQuiescence).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('exportChangesetForPersistenceAfterSyncFailure', () => {
+    it('waits for quiescence then exports even on sync-error', async () => {
+      syncSnapshot.syncPhase = 'sync-error'
+      await expect(exportChangesetForPersistenceAfterSyncFailure()).resolves.toBe('{"chain":{}}')
+      expect(awaitOnchainSyncQuiescence).toHaveBeenCalled()
+      expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
+      expect(exportChangeset).toHaveBeenCalled()
     })
   })
 })

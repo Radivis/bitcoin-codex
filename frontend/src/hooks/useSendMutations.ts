@@ -8,6 +8,7 @@ import { useSendStore } from '@/stores/sendStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import { runWithOptionalEsploraFallback } from '@/lib/esplora/esplora-fallback'
 import { persistCapturedOnchainChangeset } from '@/lib/wallet/persist-captured-onchain-changeset'
+import { awaitOnchainQuiescenceBeforeDescriptorMutation } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
 import { requireOnchainWasmHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import { walletLabOwner } from '@/lib/lab/lab-owner'
@@ -24,6 +25,20 @@ import { reviewUtxoToOutpoint } from '@/lib/wallet/manual-utxo-selection'
 
 const TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX =
   'Transaction broadcast, but the wallet could not record the spend:'
+
+const POST_BROADCAST_RECORD_WARNING_DURATION_MS = 8_000
+
+class BroadcastSpendRecordError extends Error {
+  readonly txid: string
+
+  constructor(txid: string, recordError: unknown) {
+    super(`${TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX} ${errorMessage(recordError)}`, {
+      cause: recordError,
+    })
+    this.name = 'BroadcastSpendRecordError'
+    this.txid = txid
+  }
+}
 
 /**
  * Mutation to prepare a PSBT (mainnet/testnet/signet/regtest).
@@ -60,11 +75,12 @@ export function useBuildTransactionMutation() {
 
 /**
  * Mutation to broadcast a transaction (mainnet/testnet/signet/regtest).
- * Signs and extracts from PSBT, broadcasts via Esplora, records the signed
- * transaction as unconfirmed on the committed session, persists the changeset,
- * then returns so `onSuccess` can reset UI and navigate. Post-broadcast
- * `syncWallet` runs in the background so the user is not blocked on a full
- * sync before leaving the send flow.
+ * Signs and extracts from PSBT, broadcasts via Esplora, then immediately
+ * clears Review and navigates to Dashboard so Confirm and Send cannot be
+ * used again. Then waits for any in-flight loaded-wallet scan (without
+ * terminating the crypto worker), records the signed transaction as
+ * unconfirmed, and persists the changeset. Post-broadcast `syncWallet`
+ * runs in the background.
  */
 export function useBroadcastTransactionMutation() {
   const navigate = useNavigate()
@@ -86,6 +102,9 @@ export function useBroadcastTransactionMutation() {
       const txid = await runWithOptionalEsploraFallback(networkMode, (esploraUrl) =>
         broadcastTransaction(rawTxHex, esploraUrl),
       )
+
+      reset()
+      navigate({ to: '/wallet' })
 
       const startPostBroadcastSync = () => {
         if (operationScope == null || operationScope.networkMode === 'lab') {
@@ -110,15 +129,16 @@ export function useBroadcastTransactionMutation() {
       try {
         if (operationScope != null) {
           requireOnchainWasmHoldsOperationScope(operationScope)
+          await awaitOnchainQuiescenceBeforeDescriptorMutation()
+          requireOnchainWasmHoldsOperationScope(operationScope)
           await applyUnconfirmedFundingTx(rawTxHex, Math.floor(Date.now() / 1000))
-          await persistCapturedOnchainChangeset(operationScope)
+          await persistCapturedOnchainChangeset(operationScope, {
+            persistEvenWhenSyncFailed: true,
+          })
         }
       } catch (recordError) {
         startPostBroadcastSync()
-        throw new Error(
-          `${TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX} ${errorMessage(recordError)}`,
-          { cause: recordError },
-        )
+        throw new BroadcastSpendRecordError(txid, recordError)
       }
 
       startPostBroadcastSync()
@@ -127,13 +147,21 @@ export function useBroadcastTransactionMutation() {
     },
     onSuccess: ({ txid }) => {
       toast.success(`Transaction broadcast! TXID: ${txid.slice(0, 16)}...`)
-      reset()
-      navigate({ to: '/wallet' })
     },
     onError: (err) => {
+      if (err instanceof BroadcastSpendRecordError) {
+        toast.warning(
+          `Transaction broadcast (${err.txid}). This device could not record the spend yet; the next sync will pick it up.`,
+          { duration: POST_BROADCAST_RECORD_WARNING_DURATION_MS },
+        )
+        return
+      }
       const message = errorMessage(err)
       if (message.startsWith(TRANSACTION_BROADCAST_RECORD_FAILURE_PREFIX)) {
-        toast.error(message)
+        toast.warning(
+          'Transaction broadcast. This device could not record the spend yet; the next sync will pick it up.',
+          { duration: POST_BROADCAST_RECORD_WARNING_DURATION_MS },
+        )
         return
       }
       toast.error(`Broadcast failed: ${message}`)

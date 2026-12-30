@@ -13,6 +13,7 @@ const updateWalletChangeset = vi.hoisted(() => vi.fn())
 const orchestrateOnchainSyncThenSave = vi.hoisted(() => vi.fn())
 const toastError = vi.hoisted(() => vi.fn())
 const toastSuccess = vi.hoisted(() => vi.fn())
+const toastWarning = vi.hoisted(() => vi.fn())
 const wasmDescriptorScope = vi.hoisted(() => ({
   current: {
     walletId: 1,
@@ -72,6 +73,8 @@ vi.mock('@/lib/esplora/esplora-fallback', () => ({
 
 vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
   exportChangesetForPersistence: () => exportChangeset(),
+  exportChangesetForPersistenceAfterSyncFailure: () => exportChangeset(),
+  awaitOnchainQuiescenceBeforeDescriptorMutation: async () => undefined,
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (importOriginal) => {
@@ -98,7 +101,7 @@ vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (imp
 })
 
 vi.mock('sonner', () => ({
-  toast: { error: toastError, success: toastSuccess },
+  toast: { error: toastError, success: toastSuccess, warning: toastWarning },
 }))
 
 import { useWalletStore } from '@/stores/walletStore'
@@ -253,9 +256,10 @@ describe('useBroadcastTransactionMutation persist scope', () => {
 
     await waitFor(() => expect(result.current.isSuccess || result.current.isError).toBe(true))
     expect(broadcastTransaction).toHaveBeenCalled()
-    expect(toastError).toHaveBeenCalled()
-    expect(toastError.mock.calls[0]?.[0]).not.toMatch(/^Broadcast failed:/)
-    expect(String(toastError.mock.calls[0]?.[0])).toMatch(/broadcast/i)
+    expect(toastError).not.toHaveBeenCalled()
+    expect(toastWarning).toHaveBeenCalled()
+    expect(String(toastWarning.mock.calls[0]?.[0])).not.toMatch(/^Broadcast failed:/)
+    expect(String(toastWarning.mock.calls[0]?.[0])).toMatch(/broadcast/i)
   })
 
   it('Broadcast starts background sync after Esplora accept even if apply fails', async () => {

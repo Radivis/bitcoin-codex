@@ -10,7 +10,6 @@ import {
   getOnchainSaveLifecycleSnapshot,
 } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
 import {
-  abandonInFlightOnchainSync,
   awaitOnchainSyncQuiescence,
   getOnchainSyncLifecycleSnapshot,
   isOnchainSyncInFlight,
@@ -100,6 +99,8 @@ export function shouldSkipOutgoingDescriptorSaveOnSyncError(): boolean {
 /**
  * Waits for in-flight on-chain load/sync/save work, then rejects if lifecycle is still busy.
  * A scan whose descriptor is no longer loaded does not block. Does not block on `sync-error`.
+ * Does not terminate the crypto worker: an in-flight Esplora scan of the loaded wallet
+ * is allowed to finish so changeset export still talks to the committed session.
  */
 export async function awaitOnchainQuiescenceBeforeDescriptorMutation(): Promise<void> {
   await awaitOnchainLoadQuiescence()
@@ -108,7 +109,6 @@ export async function awaitOnchainQuiescenceBeforeDescriptorMutation(): Promise<
     syncSnapshot.syncPhase === 'syncing' &&
     !syncSnapshotAppliesToLoadedDescriptor(syncSnapshot)
   if (!foreignInFlightScan) {
-    await abandonInFlightOnchainSync()
     await awaitOnchainSyncQuiescence()
   }
   await awaitOnchainSaveQuiescence()
@@ -128,6 +128,15 @@ export async function exportChangesetForPersistence(): Promise<string> {
 /** Post-successful-sync save path only — bypasses sync-error guard. */
 export async function exportChangesetForPersistenceBypass(): Promise<string> {
   return useCryptoStore.getState().exportChangeset()
+}
+
+/**
+ * Export after the loaded session is idle, including after a failed Esplora scan.
+ * Used when WASM already holds a mutation (broadcast spend) that must be persisted.
+ */
+export async function exportChangesetForPersistenceAfterSyncFailure(): Promise<string> {
+  await awaitOnchainQuiescenceBeforeDescriptorMutation()
+  return exportChangesetForPersistenceBypass()
 }
 
 /**

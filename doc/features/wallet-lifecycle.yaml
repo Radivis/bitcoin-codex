@@ -115,8 +115,11 @@ feature:
         description: Setup orchestrator starts one setupInitial full scan without a second on-chain load and without blocking dashboard navigation
         implemented_by: frontend/src/lib/wallet/lifecycle/__tests__/onchain-setup-lifecycle.test.ts
       - id: LIFE-ONC-GUARD-01
-        description: exportChangesetForPersistence blocked while on-chain load/sync/save in flight
-        implemented_by: frontend/src/lib/wallet/lifecycle/__tests__/onchain-descriptor-mutation-guard.test.ts
+        description: exportChangesetForPersistence waits for an in-flight loaded-wallet scan instead of terminating the crypto worker; still blocked while load or save is in flight
+        implemented_by:
+          - frontend/src/lib/wallet/lifecycle/__tests__/onchain-descriptor-mutation-guard.test.ts
+          - frontend/src/lib/wallet/__tests__/persist-captured-onchain-changeset.in-flight-sync.test.ts
+          - frontend/src/hooks/__tests__/useBroadcastTransactionMutation.in-flight-sync.test.tsx
       - id: LIFE-ONC-GUARD-02
         description: exportChangesetForPersistence blocked on sync-error; switch skips outgoing descriptor save
         implemented_by:
