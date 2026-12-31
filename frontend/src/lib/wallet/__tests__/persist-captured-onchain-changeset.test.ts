@@ -14,6 +14,7 @@ vi.mock('@/lib/wallet/wallet-utils', async (importOriginal) => {
 
 vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
   exportChangesetForPersistence: () => exportChangeset(),
+  exportChangesetForPersistenceAfterSyncFailure: () => exportChangeset(),
 }))
 
 import { persistCapturedOnchainChangeset } from '@/lib/wallet/persist-captured-onchain-changeset'

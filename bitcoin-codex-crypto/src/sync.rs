@@ -13,6 +13,11 @@ use crate::error::CryptoError;
 use crate::esplora_network_identity;
 use crate::types::BitcoinNetwork;
 
+/// True when an Esplora scan that started at `started_generation` may still apply.
+pub fn scan_apply_is_current(started_generation: u64, current_generation: u64) -> bool {
+    started_generation == current_generation
+}
+
 /// Applies a blockchain update to the wallet. Shared by the sync module and by `lib.rs`
 /// so apply logic lives in one place.
 pub fn apply_update(wallet: &mut Wallet, update: Update) -> Result<(), CryptoError> {

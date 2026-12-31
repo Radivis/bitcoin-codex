@@ -43,7 +43,7 @@ import {
   LIFECYCLE_SYNC_ERROR_FALLBACK,
   userFacingLifecycleErrorMessage,
 } from '@/lib/shared/utils'
-import { isSyncSupersededError } from '@/lib/shared/wasm-crypto-error'
+import { isScanAbortedError, isSyncSupersededError } from '@/lib/shared/wasm-crypto-error'
 import {
   currentOnchainSyncAttemptId,
   markStartedOnchainSyncAttemptsAbandoned,
@@ -70,6 +70,28 @@ let snapshot: OnchainSyncLifecycleSnapshot = {
 
 const listeners = new Set<(next: OnchainSyncLifecycleSnapshot) => void>()
 const inFlightSyncTracker = createInFlightLifecycleTracker()
+
+let loadedWalletScanAbortController = new AbortController()
+let loadedWalletScanGenerationBump: Promise<void> = Promise.resolve()
+
+function armLoadedWalletScanAbortSignal(): void {
+  loadedWalletScanAbortController.signal.addEventListener(
+    'abort',
+    () => {
+      loadedWalletScanGenerationBump = bumpCommittedWalletScanGenerationFromAbort()
+    },
+    { once: true },
+  )
+}
+
+async function bumpCommittedWalletScanGenerationFromAbort(): Promise<void> {
+  const { useCryptoStore } = await import('@/stores/cryptoStore')
+  await useCryptoStore.getState().bumpCommittedWalletScanGeneration()
+}
+
+function replaceLoadedWalletScanAbortController(): void {
+  loadedWalletScanAbortController = new AbortController()
+}
 
 function syncKey(params: Pick<OnchainSyncParams, 'walletId' | 'networkMode' | 'addressType' | 'accountId' | 'syncKind'>): string {
   return `${params.walletId}:${params.networkMode}:${params.addressType}:${params.accountId}:${params.syncKind}`
@@ -229,6 +251,22 @@ export function detachInFlightOnchainSyncForWalletReplacement(): void {
 }
 
 /**
+ * Persist needs the committed session now. Abort the loaded-wallet scan signal
+ * so the session generation bumps, mark the attempt abandoned so it cannot save,
+ * and leave the crypto worker running. The WASM call may still be in flight.
+ */
+export async function abortLoadedWalletScanForPersist(): Promise<void> {
+  if (snapshot.syncPhase !== 'syncing') return
+  if (inFlightSyncTracker.getCurrent() == null) return
+
+  markStartedOnchainSyncAttemptsAbandoned()
+  const scanAbortController = loadedWalletScanAbortController
+  scanAbortController.abort()
+  await loadedWalletScanGenerationBump
+  replaceLoadedWalletScanAbortController()
+}
+
+/**
  * A public Esplora full scan keeps the crypto worker busy until every request returns.
  * Terminating that worker does not reliably settle the main-thread promise, so network
  * switch and lock detach the attempt instead of waiting. The Esplora call itself does
@@ -337,6 +375,8 @@ export async function orchestrateOnchainSyncThenSave(
     assertCanStartOnchainSync(params)
     const scope = descriptorScopeFromParams(params)
     configureOnchainSyncForLoadedRail(scope)
+    replaceLoadedWalletScanAbortController()
+    armLoadedWalletScanAbortSignal()
     setSnapshot({ syncPhase: 'syncing', descriptorScope: scope, errorMessage: null })
 
     try {
@@ -382,7 +422,8 @@ export async function orchestrateOnchainSyncThenSave(
       }
       if (
         !onchainSyncStillForUnlockedDescriptor(params) ||
-        isSyncSupersededError(error)
+        isSyncSupersededError(error) ||
+        isScanAbortedError(error)
       ) {
         clearOnchainSyncSnapshotIfItBelongsToWallet(params.walletId)
         return
@@ -442,6 +483,7 @@ export async function orchestrateOnchainPostUnlockSync(
 /** @internal Test-only reset */
 export function resetOnchainSyncLifecycleStateForTests(): void {
   abortOnchainSyncAwaitsForTeardown()
+  replaceLoadedWalletScanAbortController()
   snapshot = {
     syncPhase: 'not-configured',
     descriptorScope: null,

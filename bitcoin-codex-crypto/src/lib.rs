@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use bdk_wallet::Wallet as BdkWallet;
 use bitcoin::Txid;
@@ -24,9 +24,9 @@ pub mod blockchain;
 pub mod descriptors;
 pub mod error;
 use crate::error::{
-    CODE_WALLET_ALREADY_BORROWED, CODE_WALLET_NOT_LOADED_FOR_LAB, CryptoError,
-    MSG_WALLET_ALREADY_BORROWED, MSG_WALLET_NOT_LOADED_FOR_LAB, MapDisplayErrToJs,
-    wasm_crypto_error,
+    CODE_SCAN_ABORTED, CODE_WALLET_ALREADY_BORROWED, CODE_WALLET_NOT_LOADED_FOR_LAB, CryptoError,
+    MSG_SCAN_ABORTED, MSG_WALLET_ALREADY_BORROWED, MSG_WALLET_NOT_LOADED_FOR_LAB,
+    MapDisplayErrToJs, wasm_crypto_error,
 };
 pub mod esplora;
 pub mod esplora_network_identity;
@@ -162,14 +162,48 @@ fn to_js<T: serde::Serialize>(value: &T) -> Result<JsValue, JsValue> {
 /// See `docs/esplora-bdk-anchor-reconcile.md`.
 const ANCHOR_RECONCILE_MAX_PASSES: usize = 2;
 
+/// One Esplora scan of a [`WalletSession`]. The start generation stays on this
+/// token so a later scan of the same session cannot overwrite it.
+struct InFlightWalletScan<'session> {
+    wallet_session: &'session WalletSession,
+    started_scan_generation: u64,
+}
+
+impl<'session> InFlightWalletScan<'session> {
+    fn begin(wallet_session: &'session WalletSession) -> Self {
+        Self {
+            wallet_session,
+            started_scan_generation: wallet_session.scan_generation.get(),
+        }
+    }
+
+    fn wallet_session(&self) -> &WalletSession {
+        self.wallet_session
+    }
+
+    fn reject_if_aborted(&self) -> Result<(), JsValue> {
+        if sync::scan_apply_is_current(
+            self.started_scan_generation,
+            self.wallet_session.scan_generation.get(),
+        ) {
+            return Ok(());
+        }
+        Err(wasm_crypto_error(CODE_SCAN_ABORTED, MSG_SCAN_ABORTED))
+    }
+}
+
 async fn apply_esplora_anchor_reconcile_passes_on_wallet(
     esplora_client: &esplora::EsploraClient,
-    wallet_session: &WalletSession,
+    in_flight_scan: &InFlightWalletScan<'_>,
 ) -> Result<(), JsValue> {
     for _ in 0..ANCHOR_RECONCILE_MAX_PASSES {
-        let snapshot = wallet_session
+        in_flight_scan.reject_if_aborted()?;
+        let snapshot = in_flight_scan
+            .wallet_session()
             .with_session(|session| wallet_anchor_reconcile_snapshot(session.wallet()))?;
-        match reconcile_step_from_snapshot(esplora_client, snapshot).await? {
+        let reconcile_step = reconcile_step_from_snapshot(esplora_client, snapshot).await;
+        in_flight_scan.reject_if_aborted()?;
+        match reconcile_step? {
             AnchorReconcileStep::Done => break,
             AnchorReconcileStep::Retry => {
                 // `/tx` may still be incomplete on this pass while a later fetch (or the
@@ -177,7 +211,7 @@ async fn apply_esplora_anchor_reconcile_passes_on_wallet(
                 // so we can apply once Esplora returns complete metadata.
                 if stuck_esplora_confirmed_untrusted_receives_for_wallet(
                     esplora_client,
-                    wallet_session,
+                    in_flight_scan,
                 )
                 .await?
                 .is_empty()
@@ -186,13 +220,16 @@ async fn apply_esplora_anchor_reconcile_passes_on_wallet(
                 }
             }
             AnchorReconcileStep::Apply(reconcile_update) => {
-                wallet_session.with_session_mut(|session| {
-                    sync::apply_update(session.wallet_mut(), reconcile_update)
-                        .map_err(JsValue::from)
-                })??;
+                in_flight_scan.reject_if_aborted()?;
+                in_flight_scan
+                    .wallet_session()
+                    .with_session_mut(|session| {
+                        sync::apply_update(session.wallet_mut(), reconcile_update)
+                            .map_err(JsValue::from)
+                    })??;
                 if stuck_esplora_confirmed_untrusted_receives_for_wallet(
                     esplora_client,
-                    wallet_session,
+                    in_flight_scan,
                 )
                 .await?
                 .is_empty()
@@ -204,10 +241,11 @@ async fn apply_esplora_anchor_reconcile_passes_on_wallet(
     }
 
     let stuck_txids =
-        stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, wallet_session)
+        stuck_esplora_confirmed_untrusted_receives_for_wallet(esplora_client, in_flight_scan)
             .await?;
     if !stuck_txids.is_empty() {
-        let pending_sats = wallet_session
+        let pending_sats = in_flight_scan
+            .wallet_session()
             .with_session(|session| session.wallet().balance().untrusted_pending.to_sat())?;
         return Err(stuck_untrusted_receives_error(pending_sats, &stuck_txids));
     }
@@ -260,12 +298,15 @@ async fn reconcile_step_from_snapshot(
 
 async fn stuck_esplora_confirmed_untrusted_receives_for_wallet(
     esplora_client: &esplora::EsploraClient,
-    wallet_session: &WalletSession,
+    in_flight_scan: &InFlightWalletScan<'_>,
 ) -> Result<Vec<Txid>, JsValue> {
-    let unconfirmed_unspent_txids = wallet_session.with_session(|session| {
+    let unconfirmed_unspent_txids = in_flight_scan.wallet_session().with_session(|session| {
         esplora_tx_anchor_reconcile::unconfirmed_unspent_txids(session.wallet())
     })?;
-    filter_esplora_confirmed_unspent_txids(esplora_client, unconfirmed_unspent_txids).await
+    let confirmed_txids =
+        filter_esplora_confirmed_unspent_txids(esplora_client, unconfirmed_unspent_txids).await;
+    in_flight_scan.reject_if_aborted()?;
+    confirmed_txids
 }
 
 async fn filter_esplora_confirmed_unspent_txids(
@@ -501,6 +542,7 @@ pub fn lab_entity_build_and_sign_transaction(
 #[wasm_bindgen]
 pub struct WalletSession {
     session: RefCell<wallet_session::WalletSession>,
+    scan_generation: Cell<u64>,
 }
 
 impl WalletSession {
@@ -562,7 +604,16 @@ impl WalletSession {
         .map_err(JsValue::from)?;
         Ok(WalletSession {
             session: RefCell::new(session),
+            scan_generation: Cell::new(0),
         })
+    }
+
+    /// Bumps the scan generation so an in-flight Esplora update is discarded.
+    /// Does not take the session borrow, so persist can abort during scan HTTP.
+    pub fn bump_scan_generation(&self) -> u64 {
+        let next_generation = self.scan_generation.get().wrapping_add(1);
+        self.scan_generation.set(next_generation);
+        next_generation
     }
 
     pub fn create_from_mnemonic(
@@ -586,6 +637,7 @@ impl WalletSession {
         .map_err(JsValue::from)?;
         Ok(WalletSession {
             session: RefCell::new(session),
+            scan_generation: Cell::new(0),
         })
     }
 
@@ -810,6 +862,7 @@ impl WalletSession {
     /// Applies the session network identity check before the update is kept.
     /// Drops the session borrow while Esplora requests are in flight so export can run.
     pub async fn sync_wallet(&self, esplora_url: &str) -> Result<JsValue, JsValue> {
+        let in_flight_scan = InFlightWalletScan::begin(self);
         let esplora_client =
             esplora::EsploraClient::for_sync(esplora_url).map_err(JsValue::from)?;
         let sync_request = self.with_session_mut(|session| {
@@ -817,15 +870,16 @@ impl WalletSession {
         })?;
 
         use bdk_esplora::EsploraAsyncExt;
-        let update: bdk_wallet::Update = esplora_client
+        let sync_result = esplora_client
             .inner()
             .sync(sync_request, PARALLEL_REQUESTS)
-            .await
-            .map_display_err_to_js()?
-            .into();
+            .await;
+        in_flight_scan.reject_if_aborted()?;
+        let update: bdk_wallet::Update = sync_result.map_display_err_to_js()?.into();
 
         self.with_session_mut(|session| session.apply_esplora_update(update))??;
-        apply_esplora_anchor_reconcile_passes_on_wallet(&esplora_client, self).await?;
+        apply_esplora_anchor_reconcile_passes_on_wallet(&esplora_client, &in_flight_scan).await?;
+        in_flight_scan.reject_if_aborted()?;
         self.with_session_mut(session_sync_result)?
     }
 
@@ -839,21 +893,23 @@ impl WalletSession {
         esplora_url: &str,
         stop_gap: usize,
     ) -> Result<JsValue, JsValue> {
+        let in_flight_scan = InFlightWalletScan::begin(self);
         let esplora_client =
             esplora::EsploraClient::for_full_scan(esplora_url).map_err(JsValue::from)?;
         let scan_request =
             self.with_session(|session| session.wallet().start_full_scan_at(current_unix_time()))?;
 
         use bdk_esplora::EsploraAsyncExt;
-        let update: bdk_wallet::Update = esplora_client
+        let scan_result = esplora_client
             .inner()
             .full_scan(scan_request, stop_gap, FULL_SCAN_PARALLEL_REQUESTS)
-            .await
-            .map_display_err_to_js()?
-            .into();
+            .await;
+        in_flight_scan.reject_if_aborted()?;
+        let update: bdk_wallet::Update = scan_result.map_display_err_to_js()?.into();
 
         self.with_session_mut(|session| session.apply_esplora_update(update))??;
-        apply_esplora_anchor_reconcile_passes_on_wallet(&esplora_client, self).await?;
+        apply_esplora_anchor_reconcile_passes_on_wallet(&esplora_client, &in_flight_scan).await?;
+        in_flight_scan.reject_if_aborted()?;
         self.with_session_mut(session_sync_result)?
     }
 }

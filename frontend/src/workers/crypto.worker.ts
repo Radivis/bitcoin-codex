@@ -822,6 +822,16 @@ const cryptoService = {
     return withCommittedWalletSession((session) => session.export_changeset());
   },
 
+  async bumpCommittedWalletScanGeneration(): Promise<void> {
+    await invokeWasmCrypto(() => {
+      const runtime = committedWalletSessionRuntime;
+      if (runtime == null || runtime.retired) {
+        return;
+      }
+      runtime.session.bump_scan_generation();
+    });
+  },
+
   async syncWallet(esploraUrl: string): Promise<SyncResult> {
     const wire = await withCommittedWalletSession((session) =>
       session.sync_wallet(esploraUrl),

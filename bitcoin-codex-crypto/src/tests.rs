@@ -187,3 +187,9 @@ fn no_active_wallet_message_names_the_committed_session() {
         "No active wallet. Load a committed wallet session first."
     );
 }
+
+#[test]
+fn scan_apply_is_current_only_when_generation_matches() {
+    assert!(crate::sync::scan_apply_is_current(3, 3));
+    assert!(!crate::sync::scan_apply_is_current(3, 4));
+}

@@ -143,7 +143,7 @@ vi.mock('@/lib/wallet/wallet-utils', () => ({
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
-  exportChangesetForPersistence: (...args: unknown[]) => mockExportChangeset(...args),
+  exportChangesetForReceiveAddressPersist: (...args: unknown[]) => mockExportChangeset(...args),
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (importOriginal) => {
@@ -729,6 +729,34 @@ describe('ReceivePage', () => {
 
     await waitFor(() => {
       expect(mockGetNewAddress).toHaveBeenCalled()
+    })
+  })
+
+  it('Generate New Address stays disabled while reveal persist is in flight', async () => {
+    const user = userEvent.setup()
+    let finishAddress: ((address: string) => void) | undefined
+    mockGetNewAddress.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          finishAddress = resolve
+        }),
+    )
+    mockExportChangeset.mockResolvedValue('{}')
+    renderWithProviders(<ReceivePage />)
+
+    const generateButton = screen.getByRole('button', { name: 'Generate New Address' })
+    await user.click(generateButton)
+
+    try {
+      await waitFor(() => {
+        expect(mockGetNewAddress).toHaveBeenCalled()
+      })
+      expect(generateButton).toBeDisabled()
+    } finally {
+      finishAddress?.('tb1qnewaddress789')
+    }
+    await waitFor(() => {
+      expect(generateButton).toBeEnabled()
     })
   })
 

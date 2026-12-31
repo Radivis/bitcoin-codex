@@ -20,6 +20,7 @@ const COMMITTED_WALLET_SESSION_METHODS = [
   'sign_funding_psbt',
   'apply_unconfirmed_funding_transaction',
   'sign_p2a_cpfp_child',
+  'bump_scan_generation',
 ] as const
 
 const LAB_SESSION_METHODS = [
@@ -50,6 +51,10 @@ describe('WalletSession WASM API', () => {
   it('exposes session sync and full scan', () => {
     expect(walletSessionPrototypeHasMethod('sync_wallet')).toBe(true)
     expect(walletSessionPrototypeHasMethod('full_scan_wallet')).toBe(true)
+  })
+
+  it('WalletSession exposes bump_scan_generation', () => {
+    expect(walletSessionPrototypeHasMethod('bump_scan_generation')).toBe(true)
   })
 
   it('WalletSession exposes address and send methods', () => {

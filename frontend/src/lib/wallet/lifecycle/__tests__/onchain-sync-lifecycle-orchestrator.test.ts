@@ -8,6 +8,7 @@ const orchestrateOnchainSave = vi.fn()
 const refreshWalletStoreFromLoadedBdk = vi.fn()
 const invalidateOnchainDashboardQueries = vi.fn()
 const terminateWorker = vi.fn()
+const bumpCommittedWalletScanGeneration = vi.fn()
 const resetSecretsChannel = vi.fn()
 
 const loadSnapshot = {
@@ -64,7 +65,7 @@ vi.mock('@/lib/wallet/onchain-dashboard-sync', () => ({
 
 vi.mock('@/stores/cryptoStore', () => ({
   useCryptoStore: {
-    getState: () => ({ terminateWorker }),
+    getState: () => ({ terminateWorker, bumpCommittedWalletScanGeneration }),
   },
 }))
 
@@ -94,6 +95,7 @@ vi.mock('@/stores/walletStore', async (importOriginal) => {
 import { isWalletWriterLockHeld } from '@/lib/shared/opfs-writer-lock'
 import {
   abandonInFlightOnchainSync,
+  abortLoadedWalletScanForPersist,
   abortOnchainSyncAwaitsForTeardown,
   awaitOnchainSyncQuiescence,
   detachInFlightOnchainSyncForWalletReplacement,
@@ -141,6 +143,7 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
     syncActiveWalletAndUpdateState.mockResolvedValue(undefined)
     orchestrateOnchainSave.mockResolvedValue(undefined)
     refreshWalletStoreFromLoadedBdk.mockResolvedValue(undefined)
+    bumpCommittedWalletScanGeneration.mockResolvedValue(undefined)
   })
 
   it('skips sync and save when the active wallet is different', async () => {
@@ -358,6 +361,70 @@ describe('onchain-sync-lifecycle-orchestrator', () => {
     expect(getOnchainSyncLifecycleSnapshot().syncPhase).toBe('not-configured')
     expect(refreshWalletStoreFromLoadedBdk).not.toHaveBeenCalled()
     expect(orchestrateOnchainSave).not.toHaveBeenCalled()
+  })
+
+  it('persist abort of loaded-wallet scan bumps generation and skips save', async () => {
+    let releaseScan: () => void = () => {}
+    syncActiveWalletAndUpdateState.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseScan = resolve
+        }),
+    )
+
+    const syncing = orchestrateOnchainSyncThenSave({
+      ...syncParams,
+      awaitCompletion: false,
+      throwOnError: false,
+    })
+    await vi.waitFor(() =>
+      expect(getOnchainSyncLifecycleSnapshot().syncPhase).toBe('syncing'),
+    )
+
+    await abortLoadedWalletScanForPersist()
+    expect(terminateWorker).not.toHaveBeenCalled()
+    expect(bumpCommittedWalletScanGeneration).toHaveBeenCalledTimes(1)
+    expect(isOnchainSyncInFlight()).toBe(true)
+
+    releaseScan()
+    await syncing
+
+    expect(orchestrateOnchainSave).not.toHaveBeenCalled()
+    expect(getOnchainSyncLifecycleSnapshot().syncPhase).toBe('not-configured')
+  })
+
+  it('postBroadcast sync waits until the aborted scan WASM call settles', async () => {
+    let releaseScan: () => void = () => {}
+    syncActiveWalletAndUpdateState.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseScan = resolve
+        }),
+    )
+
+    const firstScan = orchestrateOnchainSyncThenSave({
+      ...syncParams,
+      awaitCompletion: false,
+      throwOnError: false,
+    })
+    await vi.waitFor(() => expect(syncActiveWalletAndUpdateState).toHaveBeenCalledTimes(1))
+
+    await abortLoadedWalletScanForPersist()
+    const postBroadcastSync = orchestrateOnchainSyncThenSave({
+      ...syncParams,
+      syncKind: 'postBroadcast',
+      awaitCompletion: false,
+      throwOnError: false,
+    })
+
+    await Promise.resolve()
+    expect(syncActiveWalletAndUpdateState).toHaveBeenCalledTimes(1)
+
+    releaseScan()
+    await firstScan
+    await vi.waitFor(() => expect(syncActiveWalletAndUpdateState).toHaveBeenCalledTimes(2))
+    await postBroadcastSync
+    expect(orchestrateOnchainSave).toHaveBeenCalledTimes(1)
   })
 
   it('detaches an in-flight scan without stopping the worker and skips its save', async () => {

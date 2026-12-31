@@ -18,6 +18,8 @@ pub const CODE_ESPLORA_NETWORK_MISMATCH: &str = "esplora_network_mismatch";
 pub const CODE_ESPLORA_CHAIN_MISMATCH: &str = "esplora_chain_mismatch";
 /// Matched by `frontend/src/lib/shared/wasm-crypto-error.ts`.
 pub const CODE_SYNC_SUPERSEDED: &str = "sync_superseded";
+/// Matched by `frontend/src/lib/shared/wasm-crypto-error.ts`.
+pub const CODE_SCAN_ABORTED: &str = "scan_aborted";
 /// The mnemonic does not derive the descriptors loaded in the active wallet.
 pub const CODE_SIGNING_KEY_MISMATCH: &str = "signing_key_mismatch";
 
@@ -25,6 +27,8 @@ pub const MSG_NO_ACTIVE_WALLET: &str = "No active wallet. Load a committed walle
 pub const MSG_WALLET_ALREADY_BORROWED: &str =
     "Wallet is already borrowed — likely a previous operation panicked";
 pub const MSG_WALLET_NOT_LOADED_FOR_LAB: &str = "No wallet loaded for lab. Load wallet first.";
+pub const MSG_SCAN_ABORTED: &str =
+    "On-chain scan was aborted because the session generation changed";
 /// Shown when `Address::from_str` fails. Do not forward rust-bitcoin's Display:
 /// bech32 failures longer than 50 characters surface as "legacy address base58 string".
 pub const INVALID_BITCOIN_ADDRESS_MESSAGE: &str = "Invalid Bitcoin address (could not decode)";
@@ -82,6 +86,9 @@ pub enum CryptoError {
     /// An Esplora update arrived after the committed wallet session was replaced.
     #[error("{0}")]
     SyncSuperseded(String),
+    /// An Esplora update arrived after the session scan generation was bumped.
+    #[error("{0}")]
+    ScanAborted(String),
     /// The mnemonic does not derive the descriptors loaded in the wallet.
     #[error("Signing key mismatch: {0}")]
     SigningKeyMismatch(String),
@@ -99,6 +106,7 @@ impl CryptoError {
             CryptoError::EsploraNetworkMismatch(_) => CODE_ESPLORA_NETWORK_MISMATCH,
             CryptoError::EsploraChainMismatch(_) => CODE_ESPLORA_CHAIN_MISMATCH,
             CryptoError::SyncSuperseded(_) => CODE_SYNC_SUPERSEDED,
+            CryptoError::ScanAborted(_) => CODE_SCAN_ABORTED,
             CryptoError::SigningKeyMismatch(_) => CODE_SIGNING_KEY_MISMATCH,
         }
     }
