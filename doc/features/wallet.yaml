@@ -217,6 +217,7 @@ feature:
             - click_event:
               - sign PSBT, broadcast transaction via Esplora
               - as soon as Esplora accepts the transaction, record the signed transaction as unconfirmed on the committed session so the spent inputs are no longer available
+              - if that record finds the wallet session already borrowed, abort the in-flight loaded-wallet scan and retry recording without waiting for that scan
               - then leave Review so Confirm and Send cannot be used again, and navigate to Dashboard
               - abort any in-flight on-chain sync of the loaded wallet without waiting for that scan and without terminating the crypto worker, then persist the changeset
               - show success with txid on the Dashboard
@@ -229,7 +230,7 @@ feature:
         - Pasted on-chain addresses with invisible characters (zero-width space, byte-order mark) or surrounding backticks are accepted when the underlying address is valid
         - An on-chain recipient that cannot be decoded shows an invalid-address error and must not report "legacy address base58"
         - Insufficient funds must show clear error
-        - After a successful on-chain broadcast, the committed WalletSession records the signed transaction as unconfirmed so spent inputs cannot be selected again. Persist writes that updated changeset. Sign itself does not insert the transaction, so a failed broadcast leaves the coins spendable.
+        - After a successful on-chain broadcast, the committed WalletSession records the signed transaction as unconfirmed so spent inputs cannot be selected again. Persist writes that updated changeset. Sign itself does not insert the transaction, so a failed broadcast leaves the coins spendable. If recording finds the wallet session already borrowed, the in-flight loaded-wallet scan is aborted and recording is retried without waiting for that scan.
         - If recording or persist fails after Esplora has already accepted the transaction, the UI does not report that the broadcast failed. Review is cleared so Confirm and Send cannot be reused. The user sees a dismissible warning that includes the txid and that the next sync will pick up the spend. Background sync still starts so the spent inputs can be recovered from the chain.
         - When Lightning is enabled, accepted Lightning send recipients include BOLT11 invoices, Lightning addresses (user@domain), and LNURL-pay links (lnurl1…, lightning:LNURL…, lnurlp://…)
         - LNURL withdraw, auth/login, and channel requests must show an explicit unsupported error and must not pay

@@ -62,6 +62,7 @@ vi.mock('@/lib/wallet/wallet-utils', async (importOriginal) => {
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
   orchestrateOnchainSyncThenSave: (...args: unknown[]) => orchestrateOnchainSyncThenSave(...args),
+  abortLoadedWalletScanForPersist: async () => undefined,
 }))
 
 vi.mock('@/lib/esplora/esplora-fallback', () => ({
@@ -74,7 +75,6 @@ vi.mock('@/lib/esplora/esplora-fallback', () => ({
 vi.mock('@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard', () => ({
   exportChangesetForPersistence: () => exportChangeset(),
   exportChangesetForPersistenceAfterSyncFailure: () => exportChangeset(),
-  awaitOnchainQuiescenceBeforeDescriptorMutation: async () => undefined,
 }))
 
 vi.mock('@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator', async (importOriginal) => {

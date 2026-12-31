@@ -69,16 +69,6 @@ function assertLoadAndSaveIdle(): void {
   }
 }
 
-function assertNoInFlightOnchainLifecycle(): void {
-  assertLoadAndSaveIdle()
-
-  if (inFlightSyncBlocksDescriptorMutation()) {
-    throw new OnchainDescriptorMutationBlockedError(
-      'On-chain sync is in progress — wait for it to finish.',
-    )
-  }
-}
-
 function throwChangesetPersistenceBlocked(detail?: string): never {
   throw new OnchainDescriptorMutationBlockedError(
     detail
@@ -111,25 +101,6 @@ export function shouldSkipOutgoingDescriptorSaveOnSyncError(): boolean {
     syncSnapshot.syncPhase === 'sync-error' &&
     syncSnapshotAppliesToLoadedDescriptor(syncSnapshot)
   )
-}
-
-/**
- * Waits for in-flight on-chain load/sync/save work, then rejects if lifecycle is still busy.
- * A scan whose descriptor is no longer loaded does not block. Does not block on `sync-error`.
- * Does not terminate the crypto worker: an in-flight Esplora scan of the loaded wallet
- * is allowed to finish so changeset export still talks to the committed session.
- */
-export async function awaitOnchainQuiescenceBeforeDescriptorMutation(): Promise<void> {
-  await awaitOnchainLoadQuiescence()
-  const syncSnapshot = getOnchainSyncLifecycleSnapshot()
-  const foreignInFlightScan =
-    syncSnapshot.syncPhase === 'syncing' &&
-    !syncSnapshotAppliesToLoadedDescriptor(syncSnapshot)
-  if (!foreignInFlightScan) {
-    await awaitOnchainSyncQuiescence()
-  }
-  await awaitOnchainSaveQuiescence()
-  assertNoInFlightOnchainLifecycle()
 }
 
 async function abortLoadedWalletScanIfPersistingDuringSync(): Promise<void> {

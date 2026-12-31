@@ -8,7 +8,7 @@ import { useSendStore } from '@/stores/sendStore'
 import { toBitcoinNetwork } from '@/lib/wallet/bitcoin-utils'
 import { runWithOptionalEsploraFallback } from '@/lib/esplora/esplora-fallback'
 import { persistCapturedOnchainChangeset } from '@/lib/wallet/persist-captured-onchain-changeset'
-import { awaitOnchainQuiescenceBeforeDescriptorMutation } from '@/lib/wallet/lifecycle/onchain-descriptor-mutation-guard'
+import { abortLoadedWalletScanForPersist } from '@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator'
 import { requireOnchainWasmHoldsOperationScope } from '@/lib/wallet/lifecycle/onchain-load-lifecycle-orchestrator'
 import { committedOnchainOperationScope } from '@/lib/wallet/session/active-dashboard-values'
 import { walletLabOwner } from '@/lib/lab/lab-owner'
@@ -77,7 +77,7 @@ export function useBuildTransactionMutation() {
 /**
  * Apply the broadcast spend immediately. Esplora scan HTTP drops the WASM
  * session borrow, so this can run while a scan is in flight. If the scan is
- * applying its update, retry after that scan finishes.
+ * applying its update, abort that scan and retry without waiting for it.
  */
 async function applyBroadcastSpendToCommittedSession(rawTxHex: string): Promise<void> {
   const { applyUnconfirmedFundingTx } = useCryptoStore.getState()
@@ -88,7 +88,7 @@ async function applyBroadcastSpendToCommittedSession(rawTxHex: string): Promise<
     if (!isWalletAlreadyBorrowedError(applyError)) {
       throw applyError
     }
-    await awaitOnchainQuiescenceBeforeDescriptorMutation()
+    await abortLoadedWalletScanForPersist()
     await applyUnconfirmedFundingTx(rawTxHex, lastSeenUnixSeconds)
   }
 }

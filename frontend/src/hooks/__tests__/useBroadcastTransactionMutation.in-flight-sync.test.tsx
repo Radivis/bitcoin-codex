@@ -294,7 +294,7 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
     expect(navigateTo).toHaveBeenCalledWith({ to: '/wallet' })
   })
 
-  it('retries apply when the wallet session is already borrowed', async () => {
+  it('retries apply after aborting the in-flight scan without waiting for that scan', async () => {
     const borrowedError = new Error(
       JSON.stringify({
         code: 'wallet_already_borrowed',
@@ -304,12 +304,20 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
     applyUnconfirmedFundingTx
       .mockRejectedValueOnce(borrowedError)
       .mockResolvedValueOnce(undefined)
+    awaitOnchainSyncQuiescence.mockImplementation(
+      () =>
+        new Promise<void>(() => {
+          // Apply retry must not wait for this scan.
+        }),
+    )
 
     const { result } = renderBroadcastMutation()
     result.current.mutate()
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(applyUnconfirmedFundingTx).toHaveBeenCalledTimes(2)
+    expect(abortLoadedWalletScanForPersist).toHaveBeenCalled()
+    expect(awaitOnchainSyncQuiescence).not.toHaveBeenCalled()
     expect(updateWalletChangeset).toHaveBeenCalled()
     expect(toastError).not.toHaveBeenCalled()
   })
