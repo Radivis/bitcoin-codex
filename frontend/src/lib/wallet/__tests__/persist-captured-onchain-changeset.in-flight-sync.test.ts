@@ -5,6 +5,7 @@ import { NO_ACTIVE_WALLET_WASM_MESSAGE } from '@/lib/shared/wasm-crypto-error'
 const exportChangeset = vi.hoisted(() => vi.fn())
 const updateWalletChangeset = vi.hoisted(() => vi.fn())
 const abandonInFlightOnchainSync = vi.hoisted(() => vi.fn())
+const abortLoadedWalletScanForPersist = vi.hoisted(() => vi.fn())
 const awaitOnchainSyncQuiescence = vi.hoisted(() => vi.fn())
 const awaitOnchainSaveQuiescence = vi.hoisted(() => vi.fn())
 const awaitOnchainLoadQuiescence = vi.hoisted(() => vi.fn())
@@ -42,6 +43,8 @@ vi.mock('@/lib/wallet/wallet-utils', async (importOriginal) => {
 
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
   abandonInFlightOnchainSync: (...args: unknown[]) => abandonInFlightOnchainSync(...args),
+  abortLoadedWalletScanForPersist: (...args: unknown[]) =>
+    abortLoadedWalletScanForPersist(...args),
   awaitOnchainSyncQuiescence: (...args: unknown[]) => awaitOnchainSyncQuiescence(...args),
   getOnchainSyncLifecycleSnapshot: () => syncSnapshot,
   isOnchainSyncInFlight: () => syncSnapshot.syncPhase === 'syncing',
@@ -103,11 +106,12 @@ describe('persistCapturedOnchainChangeset during in-flight sync', () => {
     awaitOnchainSaveQuiescence.mockResolvedValue(undefined)
     awaitOnchainSyncQuiescence.mockResolvedValue(undefined)
     abandonInFlightOnchainSync.mockResolvedValue(undefined)
+    abortLoadedWalletScanForPersist.mockResolvedValue(undefined)
     exportChangeset.mockResolvedValue('{"chain":{}}')
     updateWalletChangeset.mockResolvedValue(undefined)
   })
 
-  it('records after an in-flight sync without No active wallet', async () => {
+  it('persistCapturedOnchainChangeset writes while the aborted scan is still running', async () => {
     syncSnapshot.syncPhase = 'syncing'
     syncSnapshot.descriptorScope = operationScope
     let walletSessionLoaded = true
@@ -115,11 +119,15 @@ describe('persistCapturedOnchainChangeset during in-flight sync', () => {
       walletSessionLoaded = false
       syncSnapshot.syncPhase = 'not-configured'
     })
-    awaitOnchainSyncQuiescence.mockImplementation(async () => {
-      if (walletSessionLoaded) {
-        syncSnapshot.syncPhase = 'not-syncing'
-      }
+    abortLoadedWalletScanForPersist.mockImplementation(async () => {
+      syncSnapshot.syncPhase = 'syncing'
     })
+    awaitOnchainSyncQuiescence.mockImplementation(
+      () =>
+        new Promise<void>(() => {
+          // Persist must not wait for this scan.
+        }),
+    )
     exportChangeset.mockImplementation(async () => {
       if (!walletSessionLoaded) {
         throw new Error(NO_ACTIVE_WALLET_WASM_MESSAGE)
@@ -130,6 +138,8 @@ describe('persistCapturedOnchainChangeset during in-flight sync', () => {
     await persistCapturedOnchainChangeset(operationScope)
 
     expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
+    expect(abortLoadedWalletScanForPersist).toHaveBeenCalled()
+    expect(awaitOnchainSyncQuiescence).not.toHaveBeenCalled()
     expect(updateWalletChangeset).toHaveBeenCalledWith({
       walletId: 1,
       changesetJson: '{"spend":true}',

@@ -370,6 +370,12 @@ export interface CryptoService {
   getLocalChainTipHeight(): Promise<number>;
   exportChangeset(): Promise<string>;
 
+  /**
+   * Bumps the committed session scan generation so a late Esplora apply is discarded.
+   * Safe to call while scan HTTP is in flight.
+   */
+  bumpCommittedWalletScanGeneration(): Promise<void>;
+
   syncWallet(esploraUrl: string): Promise<SyncResult>;
   fullScanWallet(esploraUrl: string, stopGap: number): Promise<SyncResult>;
 

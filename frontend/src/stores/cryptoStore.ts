@@ -104,6 +104,7 @@ interface CryptoState {
   getLabChangeAddress: () => Promise<string>;
   getBalance: () => Promise<BalanceInfo>;
   exportChangeset: () => Promise<string>;
+  bumpCommittedWalletScanGeneration: () => Promise<void>;
 
   syncWallet: (esploraUrl: string) => Promise<SyncResult>;
   fullScanWallet: (esploraUrl: string, stopGap: number) => Promise<SyncResult>;
@@ -298,6 +299,9 @@ export const useCryptoStore = create<CryptoState>((set, get) => {
 
     exportChangeset: () =>
       withErrorHandling((worker) => worker.exportChangeset()),
+
+    bumpCommittedWalletScanGeneration: () =>
+      withErrorHandling((worker) => worker.bumpCommittedWalletScanGeneration()),
 
     syncWallet: async (esploraUrl) =>
       invokeEsploraSyncOperation((worker) => worker.syncWallet(esploraUrl)),

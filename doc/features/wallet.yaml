@@ -185,7 +185,7 @@ feature:
         - On a public network, the count, the gap line, and the soft confirmation stay hidden until a successful Esplora sync exists (`lastSuccessfulEsploraSyncAt` or a sync completed this session). The hard warning still uses the loaded wallet's gap before that sync, because a missing sync can only hide payments and that shrinks the gap
         - On Labnet, the count, the gap line, and both confirmations use the local chain as soon as an external address has been revealed. There is no Esplora saved-state note
         - The first reveal, when the page has no address yet, does not ask for confirmation
-        - Generate New Address stays disabled while the next address is being revealed and persisted. Persist of that address does not wait for an in-flight Esplora scan of the loaded wallet, and still does not terminate the crypto worker
+        - Generate New Address stays disabled while the next address is being revealed and persisted. Persist of that address aborts an in-flight Esplora scan of the loaded wallet, does not wait for that scan, and does not terminate the crypto worker
         - While on-chain sync is in sync-error, Generate New Address does not persist a new changeset
     - Send:
       - description: "Send Bitcoin to a recipient address"
@@ -218,7 +218,7 @@ feature:
               - sign PSBT, broadcast transaction via Esplora
               - as soon as Esplora accepts the transaction, record the signed transaction as unconfirmed on the committed session so the spent inputs are no longer available
               - then leave Review so Confirm and Send cannot be used again, and navigate to Dashboard
-              - wait for any in-flight on-chain sync of the loaded wallet without terminating the crypto worker, then persist the changeset
+              - abort any in-flight on-chain sync of the loaded wallet without waiting for that scan and without terminating the crypto worker, then persist the changeset
               - show success with txid on the Dashboard
           - back button
             - click_event:

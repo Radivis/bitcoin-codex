@@ -18,6 +18,9 @@ export const WASM_CRYPTO_ERROR_CODE_ESPLORA_CHAIN_MISMATCH = 'esplora_chain_mism
 /** Matches Rust `CODE_SYNC_SUPERSEDED` in `bitcoin-codex-crypto/src/error.rs`. */
 export const WASM_CRYPTO_ERROR_CODE_SYNC_SUPERSEDED = 'sync_superseded'
 
+/** Matches Rust `CODE_SCAN_ABORTED` in `bitcoin-codex-crypto/src/error.rs`. */
+export const WASM_CRYPTO_ERROR_CODE_SCAN_ABORTED = 'scan_aborted'
+
 /** Matches Rust `CODE_SIGNING_KEY_MISMATCH` in `bitcoin-codex-crypto/src/error.rs`. */
 export const WASM_CRYPTO_ERROR_CODE_SIGNING_KEY_MISMATCH = 'signing_key_mismatch'
 
@@ -54,6 +57,11 @@ export function isSigningKeysUnavailableError(err: unknown): boolean {
 export function isSyncSupersededError(err: unknown): boolean {
   if (err instanceof SyncSupersededError) return true
   return wasmCryptoErrorCode(err) === WASM_CRYPTO_ERROR_CODE_SYNC_SUPERSEDED
+}
+
+/** True when an in-flight Esplora scan was aborted by a session generation bump. */
+export function isScanAbortedError(err: unknown): boolean {
+  return wasmCryptoErrorCode(err) === WASM_CRYPTO_ERROR_CODE_SCAN_ABORTED
 }
 
 /** True when a WASM wallet call overlapped another mutable session borrow. */

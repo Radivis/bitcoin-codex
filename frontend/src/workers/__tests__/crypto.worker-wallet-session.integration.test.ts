@@ -5,6 +5,7 @@ import type { CryptoService, WalletSessionHandle } from '../crypto-api'
 import type { EncryptedBlobMessage, SecretsChannelService } from '../secrets-channel-types'
 import { lab_address_to_script_pubkey_hex } from '@/wasm-pkg/bitcoin_codex_crypto'
 import {
+  WASM_CRYPTO_ERROR_CODE_SCAN_ABORTED,
   WASM_CRYPTO_ERROR_CODE_SYNC_SUPERSEDED,
   wasmCryptoErrorCode,
 } from '@/lib/shared/wasm-crypto-error'
@@ -333,6 +334,17 @@ async function expectSyncSuperseded(operation: Promise<unknown>): Promise<void> 
   }
   expect(caught).toBeDefined()
   expect(wasmCryptoErrorCode(caught)).toBe(WASM_CRYPTO_ERROR_CODE_SYNC_SUPERSEDED)
+}
+
+async function expectScanAborted(operation: Promise<unknown>): Promise<void> {
+  let caught: unknown
+  try {
+    await operation
+  } catch (err) {
+    caught = err
+  }
+  expect(caught).toBeDefined()
+  expect(wasmCryptoErrorCode(caught)).toBe(WASM_CRYPTO_ERROR_CODE_SCAN_ABORTED)
 }
 
 async function expectBlockchainFailure(operation: Promise<unknown>): Promise<void> {
@@ -836,6 +848,47 @@ describe('crypto worker WalletSession handle (integration)', () => {
       })
       finishHeldRequests()
       await expectSyncSuperseded(syncDuringHold)
+      expect(await cryptoWorkerProxy.getCurrentAddress()).toBe(created.firstAddress)
+      expect(await cryptoWorkerProxy.exportChangeset()).toBe(created.changesetJson)
+    })
+  })
+
+  it('committed syncWallet discards the update after scan generation bump', async () => {
+    const created = await cryptoWorkerProxy.createWallet({
+      mnemonic: TEST_MNEMONIC,
+      network: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+
+    await withHeldEsploraUrl(async (heldEsploraUrl, waitForHeldRequest, finishHeldRequests) => {
+      const syncDuringHold = cryptoWorkerProxy.syncWallet(heldEsploraUrl)
+      await waitForHeldRequest()
+      await cryptoWorkerProxy.bumpCommittedWalletScanGeneration()
+      finishHeldRequests()
+      await expectScanAborted(syncDuringHold)
+      expect(await cryptoWorkerProxy.getCurrentAddress()).toBe(created.firstAddress)
+      expect(await cryptoWorkerProxy.exportChangeset()).toBe(created.changesetJson)
+    })
+  })
+
+  it('committed fullScanWallet discards the update after scan generation bump', async () => {
+    const created = await cryptoWorkerProxy.createWallet({
+      mnemonic: TEST_MNEMONIC,
+      network: 'testnet',
+      addressType: 'taproot',
+      accountId: 0,
+    })
+
+    await withHeldEsploraUrl(async (heldEsploraUrl, waitForHeldRequest, finishHeldRequests) => {
+      const fullScanDuringHold = cryptoWorkerProxy.fullScanWallet(
+        heldEsploraUrl,
+        SESSION_FULL_SCAN_STOP_GAP,
+      )
+      await waitForHeldRequest()
+      await cryptoWorkerProxy.bumpCommittedWalletScanGeneration()
+      finishHeldRequests()
+      await expectScanAborted(fullScanDuringHold)
       expect(await cryptoWorkerProxy.getCurrentAddress()).toBe(created.firstAddress)
       expect(await cryptoWorkerProxy.exportChangeset()).toBe(created.changesetJson)
     })

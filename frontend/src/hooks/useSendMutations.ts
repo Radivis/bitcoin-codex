@@ -98,8 +98,9 @@ async function applyBroadcastSpendToCommittedSession(rawTxHex: string): Promise<
  * Signs and extracts from PSBT, broadcasts via Esplora, then records the
  * signed transaction as unconfirmed so spent inputs cannot be selected again.
  * Review is cleared and Dashboard opens after that record attempt. Persist
- * then waits for any in-flight loaded-wallet scan without terminating the
- * crypto worker. Post-broadcast `syncWallet` runs in the background.
+ * then aborts any in-flight loaded-wallet scan without waiting for that scan
+ * and without terminating the crypto worker. Post-broadcast `syncWallet` runs
+ * in the background after the aborted scan's WASM call settles.
  */
 export function useBroadcastTransactionMutation() {
   const navigate = useNavigate()

@@ -13,6 +13,7 @@ const exportChangeset = vi.hoisted(() => vi.fn())
 const updateWalletChangeset = vi.hoisted(() => vi.fn())
 const orchestrateOnchainSyncThenSave = vi.hoisted(() => vi.fn())
 const abandonInFlightOnchainSync = vi.hoisted(() => vi.fn())
+const abortLoadedWalletScanForPersist = vi.hoisted(() => vi.fn())
 const awaitOnchainSyncQuiescence = vi.hoisted(() => vi.fn())
 const awaitOnchainSaveQuiescence = vi.hoisted(() => vi.fn())
 const awaitOnchainLoadQuiescence = vi.hoisted(() => vi.fn())
@@ -93,6 +94,8 @@ vi.mock('@/lib/wallet/wallet-utils', async (importOriginal) => {
 vi.mock('@/lib/wallet/lifecycle/onchain-sync-lifecycle-orchestrator', () => ({
   orchestrateOnchainSyncThenSave: (...args: unknown[]) => orchestrateOnchainSyncThenSave(...args),
   abandonInFlightOnchainSync: (...args: unknown[]) => abandonInFlightOnchainSync(...args),
+  abortLoadedWalletScanForPersist: (...args: unknown[]) =>
+    abortLoadedWalletScanForPersist(...args),
   awaitOnchainSyncQuiescence: (...args: unknown[]) => awaitOnchainSyncQuiescence(...args),
   getOnchainSyncLifecycleSnapshot: () => syncSnapshot,
   isOnchainSyncInFlight: () => syncSnapshot.syncPhase === 'syncing',
@@ -200,6 +203,9 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
     awaitOnchainSyncQuiescence.mockImplementation(async () => {
       syncSnapshot.syncPhase = 'not-syncing'
     })
+    abortLoadedWalletScanForPersist.mockImplementation(async () => {
+      syncSnapshot.syncPhase = 'syncing'
+    })
     abandonInFlightOnchainSync.mockImplementation(async () => {
       syncSnapshot.syncPhase = 'not-configured'
     })
@@ -229,6 +235,7 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
+    expect(abortLoadedWalletScanForPersist).toHaveBeenCalled()
     expect(applyUnconfirmedFundingTx).toHaveBeenCalledWith('deadbeef', expect.any(Number))
     expect(updateWalletChangeset).toHaveBeenCalledWith({
       walletId: 1,
@@ -241,32 +248,23 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
     expect(toastSuccess).toHaveBeenCalled()
   })
 
-  it('records the spend while the in-flight scan is still running', async () => {
-    let finishScan: (() => void) | undefined
+  it('broadcast persist writes the spend while the aborted scan is still running', async () => {
     awaitOnchainSyncQuiescence.mockImplementation(
       () =>
-        new Promise<void>((resolve) => {
-          finishScan = () => {
-            syncSnapshot.syncPhase = 'not-syncing'
-            resolve()
-          }
+        new Promise<void>(() => {
+          // Persist must not wait for this scan.
         }),
     )
 
     const { result } = renderBroadcastMutation()
     result.current.mutate()
 
-    try {
-      await waitFor(() =>
-        expect(applyUnconfirmedFundingTx).toHaveBeenCalledWith('deadbeef', expect.any(Number)),
-      )
-      expect(syncSnapshot.syncPhase).toBe('syncing')
-      expect(updateWalletChangeset).not.toHaveBeenCalled()
-      expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
-    } finally {
-      finishScan?.()
-    }
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(applyUnconfirmedFundingTx).toHaveBeenCalledWith('deadbeef', expect.any(Number))
+    expect(syncSnapshot.syncPhase).toBe('syncing')
+    expect(abortLoadedWalletScanForPersist).toHaveBeenCalled()
+    expect(awaitOnchainSyncQuiescence).not.toHaveBeenCalled()
+    expect(abandonInFlightOnchainSync).not.toHaveBeenCalled()
     expect(updateWalletChangeset).toHaveBeenCalled()
   })
 
@@ -352,11 +350,9 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
     expect(warningCall?.[1]?.duration).not.toBe(Number.POSITIVE_INFINITY)
   })
 
-  it('broadcast persist writes when the waited scan ends in sync-error', async () => {
-    awaitOnchainSyncQuiescence.mockImplementation(async () => {
-      syncSnapshot.syncPhase = 'sync-error'
-      syncSnapshot.errorMessage = 'Esplora is unavailable'
-    })
+  it('broadcast persist writes when the loaded wallet is already in sync-error', async () => {
+    syncSnapshot.syncPhase = 'sync-error'
+    syncSnapshot.errorMessage = 'Esplora is unavailable'
 
     const { result } = renderBroadcastMutation()
     result.current.mutate()
@@ -374,11 +370,9 @@ describe('useBroadcastTransactionMutation during in-flight sync', () => {
   })
 
   it('broadcast persist does not write after BadLocalChainStateError', async () => {
-    awaitOnchainSyncQuiescence.mockImplementation(async () => {
-      syncSnapshot.syncPhase = 'sync-error'
-      syncSnapshot.errorMessage =
-        'Saved wallet blockchain data does not match data from Esplora. Use Full rescan on the wallet dashboard to repair.'
-    })
+    syncSnapshot.syncPhase = 'sync-error'
+    syncSnapshot.errorMessage =
+      'Saved wallet blockchain data does not match data from Esplora. Use Full rescan on the wallet dashboard to repair.'
 
     const { result } = renderBroadcastMutation()
     result.current.mutate()

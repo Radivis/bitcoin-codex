@@ -4,7 +4,7 @@ import {
   isEsploraFallbackNetwork,
   loadEsploraFallbackPreference,
 } from '@/lib/esplora/esplora-fallback-settings'
-import { isSyncSupersededError } from '@/lib/shared/wasm-crypto-error'
+import { isScanAbortedError, isSyncSupersededError } from '@/lib/shared/wasm-crypto-error'
 import { errorMessage } from '@/lib/shared/utils'
 import { getEsploraUrl } from '@/lib/wallet/bitcoin-utils'
 import { isOnchainScanCancelledError } from '@/lib/wallet/onchain-scan-cancelled'
@@ -61,6 +61,7 @@ function clientHttpStatusSkipsEsploraFallback(error: unknown): boolean {
  */
 export function shouldRetryEsploraOperationOnFallback(error: unknown): boolean {
   if (isSyncSupersededError(error)) return false
+  if (isScanAbortedError(error)) return false
   if (isOnchainScanCancelledError(error)) return false
   return !clientHttpStatusSkipsEsploraFallback(error)
 }

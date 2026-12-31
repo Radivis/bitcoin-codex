@@ -12,6 +12,7 @@ import {
   getOnchainSaveLifecycleSnapshot,
 } from '@/lib/wallet/lifecycle/onchain-save-lifecycle-orchestrator'
 import {
+  abortLoadedWalletScanForPersist,
   awaitOnchainSyncQuiescence,
   getOnchainSyncLifecycleSnapshot,
   isOnchainSyncInFlight,
@@ -131,14 +132,44 @@ export async function awaitOnchainQuiescenceBeforeDescriptorMutation(): Promise<
   assertNoInFlightOnchainLifecycle()
 }
 
+async function abortLoadedWalletScanIfPersistingDuringSync(): Promise<void> {
+  if (!inFlightSyncBlocksDescriptorMutation()) return
+  await abortLoadedWalletScanForPersist()
+}
+
+async function exportChangesetWithBorrowedRetry(
+  assertAllowed: () => void,
+): Promise<string> {
+  try {
+    return await useCryptoStore.getState().exportChangeset()
+  } catch (exportError) {
+    if (!isWalletAlreadyBorrowedError(exportError)) {
+      throw exportError
+    }
+    await awaitOnchainSyncQuiescence()
+    assertAllowed()
+    return await useCryptoStore.getState().exportChangeset()
+  }
+}
+
+async function exportChangesetAfterAbortingLoadedWalletScan(
+  assertAllowed: () => void,
+): Promise<string> {
+  await awaitOnchainLoadQuiescence()
+  await awaitOnchainSaveQuiescence()
+  assertLoadAndSaveIdle()
+  assertAllowed()
+  await abortLoadedWalletScanIfPersistingDuringSync()
+  return exportChangesetWithBorrowedRetry(assertAllowed)
+}
+
 /**
  * Export WASM changeset for persistence (switch outgoing save, send, new receive address).
- * Blocked during in-flight lifecycle and while `syncPhase === 'sync-error'`.
+ * Aborts an in-flight loaded-wallet scan instead of waiting for it. Still blocked
+ * while load or save is in flight, and while `syncPhase === 'sync-error'`.
  */
 export async function exportChangesetForPersistence(): Promise<string> {
-  await awaitOnchainQuiescenceBeforeDescriptorMutation()
-  assertChangesetPersistenceAllowed()
-  return useCryptoStore.getState().exportChangeset()
+  return exportChangesetAfterAbortingLoadedWalletScan(assertChangesetPersistenceAllowed)
 }
 
 /** Post-successful-sync save path only — bypasses sync-error guard. */
@@ -154,37 +185,24 @@ function assertPostBroadcastPersistAllowedAfterSyncFailure(): void {
 }
 
 /**
- * Export after the loaded session is idle, including after a failed Esplora scan.
- * Used when WASM already holds a mutation (broadcast spend) that must be persisted.
- * A BadLocalChainStateError sync failure still blocks the write so a broken graph
- * is not frozen into SQLite.
+ * Export after aborting an in-flight loaded-wallet scan, including after a failed
+ * Esplora scan. Used when WASM already holds a mutation (broadcast spend) that
+ * must be persisted. A BadLocalChainStateError sync failure still blocks the
+ * write so a broken graph is not frozen into SQLite.
  */
 export async function exportChangesetForPersistenceAfterSyncFailure(): Promise<string> {
-  await awaitOnchainQuiescenceBeforeDescriptorMutation()
-  assertPostBroadcastPersistAllowedAfterSyncFailure()
-  return exportChangesetForPersistenceBypass()
+  return exportChangesetAfterAbortingLoadedWalletScan(
+    assertPostBroadcastPersistAllowedAfterSyncFailure,
+  )
 }
 
 /**
- * Persist a newly revealed receive address without waiting out an in-flight
- * Esplora scan. WASM drops the session borrow during scan HTTP, so export can
- * run immediately. Sync-error still blocks this write (LIFE-ONC-GUARD-02).
+ * Persist a newly revealed receive address. Aborts an in-flight Esplora scan of
+ * the loaded wallet and does not wait for that scan. Sync-error still blocks
+ * this write (LIFE-ONC-GUARD-02).
  */
 export async function exportChangesetForReceiveAddressPersist(): Promise<string> {
-  await awaitOnchainLoadQuiescence()
-  await awaitOnchainSaveQuiescence()
-  assertLoadAndSaveIdle()
-  assertChangesetPersistenceAllowed()
-  try {
-    return await useCryptoStore.getState().exportChangeset()
-  } catch (exportError) {
-    if (!isWalletAlreadyBorrowedError(exportError)) {
-      throw exportError
-    }
-    await awaitOnchainQuiescenceBeforeDescriptorMutation()
-    assertChangesetPersistenceAllowed()
-    return await useCryptoStore.getState().exportChangeset()
-  }
+  return exportChangesetAfterAbortingLoadedWalletScan(assertChangesetPersistenceAllowed)
 }
 
 /**
